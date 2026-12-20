@@ -21,7 +21,7 @@
 - [x] 3.1 更新 `docs/modules/forum/design.md`、`docs/modules/forum/ledger.md`（进行中，登记实现证据）；仅实测通过的条目勾选
 - [x] 3.2 运行受影响的 targeted tests、Model.Api/User.Api 测试项目或自包含套件、解决方案构建、`openspec validate forum-anti-spam-behavior-signals --strict`、`npm run workflow:check`、`git diff --check`
 - [x] 3.3 代码审查：bugbot + security 复核完成，安全高风险（XFF 来源伪造）与 bugbot 列出的前端展示缺口已修复并补回归；其余残余风险写入 design/ledger
-- [ ] 3.4 提交 Conventional Commit、推送分支并开 PR
+- [x] 3.4 提交 `575f97a`、推送 `feat/forum-behavior-signals` 并开 PR #58（2026-12-20，待 CI）
 - [ ] 3.5 PR CI 全绿后合并 master；归档 `openspec archive forum-anti-spam-behavior-signals --yes`；更新 forum/platform 账本与 pm-plan/Issue #28/#24（仅实际完成后）
 
 ## 4. 验证结果记录
