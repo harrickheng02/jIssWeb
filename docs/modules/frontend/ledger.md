@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-- **阶段**：Vue 3 SPA 外壳、认证/论坛/治理/图灵场页面与数据访问分层已在主线；注册护栏界面 PR #56、#28 行为信号拒绝错误展示、#29 治理台屏蔽词管理页已合并并归档；无 active change。
+- **阶段**：Vue 3 SPA 外壳、认证/论坛/治理/图灵场页面与数据访问分层已在主线；注册护栏界面 PR #56、#28 行为信号拒绝错误展示、#29 治理台屏蔽词管理页已合并并归档；真实浏览器收尾验收发现 Report 客户端错误假设 `ApiResult` 外层（存量缺陷），修复 `fix-arena-report-raw-responses` 进行中。
 - **已交付基线**：路由与外壳、统一 HTTP 客户端/401 单飞刷新、认证/资料/论坛/治理/图灵场现有页面、注册 UI、论坛 UI 令牌约束、发帖/回复/草稿发布 429 错误映射、治理台屏蔽词管理 Tab 均已生效。
 - **进行中**：无。
 - **主要缺口**：无自动化浏览器 E2E 门禁；注册页/治理台注册面板/屏蔽词管理页的真实浏览器视觉与点击黄金路径尚未人工验证；#29 管理页目前只有 API 客户端错误映射与成功调用单测、类型检查与构建证据，不等同端到端通过。
@@ -27,7 +27,9 @@
 
 ## 进行中
 
-无。
+| change / 范围 | 当前事实（核对日期与来源） | 尚未完成 | 下一步 |
+| --- | --- | --- | --- |
+| [fix-arena-report-raw-responses](../../../openspec/changes/fix-arena-report-raw-responses/tasks.md)：四个只读 Report 客户端归一化真实原始 DTO/数组，保持包装响应与 404 兼容 | **2026-12-20 实现+真实 Chrome 验证完成，待提交**：先改测试 mock 为原始 payload（7 failed / 3 passed）复现，再新增 `normalizeReportResponse` 并用于 dashboard/hall/profile/aiqi-trend；本地 targeted 10/10、前端全量 20 files/90 tests + vue-tsc + build；真实 Chrome 仪表盘注册流入加载（1/1/0/3），#29 管理页 CRUD 与真实 Redis 行为信号同时通过。 | 提交/PR/CI/合并/归档、更新账本与证据。 | 更新任务与账本 → commit/PR → CI → merge/archive。 |
 
 ## 缺口与风险
 

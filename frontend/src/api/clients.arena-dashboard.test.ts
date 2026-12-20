@@ -6,21 +6,22 @@ vi.mock('@/utils/authRedirect', () => ({
   redirectToLogin: vi.fn().mockResolvedValue(undefined),
 }))
 
-const ok = (payload: unknown = null) =>
-  ({ data: { success: true, data: payload } }) as unknown as AxiosResponse
+// Report.Api 的真实成功响应是原始 DTO（无 success/data 外层）。
+const raw = (payload: unknown = null) => ({ data: payload }) as unknown as AxiosResponse
 
 describe('运营仪表盘 API（#36）', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
   })
 
-  it('GET /report/arena-dashboard 并原样透传响应体', async () => {
-    const get = vi.spyOn(reportApi, 'get').mockResolvedValue(ok({ generatedAtUtc: '2026-11-14T00:00:00Z' }))
+  it('GET /report/arena-dashboard 将原始 DTO 归一化为成功 ApiResult', async () => {
+    const sample = { generatedAtUtc: '2026-11-14T00:00:00Z' }
+    const get = vi.spyOn(reportApi, 'get').mockResolvedValue(raw(sample))
 
     const res = await getArenaDashboard()
 
     expect(get).toHaveBeenCalledWith('/report/arena-dashboard')
-    expect(res).toEqual(ok({ generatedAtUtc: '2026-11-14T00:00:00Z' }).data)
+    expect(res).toEqual({ success: true, data: sample })
   })
 
   it('对 5 面板聚合结构做形态断言（只读契约）', async () => {
@@ -34,11 +35,12 @@ describe('运营仪表盘 API（#36）', () => {
       generationSurvival: { points: [{ generation: 1, count: 2, avgSurvivalDays: 6.5 }] },
       registration: { todayRegistered: 3, todayVerified: 2, pendingVerification: 1, dailyCap: 20, remainingToday: 17, enabled: true, available: true },
     }
-    const get = vi.spyOn(reportApi, 'get').mockResolvedValue(ok(sample))
+    const get = vi.spyOn(reportApi, 'get').mockResolvedValue(raw(sample))
 
     const res = await getArenaDashboard()
 
     expect(get).toHaveBeenCalledWith('/report/arena-dashboard')
+    expect(res.success).toBe(true)
     expect(res.data).toMatchObject({
       systemHealth: { schedulerStatus: 'healthy' },
       economy: { netFlowLevel: 'healthy' },
@@ -46,6 +48,7 @@ describe('运营仪表盘 API（#36）', () => {
       queue: { pendingReports: [], agentAlerts: [] },
       community: { weeklyPostsTotal: 0 },
       generationSurvival: { points: [{ generation: 1, count: 2, avgSurvivalDays: 6.5 }] },
+      registration: { todayRegistered: 3, remainingToday: 17 },
     })
   })
 
@@ -60,9 +63,16 @@ describe('运营仪表盘 API（#36）', () => {
       generationSurvival: { points: [{ generation: 1, count: 3, avgSurvivalDays: 5 }, { generation: 2, count: 1, avgSurvivalDays: 9.2 }] },
       registration: { todayRegistered: 0, todayVerified: 0, pendingVerification: 0, dailyCap: 0, remainingToday: -1, enabled: true, available: true },
     }
-    vi.spyOn(reportApi, 'get').mockResolvedValue(ok(sample))
+    vi.spyOn(reportApi, 'get').mockResolvedValue(raw(sample))
     const res = await getArenaDashboard()
     expect(res.data?.generationSurvival.points).toHaveLength(2)
     expect(res.data?.generationSurvival.points[1].avgSurvivalDays).toBe(9.2)
+  })
+
+  it('兼容已经包装为 ApiResult 的响应，不二次包裹', async () => {
+    const wrapped = { success: true, data: { generatedAtUtc: '2026-12-20T00:00:00Z' } }
+    vi.spyOn(reportApi, 'get').mockResolvedValue({ data: wrapped } as unknown as AxiosResponse)
+    const res = await getArenaDashboard()
+    expect(res).toBe(wrapped)
   })
 })
