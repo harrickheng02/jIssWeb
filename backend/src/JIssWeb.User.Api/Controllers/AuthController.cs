@@ -163,9 +163,9 @@ public class AuthController : ControllerBase
             EmailVerifiedAtUtc = null
         };
         await _users.InsertOneAsync(user);
-        await UpsertProfileOnRegisterAsync(user.Id, requestedNickname, gender, birthDate);
         // 账号已落库即消耗配额：即使后续发信失败，号也已经建成了。
         await _registrationGate.RecordSuccessAsync(GetClientIp());
+        await UpsertProfileOnRegisterAsync(user.Id, requestedNickname, gender, birthDate);
         try
         {
             await SendVerificationEmailAsync(user);

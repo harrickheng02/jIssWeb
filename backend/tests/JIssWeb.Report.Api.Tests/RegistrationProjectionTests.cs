@@ -17,7 +17,7 @@ public sealed class RegistrationProjectionTests
 
     public RegistrationProjectionTests(ReportDashboardFixture fx) => _fx = fx;
 
-    private ArenaDashboardService CreateService(int dailyCap = 50, bool withUserDb = true)
+    private ArenaDashboardService CreateService(int dailyCap = 50, bool withUserDb = true, bool enabled = true)
         => new(
             _fx.Database(),
             Options.Create(new ArenaDashboardRevealOptions { RevealHourLocal = 22, TimeZoneId = "Asia/Shanghai" }),
@@ -26,10 +26,11 @@ public sealed class RegistrationProjectionTests
             Options.Create(new RegistrationDashboardOptions
             {
                 TimeZoneId = "Asia/Shanghai",
-                DailyCap = dailyCap
+                DailyCap = dailyCap,
+                Enabled = enabled
             }));
 
-    private async Task AddUserAsync(DateTime createdAtUtc, bool verified)
+    private async Task AddUserAsync(DateTime createdAtUtc, bool verified, bool isAgent = false)
     {
         await _fx.UserDatabase().GetCollection<BsonDocument>("users").InsertOneAsync(new BsonDocument
         {
@@ -37,6 +38,7 @@ public sealed class RegistrationProjectionTests
             ["Email"] = $"{Guid.NewGuid():N}@example.com",
             ["CreatedAtUtc"] = createdAtUtc,
             ["EmailVerifiedAtUtc"] = verified ? (BsonValue)DateTime.UtcNow : BsonNull.Value,
+            ["IsAgentAccount"] = isAgent,
         });
     }
 
@@ -89,5 +91,39 @@ public sealed class RegistrationProjectionTests
         Assert.Equal(0, vm.Registration.TodayRegistered);
         Assert.Equal(0, vm.Registration.TodayVerified);
         Assert.Equal(0, vm.Registration.PendingVerification);
+        Assert.False(vm.Registration.Available);
+        Assert.Equal(0, vm.Registration.RemainingToday);
+    }
+
+    [Fact]
+    public async Task Agent_accounts_are_excluded_from_registration_inflow_and_remaining_quota()
+    {
+        await _fx.ClearUsersAsync();
+        var now = DateTime.UtcNow;
+        await AddUserAsync(now, verified: false, isAgent: false);
+        await AddUserAsync(now, verified: true, isAgent: true);
+        await AddUserAsync(now, verified: true, isAgent: true);
+
+        var vm = await CreateService(dailyCap: 5).BuildAsync();
+
+        Assert.True(vm.Registration.Available);
+        Assert.Equal(1, vm.Registration.TodayRegistered);
+        Assert.Equal(0, vm.Registration.TodayVerified);
+        Assert.Equal(1, vm.Registration.PendingVerification);
+        Assert.Equal(4, vm.Registration.RemainingToday);
+    }
+
+    [Fact]
+    public async Task Closed_gate_reports_zero_remaining_quota_even_with_capacity_left()
+    {
+        await _fx.ClearUsersAsync();
+        await AddUserAsync(DateTime.UtcNow, verified: false);
+
+        var vm = await CreateService(dailyCap: 50, enabled: false).BuildAsync();
+
+        Assert.True(vm.Registration.Available);
+        Assert.False(vm.Registration.Enabled);
+        Assert.Equal(1, vm.Registration.TodayRegistered);
+        Assert.Equal(0, vm.Registration.RemainingToday);
     }
 }

@@ -211,6 +211,8 @@ export interface GenerationSurvivalPanelDto {
 
 /** 注册流入面板（V0.3 小范围开放注册）。remainingToday 为 -1 表示不限制。 */
 export interface RegistrationPanelDto {
+  available: boolean
+  enabled: boolean
   todayRegistered: number
   todayVerified: number
   pendingVerification: number

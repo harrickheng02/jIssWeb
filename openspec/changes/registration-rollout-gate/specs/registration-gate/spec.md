@@ -33,6 +33,8 @@
 
 `DailyCap` 或 `PerIpDailyCap` 为 `0` SHALL 表示该维度不限制。配置值为负数 SHALL 被规整为 `0`。`TimeZoneId` 无法解析时 SHALL 回落到 UTC，且 SHALL NOT 使注册端点失败。
 
+客户端来源 IP SHALL 默认取连接对端地址，且 MUST NOT 默认信任 `X-Forwarded-For`。仅当 `Registration:TrustForwardedHeaders` 显式为 `true`（部署在可信反向代理之后且 User.Api 不可被外部直连）时，系统 SHALL 采用可信代理追加在最右端的 `X-Forwarded-For` 地址作为真实来源，MUST NOT 采信客户端可自行填充的左侧条目。Compose 部署 SHALL 对 User.Api 启用该受信代理解析，并 SHALL NOT 将 User.Api 端口暴露到回环以外的直连接口。
+
 #### Scenario: Global daily cap reached
 
 - **WHEN** 总闸开启且今日全局成功注册数已达到 `DailyCap`
@@ -54,6 +56,17 @@
 
 - **WHEN** 本地日期从 `D` 跨到 `D+1`
 - **THEN** 全局与各 IP 的当日计数 SHALL 归零
+
+#### Scenario: Clients behind the trusted gateway have independent per-IP quotas
+
+- **WHEN** `PerIpDailyCap` 为 1，两个不同真实来源 IP 的请求经同一个可信网关到达 User.Api
+- **THEN** 两个来源 SHALL 分别拥有独立的单 IP 配额，第二个来源 MUST NOT 因网关地址相同而被拒绝
+
+#### Scenario: Spoofed leftmost forwarded entries are ignored
+
+- **WHEN** 某客户端请求携带 `X-Forwarded-For: 198.51.100.7, 203.0.113.10`，其中 `203.0.113.10` 是可信网关追加的最右端真实来源
+- **THEN** 系统 SHALL 按 `203.0.113.10` 计数，MUST NOT 采信左侧可伪造的 `198.51.100.7`
+- **AND** 未显式启用 `Registration:TrustForwardedHeaders` 时，系统 MUST NOT 因任意 `X-Forwarded-For` 值改变来源 IP 计数
 
 ### Requirement: Daily quota is consumed only by successful account creation
 
@@ -102,14 +115,33 @@
 
 ### Requirement: Dashboard projects registration inflow read-only
 
-运营仪表盘 SHALL 展示注册流入面板，至少含 `todayRegistered`（本地今日新建账号数）、`todayVerified`（其中已完成邮箱验证的数量）、`pendingVerification`（全库未验证账号数）、`dailyCap` 与 `remainingToday`。
+运营仪表盘 SHALL 展示注册流入面板，至少含 `enabled`、`available`、`todayRegistered`（本地今日新建人类账号数）、`todayVerified`（其中已完成邮箱验证的数量）、`pendingVerification`（全库未验证人类账号数）、`dailyCap` 与 `remainingToday`。统计 SHALL 仅包含非智能体账号（排除 `IsAgentAccount=true`），且 MUST 由 Mongo 服务端计数查询完成，MUST NOT 将全量用户文档（含密码相关字段）载入 Report.Api 内存。
 
 该面板 SHALL 由 `JIssWeb.Report.Api` 以 Mongo 只读投影实现，SHALL NOT 引用 `JIssWeb.User.Api` 程序集，SHALL NOT 发起服务间 HTTP 调用。用户库名 SHALL 由 `Mongo:UserDatabaseName` 配置提供，默认值与 `JIssWeb.User.Api` 的 `Mongo:DatabaseName` 对齐。
+
+`enabled` SHALL 对应 `Registration:Enabled`；总闸关闭时 `remainingToday` SHALL 为 `0`，不得显示为完整容量可用。用户库缺失或投影查询失败时 `available` SHALL 为 `false` 且 `remainingToday` SHALL 为 `0`，MUST NOT 把降级零值或满配额误报为真实可用数据。`Registration:Enabled` / `DailyCap` / `TimeZoneId` 在 User.Api 与 Report.Api 间 SHALL 由同一组环境配置透传，Compose 部署 MUST 映射这些配置并映射 `Mongo__UserDatabaseName`。
 
 #### Scenario: Dashboard reports today's inflow
 
 - **WHEN** 用户库中存在 3 个 `CreatedAtUtc` 落在本地今日的账号，其中 2 个已验证
 - **THEN** `todayRegistered` SHALL 为 3，`todayVerified` SHALL 为 2
+
+#### Scenario: Agent accounts do not consume human registration metrics
+
+- **WHEN** 今日新增 1 个人类未验证账号与 2 个智能体账号，且全局日上限为 5
+- **THEN** `todayRegistered` SHALL 为 1、`todayVerified` SHALL 为 0、`pendingVerification` SHALL 为 1、`remainingToday` SHALL 为 4
+- **AND** `available` SHALL 为 `true`
+
+#### Scenario: Closed gate is not shown as available capacity
+
+- **WHEN** `Registration:Enabled` 为 `false` 且今日已注册 1 个人类账号
+- **THEN** 面板 SHALL 返回 `enabled=false`、`available=true`、`todayRegistered=1`、`remainingToday=0`
+
+#### Scenario: Unavailable user projection is explicit
+
+- **WHEN** Report.Api 没有可用的用户库投影（缺配置或查询失败）
+- **THEN** 面板 SHALL 返回 `available=false` 与 `remainingToday=0`
+- **AND** 前端 SHALL 展示「注册数据暂不可用」，MUST NOT 将默认零值展示为完整容量
 
 #### Scenario: Dashboard does not require User.Api availability
 

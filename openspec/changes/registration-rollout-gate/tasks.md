@@ -47,5 +47,15 @@
 
 ## 7. 提交与收尾
 
-- [x] 7.1 提交（Conventional Commits 中文）、推送分支、开 PR、等 CI 双 job 通过、合并 master
-- [x] 7.2 `openspec archive registration-rollout-gate --yes`；`pm-plan.yaml` 同步 V0.3 里程碑勾选与 OpenSpec 备注；推送归档提交
+- [x] 7.1 提交（Conventional Commits 中文）、推送分支 `feat/registration-rollout-gate`、开 PR #56；CI 的 Backend 与 Frontend 两 job 通过（GitHub 运行 44134041023，2026-11-17 完成）
+- [ ] 7.2 复核阻塞项修复通过 CI 后，评审并合并 PR #56 到 master（未完成，不计已交付）
+- [ ] 7.3 PR 合并后：`openspec archive registration-rollout-gate --yes`；同步现行 spec/模块账本/pm-plan 里程碑并推送归档提交
+
+## 8. 合并前复核阻塞项修复（2026-12-20）
+
+- [x] 8.1 可信代理来源：`Registration:TrustForwardedHeaders` 默认 false；仅显式启用时 `UseForwardedHeaders`，只取最右端一跳；Compose 开启并把 `user-api` 宿主端口限为回环；新增经网关 HTTP 级测试（同网关不同客户端独立配额、左侧伪造忽略）
+- [x] 8.2 仪表盘口径：仅统计非智能体账号；`CountDocumentsAsync` 服务端计数，不拉全量用户文档；新增 `enabled`/`available`，关闭态余量 0、缺库/失败不可用；前端显示已关闭/暂不可用；补空库/关闭/智能体排除测试
+- [x] 8.3 部署配置：Compose 为 user-api/report-api 映射同一组 `REGISTRATION_*`，Report 显式映射 `Mongo__UserDatabaseName`；`.env.example` 补键与默认值；`appsettings`/Local 示例默认 `Enabled=false`
+- [x] 8.4 建号后立即记账（profile upsert 之前），并在 design 记录 Redis/Mongo 非原子的残余风险；D4 有界竞态保持已知限制
+- [x] 8.5 规格/设计反向校正：delta spec 与 design 更新代理 IP、面板口径、配置同源；proposal 与任务同步
+- [x] 8.6 修复验证：User.Api 46/46、Report.Api 42/42、前端 `vue-tsc` 0 错、Vitest 79/79、`npm run build` 成功、后端解决方案构建 0 警告 0 错误、`openspec validate --strict` 通过、`docker compose config --quiet` 通过并确认回环端口及两侧注册配置渲染（Docker daemon 未运行，未做容器实跑）

@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using JIssWeb.User.Api.Options;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -41,7 +43,9 @@ public sealed class RegistrationGateApiFixture : IAsyncLifetime
         bool registrationEnabled,
         int dailyCap = 50,
         int perIpDailyCap = 3,
-        string? dbName = null)
+        string? dbName = null,
+        bool trustForwardedHeaders = false,
+        string? remoteIp = null)
     {
         dbName ??= NewDbName();
 
@@ -55,14 +59,35 @@ public sealed class RegistrationGateApiFixture : IAsyncLifetime
             b.UseSetting("Registration:Enabled", registrationEnabled ? "true" : "false");
             b.UseSetting("Registration:DailyCap", dailyCap.ToString());
             b.UseSetting("Registration:PerIpDailyCap", perIpDailyCap.ToString());
+            b.UseSetting("Registration:TrustForwardedHeaders", trustForwardedHeaders ? "true" : "false");
             b.ConfigureServices(services =>
             {
                 services.RemoveAll(typeof(IConnectionMultiplexer));
                 services.AddSingleton<IConnectionMultiplexer>(_ => fakeRedis.Multiplexer);
+                if (remoteIp is not null)
+                    services.AddSingleton<IStartupFilter>(new RemoteIpStartupFilter(IPAddress.Parse(remoteIp)));
             });
         });
         _factories.Add(factory);
         return factory.CreateClient();
+    }
+
+    /// <summary>TestServer 的远端 IP 默认为空；显式模拟来自网关（可信代理）的连接。</summary>
+    private sealed class RemoteIpStartupFilter : IStartupFilter
+    {
+        private readonly IPAddress _remoteIp;
+
+        public RemoteIpStartupFilter(IPAddress remoteIp) => _remoteIp = remoteIp;
+
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, nextMiddleware) =>
+            {
+                context.Connection.RemoteIpAddress = _remoteIp;
+                await nextMiddleware();
+            });
+            next(app);
+        };
     }
 
     public async Task SeedUnverifiedUserAsync(string dbName, string email)
@@ -304,5 +329,38 @@ public sealed class RegistrationGateApiTests
 
         var second = await client.PostAsJsonAsync("/api/auth/register", RegisterBody(NewEmail()));
         Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+    }
+
+    [Fact]
+    public async Task Trusted_forwarded_for_uses_rightmost_client_ip_for_per_ip_quota()
+    {
+        var client = _fx.CreateClient(
+            registrationEnabled: true,
+            dailyCap: 50,
+            perIpDailyCap: 1,
+            dbName: _fx.NewDbName(),
+            trustForwardedHeaders: true,
+            remoteIp: "172.18.0.5");
+
+        async Task<HttpResponseMessage> RegisterAsync(string forwardedFor)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/register")
+            {
+                Content = JsonContent.Create(RegisterBody(NewEmail())),
+            };
+            request.Headers.TryAddWithoutValidation("X-Forwarded-For", forwardedFor);
+            return await client.SendAsync(request);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await RegisterAsync("203.0.113.10")).StatusCode);
+
+        // 左侧可由客户端伪造；只认网关追加在最右端的真实来源 IP。
+        var sameClient = await RegisterAsync("198.51.100.7, 203.0.113.10");
+        Assert.Equal(HttpStatusCode.TooManyRequests, sameClient.StatusCode);
+        var body = await sameClient.Content.ReadFromJsonAsync<ApiEnvelope>();
+        Assert.Equal("REGISTRATION_DAILY_CAP_REACHED", body!.Code);
+
+        // 另一个真实来源经过同一网关，必须拥有独立的单 IP 配额。
+        Assert.Equal(HttpStatusCode.OK, (await RegisterAsync("203.0.113.20")).StatusCode);
     }
 }

@@ -48,12 +48,20 @@ V0.3「可运营」的最后一项是**小范围开放注册**。技术前置大
 
 Report.Api 维持「只读投影、不引用其他服务程序集、不发服务间 HTTP」的既有边界，新增 `Mongo:UserDatabaseName` 配置，以 DTO 投影直接读 `users` 集合的 `CreatedAtUtc` / `EmailVerifiedAtUtc`。这与它读 `jissweb_model` 的方式完全一致。
 
+### 复核补强：代理来源与仪表盘口径
+
+合并前复核发现网关部署会把所有用户识别为同一个网关 IP，默认单 IP 日上限 3 会导致第 4 个真实用户也被挡；初版仪表盘也会把智能体账号算进注册流入，并在关闭/缺库时误显示可注册余量。本变更补充：
+
+- `Registration:TrustForwardedHeaders` 默认关闭；Compose 显式开启并只取 YARP 追加在最右端的 `X-Forwarded-For`，同时将 `user-api` 宿主端口仅绑定回环，防外部直连伪造；有端到端回归测试。
+- Report.Api 改用 Mongo 服务端计数查询，只统计非智能体账号，不把全量用户文档（含密码字段）载入内存；面板增加 `enabled` / `available`，关闭态余量 0，投影失败显示不可用，前端同步展示。
+- Compose 与 `.env.example` 显式映射注册配置及 `Mongo__UserDatabaseName`；本地示例默认 `Enabled=false`；建号后立即记账缩小漏计窗口。并发超限与跨存储非原子仍作为已知残余风险记录。
+
 ## 影响
 
-- **User.Api**：新增 `RegistrationSettings` 配置段；`AuthController.Register` 增加总闸与日上限两道校验；新增匿名状态端点
-- **Report.Api**：新增 `Mongo:UserDatabaseName`；仪表盘新增注册面板
-- **前端**：`clients.ts` 新增状态查询与两个错误码映射；`AuthView.vue` 渲染未开放态；`AdminArenaDashboardView.vue` 新增注册卡片
-- **配置**：`appsettings.json` 与 `appsettings.Local.example.json` 新增 `Registration` 段
+- **User.Api**：新增 `RegistrationSettings` 配置段；`AuthController.Register` 增加总闸与日上限两道校验、新增匿名状态端点；补可信代理解析开关与单 IP 回归测试，建号后立即记账
+- **Report.Api**：新增 `Mongo:UserDatabaseName`；仪表盘注册面板走 Mongo 服务端人类账号计数，区分关闭/不可用
+- **前端**：`clients.ts` 新增状态查询、两个错误码映射与面板可用/开关字段；`AuthView.vue` 渲染未开放态；`AdminArenaDashboardView.vue` 注册卡片展示不可用/已关闭状态
+- **配置/部署**：`appsettings.json` 与 `appsettings.Local.example.json` 新增 `Registration` 段且默认关闭；Compose 与 `.env.example` 映射注册配置
 - **兼容性**：默认关闭，现有部署升级后注册会立即停止——这是**有意为之**的安全默认，但需在发布说明中明确提示运营者开启
 
 ## 验收

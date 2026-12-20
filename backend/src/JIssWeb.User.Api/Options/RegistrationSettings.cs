@@ -23,4 +23,11 @@ public sealed class RegistrationSettings
     /// 运营者看到的今日注册数会在上午突然归零，故显式指定。
     /// </summary>
     public string TimeZoneId { get; set; } = "Asia/Shanghai";
+
+    /// <summary>
+    /// 是否信任反向代理追加的 X-Forwarded-For（只取最右一跳真实来源）。
+    /// 默认 false：直接用连接对端地址，避免任意客户端伪造该头绕过单 IP 配额。
+    /// 仅在 User.Api 不可被外部直连、入口必经可信网关时（如 Compose）开启。
+    /// </summary>
+    public bool TrustForwardedHeaders { get; set; } = false;
 }

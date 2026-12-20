@@ -63,13 +63,14 @@ public sealed class ArenaDashboardService : IArenaDashboardService
     // ── 注册流入面板（只读，users 来自用户库） ──
     private async Task BuildRegistrationAsync(RegistrationPanel panel, DateTimeOffset nowUtc, CancellationToken ct)
     {
+        panel.DailyCap = _registrationOptions.DailyCap;
+        panel.Enabled = _registrationOptions.Enabled;
+        panel.RemainingToday = 0; // 未知/关闭都不得显示为「满额可用」。
+        if (_userDb is null)
+            return;
+
         try
         {
-            panel.DailyCap = _registrationOptions.DailyCap;
-            panel.RemainingToday = _registrationOptions.DailyCap > 0 ? _registrationOptions.DailyCap : -1;
-            if (_userDb is null)
-                return;
-
             var tz = ResolveTimeZone(_registrationOptions.TimeZoneId);
             var localToday = TimeZoneInfo.ConvertTime(nowUtc, tz).Date;
             var todayUtc = new DateTimeOffset(localToday, tz.GetUtcOffset(localToday)).UtcDateTime;
@@ -77,21 +78,36 @@ public sealed class ArenaDashboardService : IArenaDashboardService
             var nextDayUtc = new DateTimeOffset(nextDayLocal, tz.GetUtcOffset(nextDayLocal)).UtcDateTime;
 
             var users = _userDb.GetCollection<DashboardUser>(DashboardCollectionNames.Users);
-            var all = await users.Find(Builders<DashboardUser>.Filter.Empty).ToListAsync(ct);
-            var today = all
-                .Where(x => x.CreatedAtUtc >= todayUtc && x.CreatedAtUtc < nextDayUtc)
-                .ToList();
+            var humans = Builders<DashboardUser>.Filter.Ne(x => x.IsAgentAccount, true);
+            var today = humans
+                & Builders<DashboardUser>.Filter.Gte(x => x.CreatedAtUtc, todayUtc)
+                & Builders<DashboardUser>.Filter.Lt(x => x.CreatedAtUtc, nextDayUtc);
+            var verified = Builders<DashboardUser>.Filter.Ne(x => x.EmailVerifiedAtUtc, null);
+            var unverified = Builders<DashboardUser>.Filter.Eq(x => x.EmailVerifiedAtUtc, null);
 
-            panel.TodayRegistered = today.Count;
-            panel.TodayVerified = today.Count(x => x.EmailVerifiedAtUtc.HasValue);
-            panel.PendingVerification = all.Count(x => !x.EmailVerifiedAtUtc.HasValue);
+            // Mongo 侧只做计数，不把 users 全量文档（含密码字段）拉进 Report.Api 内存。
+            var counts = await Task.WhenAll(
+                users.CountDocumentsAsync(today, cancellationToken: ct),
+                users.CountDocumentsAsync(today & verified, cancellationToken: ct),
+                users.CountDocumentsAsync(humans & unverified, cancellationToken: ct));
 
-            if (_registrationOptions.DailyCap > 0)
+            panel.TodayRegistered = checked((int)counts[0]);
+            panel.TodayVerified = checked((int)counts[1]);
+            panel.PendingVerification = checked((int)counts[2]);
+            panel.Available = true;
+
+            if (!_registrationOptions.Enabled)
+                panel.RemainingToday = 0;
+            else if (_registrationOptions.DailyCap > 0)
                 panel.RemainingToday = Math.Max(_registrationOptions.DailyCap - panel.TodayRegistered, 0);
+            else
+                panel.RemainingToday = -1;
         }
         catch (Exception)
         {
-            // 单面板失败降级为零值，不阻断其余面板（与 GenerationSurvival 同款纪律）。
+            // 单面板失败不阻断其余面板；Available 保持 false、余量保持 0，不伪装成完整数据。
+            panel.Available = false;
+            panel.RemainingToday = 0;
         }
     }
 

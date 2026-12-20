@@ -59,7 +59,8 @@ services:
       context: .
       dockerfile: docker/JIssWeb.User.Api.Dockerfile
     ports:
-      - "${USER_API_PORT}:${USER_API_CONTAINER_PORT}"
+      # 仅绑定回环：外部流量必须经网关；User.Api 才能信任网关追加的 X-Forwarded-For。
+      - "127.0.0.1:${USER_API_PORT}:${USER_API_CONTAINER_PORT}"
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       Mongo__ConnectionString: ${MONGO_CONNECTION_STRING}
@@ -103,6 +104,12 @@ services:
       InternalService__ApiKey: ${INTERNAL_SERVICE_API_KEY:-dev-internal-service-key-change-me}
       Captcha__Enabled: ${CAPTCHA_ENABLED:-false}
       Captcha__SecretKey: ${TURNSTILE_SECRET_KEY:-}
+      Registration__Enabled: ${REGISTRATION_ENABLED:-false}
+      Registration__DailyCap: ${REGISTRATION_DAILY_CAP:-50}
+      Registration__PerIpDailyCap: ${REGISTRATION_PER_IP_DAILY_CAP:-3}
+      Registration__TimeZoneId: ${REGISTRATION_TIME_ZONE_ID:-Asia/Shanghai}
+      # Compose 内只经网关访问（user-api 端口仅绑定回环），由 YARP 追加的 X-Forwarded-For 取真实来源 IP。
+      Registration__TrustForwardedHeaders: "true"
     depends_on:
       mongo:
         condition: service_healthy
@@ -230,12 +237,17 @@ services:
       Mongo__ConnectionString: ${MONGO_CONNECTION_STRING}
       Mongo__DatabaseName: jissweb_report
       Mongo__ModelDatabaseName: jissweb_model
+      Mongo__UserDatabaseName: jissweb_user
       Redis__ConnectionString: redis:6379
       Redis__Password: ${REDIS_PASSWORD}
       Redis__KeyPrefix: "report:"
       Jwt__Issuer: JIssWeb
       Jwt__Audience: JIssWeb
       Jwt__Key: ${JWT_KEY}
+      # 与 user-api 使用同一组注册护栏配置，避免仪表盘与真实准入口径漂移。
+      Registration__Enabled: ${REGISTRATION_ENABLED:-false}
+      Registration__DailyCap: ${REGISTRATION_DAILY_CAP:-50}
+      Registration__TimeZoneId: ${REGISTRATION_TIME_ZONE_ID:-Asia/Shanghai}
     depends_on:
       mongo:
         condition: service_healthy

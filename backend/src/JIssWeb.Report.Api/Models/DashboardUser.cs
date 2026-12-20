@@ -12,4 +12,7 @@ public sealed class DashboardUser
     public DateTime CreatedAtUtc { get; set; }
 
     public DateTime? EmailVerifiedAtUtc { get; set; }
+
+    /// <summary>智能体账号不经过注册护栏，不计入人类注册流入与剩余名额。</summary>
+    public bool IsAgentAccount { get; set; }
 }
