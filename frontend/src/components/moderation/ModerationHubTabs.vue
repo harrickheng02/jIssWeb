@@ -12,6 +12,7 @@ const active = computed(() => {
   if (name === 'moderation-reports') return 'reports'
   if (name === 'moderation-review-queue') return 'review'
   if (name === 'moderation-tags') return 'tags'
+  if (name === 'moderation-blocked-words') return 'blocked-words'
   if (name === 'moderation-agents') return 'agents'
   return 'audit'
 })
@@ -21,7 +22,7 @@ const active = computed(() => {
   <header class="mod-hub">
     <div class="mod-hub__intro">
       <h1 class="mod-hub__title">治理工作台</h1>
-      <p class="mod-hub__desc">集中处理审计、举报、内容复审、标签与智能体治理。</p>
+      <p class="mod-hub__desc">集中处理审计、举报、内容复审、标签、屏蔽词与智能体治理。</p>
     </div>
 
     <nav class="mod-hub__nav" role="tablist" aria-label="治理工作台">
@@ -61,6 +62,16 @@ const active = computed(() => {
         :aria-selected="active === 'tags'"
       >
         标签管理
+      </RouterLink>
+      <RouterLink
+        v-if="canModerate"
+        :to="{ name: 'moderation-blocked-words' }"
+        class="mod-hub__tab"
+        :class="{ 'mod-hub__tab--active': active === 'blocked-words' }"
+        role="tab"
+        :aria-selected="active === 'blocked-words'"
+      >
+        屏蔽词管理
       </RouterLink>
       <RouterLink
         v-if="canModerate"

@@ -1,7 +1,9 @@
 using JIssWeb.Common.Options;
 using JIssWeb.Model.Api.Models;
+using JIssWeb.Model.Api.Options;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 
@@ -24,6 +26,8 @@ public static class ForumMongoSetup
     public const string ModerationQueueCollectionName = "forum_moderation_queue";
     public const string ContentHashesCollectionName = "forum_content_hashes";
     public const string ModerationDailyCallsCollectionName = "forum_moderation_daily_calls";
+    public const string BlockedWordsCollectionName = "forum_blocked_words";
+    public const string MigrationsCollectionName = "forum_migrations";
 
     private static readonly Lazy<(string Title, string AuthorSubId)> PostSearchBsonFields = new(() =>
     {
@@ -194,6 +198,12 @@ public static class ForumMongoSetup
         var tagNameText = Builders<ForumTagRecord>.IndexKeys.Ascending(x => x.Name);
         tags.Indexes.CreateOne(new CreateIndexModel<ForumTagRecord>(tagNameText, new CreateIndexOptions { Name = "name_asc" }));
 
+        // 屏蔽词运营注册表（#29）：规范化 word 唯一索引。
+        var blockedWords = db.GetCollection<ForumBlockedWordRecord>(BlockedWordsCollectionName);
+        blockedWords.Indexes.CreateOne(new CreateIndexModel<ForumBlockedWordRecord>(
+            Builders<ForumBlockedWordRecord>.IndexKeys.Ascending(x => x.Word),
+            new CreateIndexOptions { Unique = true, Name = "uniq_blocked_word" }));
+
         var stateCreated = Builders<ForumPostRecord>.IndexKeys.Ascending(x => x.State).Descending(x => x.CreatedAtUtc);
         posts.Indexes.CreateOne(new CreateIndexModel<ForumPostRecord>(stateCreated, new CreateIndexOptions { Name = "state_created" }));
         var authorState = Builders<ForumPostRecord>.IndexKeys.Ascending(x => x.AuthorSubId).Ascending(x => x.State);
@@ -321,6 +331,71 @@ public static class ForumMongoSetup
             var loggerFactory = services.GetService<ILoggerFactory>();
             loggerFactory?.CreateLogger(nameof(ForumMongoSetup))
                 .LogWarning(ex, "初始标签 seed 失败，已跳过（可在下次启动时重试）");
+        }
+    }
+
+    /// <summary>
+    /// #29 静态屏蔽词一次性迁移：逐词 $setOnInsert，全部成功后才写迁移 marker；
+    /// 失败会阻止启动并在下次重试，运营已有记录/停用状态不被覆盖，删除后也不会被重启复活。
+    /// </summary>
+    public static async Task SeedBlockedWordsFromConfigAsync(IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        var opts = scope.ServiceProvider.GetRequiredService<IOptions<ForumBlockedWordsOptions>>().Value;
+        if (!opts.UseRegistry || opts.Words is null || opts.Words.Count == 0)
+            return;
+
+        var words = opts.Words
+            .Where(w => !string.IsNullOrWhiteSpace(w))
+            .Select(w => w.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (words.Count == 0)
+            return;
+
+        var client = scope.ServiceProvider.GetRequiredService<IMongoClient>();
+        var mongo = scope.ServiceProvider.GetRequiredService<IOptions<MongoSettings>>().Value;
+        var db = client.GetDatabase(mongo.DatabaseName);
+        const string markerId = "blocked_words_static_seed_v1";
+        var migrations = db.GetCollection<BsonDocument>(MigrationsCollectionName);
+        if (await migrations.Find(x => x["_id"] == markerId).AnyAsync())
+            return;
+
+        var col = db.GetCollection<ForumBlockedWordRecord>(BlockedWordsCollectionName);
+        var now = DateTime.UtcNow;
+        foreach (var word in words)
+        {
+            var update = Builders<ForumBlockedWordRecord>.Update
+                .SetOnInsert(x => x.Id, ObjectId.GenerateNewId().ToString())
+                .SetOnInsert(x => x.Word, word)
+                .SetOnInsert(x => x.CreatedBy, "config-seed")
+                .SetOnInsert(x => x.CreatedAtUtc, now)
+                .SetOnInsert(x => x.IsEnabled, true);
+            try
+            {
+                await col.UpdateOneAsync(
+                    Builders<ForumBlockedWordRecord>.Filter.Eq(x => x.Word, word),
+                    update,
+                    new UpdateOptions { IsUpsert = true });
+            }
+            catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+            {
+                // 多实例同时首次启动：另一实例已插入同一个词；继续核对其余词后写 marker。
+            }
+        }
+
+        try
+        {
+            await migrations.InsertOneAsync(new BsonDocument
+            {
+                ["_id"] = markerId,
+                ["completedAtUtc"] = now,
+                ["wordCount"] = words.Count,
+            });
+        }
+        catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+        {
+            // 另一实例已成功完成并写入 marker。
         }
     }
 }

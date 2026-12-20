@@ -33,6 +33,7 @@ public sealed class ForumBlockedWordTests
         using var factory = _fx.CreateFactory(b =>
         {
             b.UseSetting("Forum:BlockedWords:Enabled", "true");
+            b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
         });
         using var client = factory.CreateClient();
         var res = await client.SendAsync(AuthPost("/api/forum/posts", "user-a",
@@ -46,6 +47,7 @@ public sealed class ForumBlockedWordTests
         using var factory = _fx.CreateFactory(b =>
         {
             b.UseSetting("Forum:BlockedWords:Enabled", "true");
+            b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
             b.UseSetting("Forum:BlockedWords:Handling", "reject");
             b.UseSetting("Forum:BlockedWords:Words:0", "badword");
         });
@@ -64,6 +66,7 @@ public sealed class ForumBlockedWordTests
         using var factory = _fx.CreateFactory(b =>
         {
             b.UseSetting("Forum:BlockedWords:Enabled", "true");
+            b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
             b.UseSetting("Forum:BlockedWords:Handling", "reject");
             b.UseSetting("Forum:BlockedWords:Words:0", "spam");
         });
@@ -80,6 +83,7 @@ public sealed class ForumBlockedWordTests
         using var factory = _fx.CreateFactory(b =>
         {
             b.UseSetting("Forum:BlockedWords:Enabled", "true");
+            b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
             b.UseSetting("Forum:BlockedWords:Handling", "reject");
             b.UseSetting("Forum:BlockedWords:Words:0", "evil");
         });

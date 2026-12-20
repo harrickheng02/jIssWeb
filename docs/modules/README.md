@@ -2,12 +2,12 @@
 
 > **怎么读**：先读本页定位模块 → 读该模块的 `design.md` 与 `ledger.md` → 再读相关的现行 `openspec/specs/`。有 active change 时再读其 `openspec/changes/<change>/`。
 > **流程权威**：[docs/development/WORKFLOW.md](../development/WORKFLOW.md)。账本只记有证据的事实；本页只是导航与快照，详情以账本和 git/PR 为准。
-> **最近盘点**：2026-12-20（Asia/Shanghai）。已合并基线：PR #56 `588a725`（注册护栏）、PR #57 `dab00d8`（流程重构）、收尾归档 `5fd28f6`、PR #58 `fc21252`（#28 行为信号降速）；`openspec list` 当前无 active change，下一项 #29 屏蔽词运营化待提案。
+> **最近盘点**：2026-12-20（Asia/Shanghai）。已合并基线：PR #56 `588a725`（注册护栏）、PR #57 `dab00d8`（流程重构）、收尾归档 `5fd28f6`、PR #58 `fc21252`（#28 行为信号降速）；当前开发分支 `feat/forum-blocked-words` 正在施工 #29 屏蔽词运营化（`forum-blocked-words-operational` 为唯一 active change）。
 
 | 模块 | 主责边界 | 设计规格 | 实现账本 | 账本当前阶段 |
 | --- | --- | --- | --- | --- |
 | `identity` | User.Api：JWT 签发、注册/验证/登录、密码重置、资料、注册护栏 | [design.md](./identity/design.md) | [ledger.md](./identity/ledger.md) | 基线 + 注册护栏已交付；无进行中 |
-| `forum` | Model.Api 论坛域：内容、互动、举报、治理、反垃圾、AI 版主阶段一 | [design.md](./forum/design.md) | [ledger.md](./forum/ledger.md) | #28 行为信号已交付；#29 屏蔽词运营化待开始 |
+| `forum` | Model.Api 论坛域：内容、互动、举报、治理、反垃圾、AI 版主阶段一 | [design.md](./forum/design.md) | [ledger.md](./forum/ledger.md) | #28 行为信号已交付；#29 屏蔽词运营化进行中 |
 | `turing-arena` | Model.Api 图灵场域：智能体、指认/揭露、积分、奖章、轮换、经验继承 | [design.md](./turing-arena/design.md) | [ledger.md](./turing-arena/ledger.md) | V0.1/V0.2 与部分 V1.0 能力已交付 |
 | `reporting` | Report.Api：只读投影、运营仪表盘、图灵名人堂、注册面板 | [design.md](./reporting/design.md) | [ledger.md](./reporting/ledger.md) | 只读聚合 + 注册面板已交付 |
 | `frontend` | Vue 3 SPA：路由、数据访问、视图、样式令牌、BFF 消费 | [design.md](./frontend/design.md) | [ledger.md](./frontend/ledger.md) | 基线 + 注册 UI 已交付 |

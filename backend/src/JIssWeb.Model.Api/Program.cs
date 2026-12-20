@@ -134,7 +134,8 @@ builder.Services.AddSingleton<IForumRateLimitBackend>(sp =>
         sp.GetRequiredService<IOptions<RedisSettings>>(),
         sp.GetRequiredService<ILogger<RedisRateLimitBackend>>());
 });
-builder.Services.AddSingleton<IForumBlockedWordFilter, ForumBlockedWordFilter>();
+builder.Services.AddSingleton<ForumBlockedWordFilter>();
+builder.Services.AddSingleton<IForumBlockedWordFilter>(sp => sp.GetRequiredService<ForumBlockedWordFilter>());
 builder.Services.AddSingleton<IForumPostRateLimitService, ForumPostRateLimitService>();
 builder.Services.AddTransient<IForumBehaviorSignalService, ForumBehaviorSignalService>();
 builder.Services.AddScoped<ForumAuthorDisplayResolver>();
@@ -185,6 +186,7 @@ app.UseForwardedHeaders();
 ForumMongoSetup.EnsureIndexes(app.Services);
 await ForumMongoSetup.EnsureStateFieldAsync(app.Services);
 await ForumMongoSetup.SeedInitialTagsAsync(app.Services);
+await ForumMongoSetup.SeedBlockedWordsFromConfigAsync(app.Services);
 await AgentMongoSetup.MigrateLegacyLlmAsync(app.Services);
 
 if (app.Environment.IsDevelopment())

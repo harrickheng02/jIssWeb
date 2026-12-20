@@ -45,6 +45,12 @@ const router = createRouter({
           component: () => import('../views/AdminTagsView.vue'),
         },
         {
+          path: 'blocked-words',
+          name: 'moderation-blocked-words',
+          meta: { requiresAuth: true, requiresModerate: true },
+          component: () => import('../views/AdminBlockedWordsView.vue'),
+        },
+        {
           path: 'agents',
           name: 'moderation-agents',
           meta: { requiresAuth: true, requiresModerate: true },
@@ -163,6 +169,10 @@ const router = createRouter({
     {
       path: '/admin/tags',
       redirect: { name: 'moderation-tags' },
+    },
+    {
+      path: '/admin/blocked-words',
+      redirect: { name: 'moderation-blocked-words' },
     },
     {
       path: '/admin/arena-dashboard',
