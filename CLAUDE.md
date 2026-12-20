@@ -95,30 +95,33 @@ BFF 不做权限判断、不访问数据库、不承载论坛业务规则——�
 - Forum domain controllers (`backend/src/JIssWeb.Model.Api/Controllers/`) are split into public-facing (`ForumPostsController`, `ForumReportsController`, `ForumMeController`, `ForumNotificationsController`, `ForumAnnouncementsController`, `ForumTagsController`, `ForumConfigController`) and moderator-only (`Mod*Controller`). Moderator authorization flows through `ForumModerationAccessService`; access decisions ultimately rely on the JWT's `forumBoardIds` claim being aligned with `ForumBoardsOptions`.
 - Backend tests live under `backend/tests/JIssWeb.Model.Api.Tests/` and use integration fixtures (`*IntegrationFixture.cs`) plus `JwtTestTokens.cs` for forging signed tokens. New forum endpoints should add a fixture/spec there.
 
-## OpenSpec + pm-plan workflow
+## 开发流程（文档驱动 + 账本追踪 + 测试护栏）
 
-This repo uses a **spec-driven** workflow. Before non-trivial implementation:
+**本文件只是会话手册**：架构速览、红线与导航。流程的唯一权威是 [docs/development/WORKFLOW.md](docs/development/WORKFLOW.md)；与旧提示词冲突时以流程权威和 git / PR / CI / 已归档 spec 的事实为准。
 
-1. Discuss with `/opsx:explore` (read-only).
-2. Open a change with `/opsx:propose` (writes `openspec/changes/<change>/proposal.md`, `tasks.md`, etc.).
-3. Implement with `/opsx:apply` — follow the **Construction SOP** below.
-4. Self-review with `change-review`, then PR using `.github/pull_request_template.md`.
-5. Archive with `/opsx:archive` once merged. Specs land in `openspec/specs/<capability>/spec.md`.
+### 开工先三读
 
-### Construction SOP (施工 SOP)
+1. [docs/modules/README.md](docs/modules/README.md) → 受影响模块的 `design.md`（应该怎么做）与 `ledger.md`（已经做到哪、证据是什么）。
+2. 相关的 `openspec/specs/<capability>/spec.md`；施工时还读 active change 的 `proposal.md`、`design.md`、delta spec、`tasks.md`。
+3. 核对 `git status` / 分支 / 提交与必要的 PR/CI 事实。账本或勾选与事实冲突时先记录差异，不沿用旧进度。
 
-Execute when entering `/opsx:apply`:
+### 闭环（嵌入既有 `/opsx` 命令）
 
-1. **Load tasks** — read `openspec/changes/<change>/tasks.md`; create a `TodoWrite` checklist mirroring every task.
-2. **Per backend task** — invoke `test-driven-development`: write the failing test first, then implement until green. Run `dotnet test --filter` after each task.
-3. **Per frontend task** — implement, then verify the golden path in a browser (or note explicitly if UI cannot be tested). Run `npx vitest run` for any touched composable/util.
-4. **Mark done** — tick the `TodoWrite` item immediately after the task passes.
-5. **After all tasks** — invoke `verification-before-completion`: run the full test suite (`dotnet test` + `npm test`) and confirm output before claiming done.
-6. **change-review** — check implementation against every `SHALL`/`MUST` in the relevant `openspec/specs/` files; verify no non-goals were accidentally implemented.
-7. **Commit & PR** — follow `chinese-commit-conventions`; use `.github/pull_request_template.md`.
-8. **Archive** — run `/opsx:archive` after the PR merges to main; then update `pm-plan.yaml` state and run `npm run pm:push`.
+1. **探索**（`/opsx:explore`，只读）：说明当前进度（已交付 / 进行中 / 下一步 / 缺口）、受影响模块与未决问题，不写业务代码。
+2. **提案**（`/opsx:propose`）：写 `proposal.md`（含非目标）、`design.md`、delta `specs/`、`tasks.md`；在受影响模块 `ledger.md` 的「进行中」登记 change。任务必须含回归测试、验证证据、账本更新、审查、合并后的归档与 pm-plan 同步。模块边界/数据/并发/性能约束变化时同步更新 `design.md`。
+3. **施工**（`/opsx:apply`）：行为变更先写失败测试再实现（TDD）。每完成一个任务，只有实际验证通过才勾选，并立即更新账本（已实现接口/类/行为、测试命令与结果、未决缺口）。前端还要验证黄金路径；不能测时明确写「未验证及原因」，不得写通过。**发现规格有缺陷时在同一 change 反向修订 proposal/design/delta spec 并记录决定**，不静默偏离、不手改现行主规范。未合并前账本只能算进行中。
+4. **审查与验证**（`change-review` + PR）：逐条核对 `SHALL`/`MUST`/`Scenario` 与非目标，核对规格、代码、测试、账本、任务五者一致；运行验证并把命令与真实结果写入 PR、账本。按 [.github/pull_request_template.md](.github/pull_request_template.md) 提交。未合并/未验证不得宣称已交付。
+5. **交付**（PR 合并 `master` 之后）：执行 `/opsx:archive` 把 delta 同步入 `openspec/specs/` → 把模块账本对应能力从「进行中」移到「已交付」，登记归档路径、PR/合并提交、验证证据与余留缺口 → 更新 `pm-plan.yaml`/Issue 并 `npm run pm:push`。被回滚或关闭未合并的 change 不得留在已交付。
 
-**Parallel changes**: when two changes are independent (no shared files), spawn them in separate git worktrees via `using-git-worktrees` or Agent `isolation: "worktree"` to avoid conflicts.
+**状态口径**：只有「已合并 `master` + 现行 spec 已同步 + 证据可追溯」才是已交付；有分支/PR/本地实现只算进行中。`tasks.md` 的 `[x]` 是事实声明：提交、PR、CI 绿、合并、归档、同步是不同事实；复合任务按真实状态拆开，未发生的保持未勾选。基线账本回填不是本轮重跑测试。
+
+### 测试护栏与验证口径
+
+- 每个行为变更先补自动化回归测试并纳入回归套件；任务级跑最接近的 targeted test（后端 `dotnet test --filter ...`，前端 `npx vitest run <spec>`），变更级跑受影响项目测试/构建（前端 `vue-tsc` + Vitest + `vite build`，后端解决方案构建 + 受影响测试项目）。
+- 提交/合并前 [.github/workflows/ci.yml](.github/workflows/ci.yml) 的**全部必需 job 必须通过**，包括自包含后端套件、前端检查与 `Workflow docs` 校验。改动流程/账本/模板后运行 `npm run workflow:check` 与 `npm run workflow:test`。
+- **门禁全绿 ≠ 仓库每条历史测试都跑过**：CI 的 Model 套件是自包含筛选，环境性用例及未纳入的测试项目必须在账本与 PR 记为缺口。只有实际执行的命令才可写「通过」；不能删除/放宽有效测试求绿，不能把未运行写成全量通过。
+
+**并行变更**：独立变更使用独立 git worktree/分支；避免多个代理同时改同一 active change、账本与 tasks，由整合者统一回写账本。流程与模板见 [docs/development](docs/development/WORKFLOW.md)。
 
 Planning lives in `scripts/github-sync/pm-plan.yaml`, mirrored to GitHub Issues. Important distinctions:
 
@@ -129,8 +132,10 @@ Planning lives in `scripts/github-sync/pm-plan.yaml`, mirrored to GitHub Issues.
 
 ## Docs
 
-- `docs/ui/design-spec.md` — canonical design spec (the forum-ui rule is the short summary).
-- `openspec/specs/<capability>/spec.md` — authoritative behavior contracts. Read the relevant spec before changing a forum endpoint.
+- [docs/development/WORKFLOW.md](docs/development/WORKFLOW.md) — 开发流程唯一权威（文档权威、双文件账本、闭环、测试护栏）。
+- [docs/modules/README.md](docs/modules/README.md) — 模块地图与 2026-12-20 进度快照；逐模块读 `design.md` + `ledger.md`。
+- [docs/ui/design-spec.md](docs/ui/design-spec.md) — canonical design spec (the forum-ui rule is the short summary).
+- `openspec/specs/<capability>/spec.md` — 已生效的行为契约唯一权威。改论坛端点前先读相关 spec；未归档 change 的 delta 不是现行规范。
 
 <!-- superpowers-zh:begin (do not edit between these markers) -->
 # Superpowers-ZH 中文增强版

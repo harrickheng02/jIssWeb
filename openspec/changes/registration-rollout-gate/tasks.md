@@ -48,7 +48,7 @@
 ## 7. 提交与收尾
 
 - [x] 7.1 提交（Conventional Commits 中文）、推送分支 `feat/registration-rollout-gate`、开 PR #56；CI 的 Backend 与 Frontend 两 job 通过（GitHub 运行 44134041023，2026-11-17 完成）
-- [ ] 7.2 复核阻塞项修复通过 CI 后，评审并合并 PR #56 到 master（未完成，不计已交付）
+- [x] 7.2 复核阻塞项修复（`be31233`）推送后 GitHub CI 的 Backend、Frontend 两项通过（run `50608718377`，2026-12-20）；PR #56 已合并到 master，merge commit `588a725`
 - [ ] 7.3 PR 合并后：`openspec archive registration-rollout-gate --yes`；同步现行 spec/模块账本/pm-plan 里程碑并推送归档提交
 
 ## 8. 合并前复核阻塞项修复（2026-12-20）

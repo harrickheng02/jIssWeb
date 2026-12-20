@@ -72,10 +72,14 @@ context: |
   - 版主鉴权统一走 ForumModerationAccessService；JWT forumBoardIds claim 须与 ForumBoardsOptions 对齐
   - 新论坛端点须在 backend/tests/JIssWeb.Model.Api.Tests/ 添加集成测试 fixture
 
-  ## 工作流
-  - 规范驱动开发：explore → propose（生成 proposal.md + tasks.md）→ apply → change-review → PR → archive
-  - specs 落地在 openspec/specs/<capability>/spec.md，是行为契约权威来源
-  - 规划通过 pm-plan.yaml ↔ GitHub Issues 同步（npm run pm:pull / pm:push）
+  ## 文档驱动开发流程（唯一流程权威：docs/development/WORKFLOW.md）
+  - 会话先读 docs/modules/README.md，再读受影响模块的 design.md（应然）与 ledger.md（实然），并核对 git/PR/CI 事实。
+  - 闭环：探索只读 → propose（提案并登记账本「进行中」）→ apply（TDD、每任务验证通过才勾选并更新账本；规格缺陷在同一 change 反向修订）→ change-review + 验证 → PR 合并 master → archive 同步现行 spec → 账本移入「已交付」→ pm-plan/Issue 同步。
+  - 一个事实只有一个权威位置：产品意图看 PRD/pm-plan；已生效行为看 openspec/specs/<capability>/spec.md；未归档 change 的 delta spec 只是提案；模块设计看 design.md；进度看 ledger.md；流程看 WORKFLOW.md。CLAUDE.md/README/提示词只做导航，不得另立流程。
+  - 已交付 = 已合并 master + 现行 spec 已同步 + 验证证据可追溯。打开 PR、CI 通过、本地实现仅算「进行中」；`- [x]` 只在事实发生且验证通过时勾选，复合任务按事实拆分。
+  - 测试护栏：行为变更先写失败回归测试并进回归套件；任务级 targeted test → 变更级受影响项目测试/构建 → CI 全部必需 job。门禁是自包含筛选不等于全部历史测试通过；未运行/未覆盖项必须入账为缺口，不能写成通过。
+  - 规划通过 pm-plan.yaml ↔ GitHub Issues 同步（npm run pm:pull / pm:push）；产品状态只在 PR 合并并归档后同步。
+  - 流程结构/链接/active change 登记由 `npm run workflow:check` 校验，校验器自身由 `npm run workflow:test` 测试；CI 的 Workflow docs job 执行两者。
 
 rules:
   proposal:
@@ -83,11 +87,16 @@ rules:
     - 影响 API 契约的提案须注明受影响的服务边界（User / Model / 其他）
     - 涉及前端 UI 改动时须注明是否遵循 forum-tokens.css 约束
     - 提案长度控制在 600 字以内
+    - 必须注明受影响模块及是否需更新其 design.md；提案时在对应模块 ledger.md 的「进行中」登记 change（未实现不计已交付）
   tasks:
     - 每个 task 粒度不超过半天工作量（约 4 小时）
     - 后端 task 须包含对应的集成测试 task
     - 涉及新 API 端点的 task 须先有 spec 确认再开始实现
+    - 必须包含：回归测试、验证命令/结果证据、模块 ledger 更新、change-review、PR、合并后归档/同步 pm-plan
+    - 只有实际完成并有证据才写 [x]；提交、PR 打开、CI 通过、合并、归档、同步是不同事实，未发生的保持未勾选
+    - 实现中发现规格缺陷时须包含在同一 change 反向修订 design/delta spec 并记录决定的任务
   spec:
     - 行为描述使用 SHALL / MUST / MAY（RFC 2119）
     - 场景格式：WHEN … THEN …
     - 不得在 spec 中描述实现细节（如具体方法名、集合名）
+    - 未归档 change 的 delta 不是现行规范；不直接手改现行主规范来迁就实现，缺陷须经同一 change 修订并随归档同步

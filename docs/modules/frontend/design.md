@@ -1,0 +1,36 @@
+# 前端（frontend）设计规格
+
+> 状态：生效
+> 模块标识：`frontend`
+> 实现账本：[ledger.md](./ledger.md)
+> 最后校准：2026-12-20
+
+## 目标与非目标
+
+- **目标**：单一 Vue 3 SPA 提供登录/注册/找回密码、论坛内容与个人中心、治理台、图灵场运营仪表盘/名人堂/技能商店等用户界面，并通过统一客户端访问域 API 与 BFF。
+- **非目标**：不在浏览器承担权限或业务规则；不直连数据库；写操作不走 BFF；不绕开统一 HTTP 客户端自行新建 axios 实例。
+
+## 模块边界与公共接口
+
+- **所有权**：`frontend/`。路由：[router/index.ts](../../../frontend/src/router/index.ts)；HTTP 客户端与 DTO/API 函数：[api/clients.ts](../../../frontend/src/api/clients.ts) 及同目录分域模块；Pinia stores：`src/stores/`；视图：`src/views/`；样式令牌：`src/styles/forum-tokens.css`。
+- **公开入口**：各路由页面与 `requiresAuth` / `requiresModerate` / `hideAppShell` 元标记；客户端前缀区分 `/api/forum` 直连与 `/api-user`、`/api-model`、`/api-report` 等代理；开发服务器从仓库根 `.env` 读取 `VITE_PROXY_*` / `VITE_DEV_SERVER_PORT`。
+- **后端消费模式**：首屏聚合读 `/api/bff/forum-init`、`/api/bff/me`；首次之后分页/筛选直调轻量域 API；`/bff/me` 数据由 `useCurrentUser` 单例持有；登录/刷新/登出 Cookie 生命周期由 BFF 负责。
+- **主要行为契约（现行）**：[frontend-app-shell](../../../openspec/specs/frontend-app-shell/spec.md)、[auth-page-experience](../../../openspec/specs/auth-page-experience/spec.md)、[bff-page-init-bundles](../../../openspec/specs/bff-page-init-bundles/spec.md)、[forum-moderation-sticky-ui](../../../openspec/specs/forum-moderation-sticky-ui/spec.md)、[forum-report-moderation-ui](../../../openspec/specs/forum-report-moderation-ui/spec.md)、[forum-tag-admin-ui](../../../openspec/specs/forum-tag-admin-ui/spec.md)。视觉与样式细则见 [forum-ui 规则](../../../.cursor/rules/forum-ui.mdc) 与 [UI 设计规范](../../ui/design-spec.md)；bff-cookie-session 的浏览器侧配合见 `platform`。
+
+## 数据与一致性
+
+- 所有鉴权业务 HTTP 必须复用 `createClient(prefix)`：附带 Bearer Token，遇到 401（`/auth/*` 自身除外）按 base prefix 做 **single-flight 刷新**后重试一次；不得开新 axios 实例复制逻辑。
+- 认证状态由 Pinia `auth` store 持久化并派生 `canModerate`；路由守卫消费它，但服务端仍是最终权限边界。Token watch 必须写成 `(t, prevT)` 双参数，只在 `null→token` 与 `token→null` 触发副作用，跳过非空到非空的轮换。
+- 服务端数据不复制为多份全局状态；首屏 BFF 数据按约定缓存/去重，用户状态只由 `useCurrentUser` 单例读取，避免重复请求和状态漂移。
+- 注册页的开放状态/剩余名额、治理台注册卡片属于 PR #56 待生效改动；未合并前不当作现行 UI 契约。
+
+## 并发与性能约束
+
+- 并发 401 的刷新必须单飞（按 base prefix），其余请求等待同一刷新结果而非各自刷新；登出/轮换时要避免旧请求回写新会话。
+- 首屏走 BFF 聚合减少往返；翻页/筛选不反复拉初始化束。未定义前端包体积/LCP 等数值 SLO；新增依赖、同步阻塞或大列表策略变更需在变更设计里说明并测量。
+- 样式硬约束：只用 `forum-tokens.css` 的 CSS 变量（无硬编码颜色/间距，8px 网格：4/8/12/16/24/32/40）；主操作使用 `el-button type="primary"`（或 `BaseButton type="primary"`）；避免 `::v-deep` / `:deep()`；标题/摘要最多 2 行；暗色由 `html.dark[data-theme='dark']` 令牌驱动。
+
+## 规格与账本
+
+- 先读本文件、[实现账本](./ledger.md)、受影响视图对应的行为 spec 与 UI 规则；按 [WORKFLOW.md](../../development/WORKFLOW.md) 施工。
+- 行为/UI 变更必须给 `npx vitest run` 覆盖与类型检查/构建证据；可运行环境需记浏览器黄金路径，不能运行则显式记缺口。

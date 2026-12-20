@@ -7,6 +7,8 @@ description: Propose a new change - create it and generate all artifacts in one 
 
 Propose a new change - create the change and generate all artifacts in one step.
 
+> **仓库流程约束（唯一权威：`docs/development/WORKFLOW.md`）**：提案前先读模块 `design.md` / `ledger.md`、相关现行 spec，核对账本与 git/PR；产出必须含受影响模块、非目标、需更新的模块设计、回归测试、账本更新、验证证据、合并后归档/同步任务；在对应 `ledger.md`「进行中」登记本 change。实现前只算提出/进行中，不计已交付。
+
 I'll create a change with artifacts:
 - proposal.md (what & why)
 - design.md (how)

@@ -7,6 +7,8 @@ description: Archive a completed change in the experimental workflow
 
 Archive a completed change in the experimental workflow.
 
+> **仓库流程约束（唯一权威：`docs/development/WORKFLOW.md`）**：归档前必须核实 PR 已合并进 `master`（以 PR/合并提交为证），打开的 PR 或仅 CI 通过不能归档。归档并同步现行 spec 后，把对应能力从模块 `ledger.md`「进行中」移入「已交付」，记录归档路径、PR/合并提交、验证证据与余留缺口；再同步 `pm-plan.yaml` / Issue 并 `npm run pm:push`；运行 `npm run workflow:check`。未完成、未合并或未验证的不得勾为完成或计已交付；未获选择/确认时不得擅自归档。
+
 **Input**: Optionally specify a change name after `/opsx:archive` (e.g., `/opsx:archive add-auth`). If omitted, check if it can be inferred from conversation context. If vague or ambiguous you MUST prompt for available changes.
 
 **Steps**
