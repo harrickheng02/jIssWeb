@@ -231,9 +231,25 @@ export interface ArenaDashboardDto {
   registration: RegistrationPanelDto
 }
 
+/**
+ * Report.Api 的只读成功响应是原始 DTO/数组，与其它域 API 的 ApiResult 包装不同。
+ * 统一归一化为 ApiResult 供页面消费；已是 ApiResult 的兼容响应原样保留（例如 404 失败体）。
+ */
+function normalizeReportResponse<T>(payload: T | ApiResult<T>): ApiResult<T> {
+  if (
+    payload !== null &&
+    typeof payload === 'object' &&
+    !Array.isArray(payload) &&
+    typeof (payload as { success?: unknown }).success === 'boolean'
+  ) {
+    return payload as ApiResult<T>
+  }
+  return { success: true, data: payload as T }
+}
+
 export async function getArenaDashboard(): Promise<ApiResult<ArenaDashboardDto>> {
-  const { data } = await reportApi.get<ApiResult<ArenaDashboardDto>>('/report/arena-dashboard')
-  return data
+  const { data } = await reportApi.get<ArenaDashboardDto | ApiResult<ArenaDashboardDto>>('/report/arena-dashboard')
+  return normalizeReportResponse(data)
 }
 
 // ── #37 图灵名人堂（只读聚合，公开匿名可访问） ────────────────────────────────
@@ -309,16 +325,16 @@ export interface AiqiTrendPointDto {
 }
 
 export async function getHallOfTuring(): Promise<ApiResult<HallOfTuringDto>> {
-  const { data } = await reportApi.get<ApiResult<HallOfTuringDto>>('/report/arena/hall-of-turing')
-  return data
+  const { data } = await reportApi.get<HallOfTuringDto | ApiResult<HallOfTuringDto>>('/report/arena/hall-of-turing')
+  return normalizeReportResponse(data)
 }
 
 export async function getArenaProfile(personaId: string): Promise<ApiResult<ArenaProfileDto | null>> {
   try {
-    const { data } = await reportApi.get<ApiResult<ArenaProfileDto>>(
+    const { data } = await reportApi.get<ArenaProfileDto | ApiResult<ArenaProfileDto>>(
       `/report/arena/profile/${encodeURIComponent(personaId)}`,
     )
-    return data
+    return normalizeReportResponse(data)
   } catch (error: unknown) {
     const e = error as AxiosError<ApiResult<unknown>> | undefined
     const status = e?.response?.status
@@ -334,10 +350,10 @@ export async function getArenaProfile(personaId: string): Promise<ApiResult<Aren
 }
 
 export async function getArenaAiqiTrend(limitWeeks = 12): Promise<ApiResult<AiqiTrendPointDto[]>> {
-  const { data } = await reportApi.get<ApiResult<AiqiTrendPointDto[]>>('/report/arena/aiqi-trend', {
+  const { data } = await reportApi.get<AiqiTrendPointDto[] | ApiResult<AiqiTrendPointDto[]>>('/report/arena/aiqi-trend', {
     params: { limitWeeks },
   })
-  return data
+  return normalizeReportResponse(data)
 }
 
 export interface AuthTokenPair {

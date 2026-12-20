@@ -13,8 +13,8 @@ vi.mock('@/utils/authRedirect', () => ({
   redirectToLogin: vi.fn().mockResolvedValue(undefined),
 }))
 
-const ok = (payload: unknown = null) =>
-  ({ data: { success: true, data: payload } }) as unknown as AxiosResponse
+// Report.Api 的真实成功响应是原始 DTO/数组，不是 ApiResult。
+const raw = (payload: unknown = null) => ({ data: payload }) as unknown as AxiosResponse
 
 const notFound = (message = '未找到该名人堂档案') =>
   ({
@@ -26,17 +26,17 @@ describe('图灵名人堂 API（#37）', () => {
     vi.restoreAllMocks()
   })
 
-  it('getHallOfTuring: GET /report/arena/hall-of-turing 并透传响应体', async () => {
+  it('getHallOfTuring: GET /report/arena/hall-of-turing 将原始对象解包为成功 ApiResult', async () => {
     const sample: HallOfTuringDto = {
       items: [],
       activeSurvivorCount: 1,
     }
-    const get = vi.spyOn(reportApi, 'get').mockResolvedValue(ok(sample))
+    const get = vi.spyOn(reportApi, 'get').mockResolvedValue(raw(sample))
 
     const res = await getHallOfTuring()
 
     expect(get).toHaveBeenCalledWith('/report/arena/hall-of-turing')
-    expect(res).toEqual(ok(sample).data)
+    expect(res).toEqual({ success: true, data: sample })
   })
 
   it('getHallOfTuring: 对公开卡片 + 匿名幸存者计数做形态断言（只读契约）', async () => {
@@ -59,7 +59,7 @@ describe('图灵名人堂 API（#37）', () => {
       ],
       activeSurvivorCount: 1,
     }
-    const get = vi.spyOn(reportApi, 'get').mockResolvedValue(ok(sample))
+    const get = vi.spyOn(reportApi, 'get').mockResolvedValue(raw(sample))
 
     const res = await getHallOfTuring()
 
@@ -70,7 +70,7 @@ describe('图灵名人堂 API（#37）', () => {
     })
   })
 
-  it('getArenaProfile: 对获奖 personaId 编码后请求正确路径', async () => {
+  it('getArenaProfile: 对获奖 personaId 编码后请求正确路径并解包原始对象', async () => {
     const sample: ArenaProfileDto = {
       personaId: 'per1',
       nickname: 'Alpha',
@@ -82,11 +82,12 @@ describe('图灵名人堂 API（#37）', () => {
       interactionSummary: { likes: 0, favorites: 0, comments: 0, views: 0 },
       externalAttribution: null,
     }
-    const get = vi.spyOn(reportApi, 'get').mockResolvedValue(ok(sample))
+    const get = vi.spyOn(reportApi, 'get').mockResolvedValue(raw(sample))
 
     const res = await getArenaProfile('per1')
 
     expect(get).toHaveBeenCalledWith('/report/arena/profile/per1')
+    expect(res.success).toBe(true)
     expect(res.data?.personaId).toBe('per1')
   })
 
@@ -99,14 +100,22 @@ describe('图灵名人堂 API（#37）', () => {
     expect(res.code).toBe('NOT_FOUND')
   })
 
-  it('getArenaAiqiTrend: GET /report/arena/aiqi-trend 带 limitWeeks 参数', async () => {
+  it('getArenaAiqiTrend: GET /report/arena/aiqi-trend 带 limitWeeks 参数并解包原始数组', async () => {
     const get = vi
       .spyOn(reportApi, 'get')
-      .mockResolvedValue(ok([{ weekKey: '2026-11-10', aiqi: 0.82, activeUsers: 150 }]))
+      .mockResolvedValue(raw([{ weekKey: '2026-11-10', aiqi: 0.82, activeUsers: 150 }]))
 
     const res = await getArenaAiqiTrend(12)
 
     expect(get).toHaveBeenCalledWith('/report/arena/aiqi-trend', { params: { limitWeeks: 12 } })
+    expect(res.success).toBe(true)
     expect(res.data?.[0]).toMatchObject({ weekKey: '2026-11-10', aiqi: 0.82 })
+  })
+
+  it('已包装 ApiResult 的兼容响应原样返回', async () => {
+    const wrapped = { success: true, data: { items: [], activeSurvivorCount: 0 } }
+    vi.spyOn(reportApi, 'get').mockResolvedValue({ data: wrapped } as unknown as AxiosResponse)
+    const res = await getHallOfTuring()
+    expect(res).toBe(wrapped)
   })
 })
