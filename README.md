@@ -69,7 +69,10 @@ cd backend/src && dotnet build JIssWeb.sln && dotnet run --project JIssWeb.Model
 
 ## 四、职责分工与协作流程
 
-本项目采用「产品端 → 工程端」双轨模型，每个角色有明确的文档类型和工具边界，**跨越边界必须经过交接步骤，不允许绕过**。
+> **流程唯一权威**：[docs/development/WORKFLOW.md](docs/development/WORKFLOW.md)（文档驱动、账本追踪、测试护栏）。本节只是贡献者摘要；冲突时以 WORKFLOW 与 git / PR / CI / 已归档 spec 的事实为准。
+> **先看进度**：[docs/modules/README.md](docs/modules/README.md) → 模块的 `design.md`（应该怎么做）+ `ledger.md`（已做到哪、证据是什么）。
+
+本项目采用「产品端 → 工程端」双轨模型，每个角色有明确的文档类型和工具边界。**已交付 = 合并 `master` + 行为契约已进现行规范 + 验证证据可追溯；打开 PR 只是进行中。**
 
 ---
 
@@ -77,90 +80,67 @@ cd backend/src && dotnet build JIssWeb.sln && dotnet run --project JIssWeb.Model
 
 | 角色 | 核心职责 | 禁止越权 |
 |------|------|------|
-| **产品端（PM）** | 定义做什么、为什么做、做到什么程度；输出 PRD、实施蓝图、Issue 规划 | 不修改 OpenSpec change 技术契约；不直接拆解工程任务 |
-| **工程端（Engineering）** | 定义怎么做、做对了没有、做完了；输出技术契约、归档规范、PR | 不自行扩展功能范围；不修改 PRD 与实施蓝图 |
+| **产品端（PM）** | 定义做什么、为什么做、做到什么程度；输出 PRD、实施蓝图、Issue 规划 | 不修改 OpenSpec 技术契约与模块账本的交付事实；不直接拆解工程任务 |
+| **工程端（Engineering）** | 定义怎么做、做对了没有；输出技术契约、模块设计、实现账本、测试与 PR | 不自行扩展功能范围；不修改 PRD 与产品优先级；不伪造已验证/已交付状态 |
 
 ---
 
 ### 4.2 产品端工作流
 
-**输入：** 业务需求、用户反馈、研究目标
-
-**输出文档：**
-
-| 产出物 | 位置 | 说明 |
-|--------|------|------|
-| PRD | `docs/PRD-*.md` | 用户旅程、功能说明、验收指标 |
-| 实施蓝图 | `docs/superpowers/plans/YYYY-MM-DD-<feature>.md` | 文件路径级任务拆分与验收步骤，供工程端参考 |
-| Issue 规划 | `scripts/github-sync/pm-plan.yaml` | 功能优先级、里程碑、state 状态 |
-
-**执行步骤：**
+**输入：** 业务需求、用户反馈、研究目标。**输出：** PRD（`docs/PRD-*.md`）、实施蓝图（`docs/superpowers/plans/`，供工程端只读参考）、Issue 规划（`scripts/github-sync/pm-plan.yaml`）。
 
 ```
-1. 需求分析（brainstorming skill）
-       ↓
-2. 输出 PRD（docs/PRD-*.md）
-       ↓
-3. 输出实施蓝图（writing-plans skill → docs/superpowers/plans/）
-       ↓
-4. 在 pm-plan.yaml 新增 Issue（title / body / priority / milestone / module）
-       ↓
-5. npm run pm:push   ← 同步到 GitHub，获取 issue_number
-   npm run pm:pull   ← 回填 issue_number 到本地
-       ↓
-6. git add + git commit + git push  ← 提交 PRD、蓝图、pm-plan.yaml
-       ↓
-【交接】Issue 编号 + PRD + 蓝图 → 工程端
+需求分析 → PRD → 实施蓝图 → pm-plan.yaml 新增 Issue（title/body/priority/milestone/module）
+   → npm run pm:push → npm run pm:pull 回填 issue_number
+   → 提交 PRD、蓝图、pm-plan.yaml
+   → 【交接】Issue 编号 + PRD + 蓝图 → 工程端
 ```
+
+产品进度也以模块账本和已合并事实为准：若里程碑描述与交付事实落后（例如已交付仍写「剩余」），应在交付归档时同步，不用文案覆盖事实。
 
 ---
 
 ### 4.3 工程端工作流
 
-**输入：** pm-plan.yaml Issue + PRD + 实施蓝图（只读参考）
-
-**输出文档：**
+**输入：** Issue + PRD + 实施蓝图（只读参考）+ 模块账本/设计规格 + 现行 OpenSpec。
 
 | 产出物 | 位置 | 说明 |
 |--------|------|------|
-| 技术契约 | `openspec/changes/<change>/proposal.md` | 接口定义、SHALL/MUST 验收条款、非目标 |
-| 施工任务 | `openspec/changes/<change>/tasks.md` | TDD 逐步 checklist |
-| 归档规范 | `openspec/specs/<capability>/spec.md` | 已交付能力的权威说明，由 `/opsx:archive` 生成 |
-
-**执行步骤：**
+| 技术契约/施工任务 | `openspec/changes/<change>/` | proposal（含非目标）、design、delta specs、tasks；未归档前只是提案/施工中 |
+| 模块设计规格 | `docs/modules/<module>/design.md` | 模块边界、接口、数据、并发/性能约束；稳定边界变更同 PR 更新 |
+| 实现账本 | `docs/modules/<module>/ledger.md` | 当前状态、已交付、进行中、缺口与风险、更新记录；实现通过即更新 |
+| 归档规范 | `openspec/specs/<capability>/spec.md` | 合并后由 `/opsx:archive` 同步的现行行为契约 |
 
 ```
-1. git pull  ← 同步代码（与 npm run pm:pull 不同，只更新 Git 历史）
+1. git pull + 核对 git/PR/CI ← 读 docs/modules/<module>/design.md、ledger.md、相关现行 spec
        ↓
-2. /opsx:explore  ← 技术方案讨论（只读，不写业务代码）
+2. /opsx:explore ← 只读：报告进度、受影响模块、缺口；不写业务代码
        ↓
-3. /opsx:propose  ← 开 OpenSpec change，写 proposal.md + tasks.md
-   （关联对应 Issue 编号；一个 Issue 可拆多个 change）
+3. /opsx:propose ← 写 proposal/design/delta spec/tasks，并在模块 ledger「进行中」登记
+         tasks 必须含：回归测试、验证命令/结果、账本更新、审查、PR、合并后归档与 pm-plan 同步
        ↓
-4. /opsx:apply    ← 按 tasks.md 施工
-   Construction SOP（每个后端任务）：
-     a. 写失败测试（dotnet test 验证 FAIL）
-     b. 实现最少代码使测试通过
-     c. dotnet test 验证 PASS
-     d. git commit
-   （每个前端任务）：
-     a. 实现功能
-     b. npx vitest run 验证
-     c. 浏览器验证黄金路径
-     d. git commit
+4. /opsx:apply ← 按 tasks 施工：行为变更先写失败测试（TDD）→ 最小实现 → 实际验证通过
+         每完成任务：才勾选 [x] 并更新 ledger（接口/类/行为、测试证据、未决缺口）
+         前端：实现 + Vitest + 浏览器黄金路径（不能执行则明确记缺口，不写通过）
+         实现发现规格缺陷：同一 change 反向修订 proposal/design/delta spec 并记录决定；不静默偏离
+         未合并前 ledger 只能记「进行中」，不手改现行 openspec/specs/
        ↓
-5. change-review  ← 对照 proposal.md 所有 SHALL/MUST 逐项自查
+5. change-review + 验证 ← 逐条核对 SHALL/MUST/Scenario 与非目标；四者同步：规格/代码/测试/账本
+         运行 npm run workflow:check（改校验器/模板时再跑 workflow:test）
+         PR 按 .github/pull_request_template.md 写命令、实际结果、未覆盖风险
        ↓
-6. git commit → Pull Request（按 .github/pull_request_template.md 填写）
+6. PR 合并 master ← 交付边界
        ↓
-7. PR 合并进主分支后：
-   /opsx:archive  ← 归档 spec
+7. /opsx:archive ← 归档并把 delta 同步进现行 spec
        ↓
-8. 更新 pm-plan.yaml（state: closed）
-   npm run pm:push  ← 同步关闭 GitHub Issue
+8. ledger 该能力移入「已交付」（归档路径、PR/合并提交、验证证据、余留缺口）
        ↓
-【交接】已合并 PR 链接 + 归档 spec 路径 → 产品端验收
+9. 更新 pm-plan.yaml / Issue（state: closed、同步里程碑描述）→ npm run pm:push
+       ↓
+【交接】已合并 PR + 归档 spec + 更新后的模块账本 → 产品端验收
 ```
+
+**测试护栏口径**：每个行为变更必须新增/更新回归测试并进入回归套件；任务级跑最接近的测试，变更级跑受影响项目测试与构建；提交/合并前 `.github/workflows/ci.yml` 全部必需 job 必须通过（包括新增的 Workflow docs job）。CI 是自包含筛选门禁，**不等于仓库全部历史测试都跑过**；未入 CI 的测试项目、环境性用例与无法执行的浏览器验证必须写进账本缺口与 PR 风险，不能写成通过。
 
 ---
 
@@ -168,11 +148,14 @@ cd backend/src && dotnet build JIssWeb.sln && dotnet run --project JIssWeb.Model
 
 | 约定 | 原因 |
 |------|------|
-| `pm-plan.yaml` 只记录「做什么」，不记录「怎么做」 | 防止产品决策与工程实现混淆 |
-| OpenSpec change 内容只记录「怎么做」，不重写功能范围 | 防止工程侧自行扩展需求 |
+| 一种事实只有一个权威位置：流程看 WORKFLOW，行为看已归档 spec，设计看 design.md，进度看 ledger.md | 防止文档互相矛盾、重复维护 |
+| `pm-plan.yaml` 记录产品做什么；OpenSpec/模块设计记录怎么做与验收 | 防止产品决策与工程实现混淆 |
+| 账本仅「已合并 master + 现行 spec 已同步 + 证据可追溯」才写已交付 | 防止把打开 PR、CI 绿或本地实现当成完成 |
+| `tasks.md` 的 `[x]` 是事实声明；提交、PR、CI、合并、归档、同步是不同事实 | 防止提前勾选制造虚假进度；未发生的保持未勾选 |
 | `npm run pm:push` 必须在 PR 合并后执行 | 防止远端 Issue 状态超前于实际代码 |
-| `git pull` ≠ `npm run pm:pull`；两者完全不同 | `git pull` 更新代码；`pm:pull` 用 API 回填 Issue 编号 |
-| 实施蓝图（`docs/superpowers/plans/`）工程端只读 | 修改蓝图属于产品决策，需走产品端流程 |
+| `git pull` ≠ `npm run pm:pull`；前者更新 Git 提交，后者用 API 回填 Issue | 两者完全不同 |
+| 实施蓝图（`docs/superpowers/plans/`）工程端只读；实现与蓝图/规格不一致时以审定的 OpenSpec 契约为准并在同一 change 校正规格 | 修改蓝图属产品决策；规格缺陷必须走反向校正闭环 |
+| 自动校验只保证结构/链接/覆盖，账本叙述真实性仍靠证据与 review | 校验器不能替代诚实与评审 |
 
 ---
 
@@ -180,10 +163,13 @@ cd backend/src && dotnet build JIssWeb.sln && dotnet run --project JIssWeb.Model
 
 | 场景 | 处理方式 |
 |------|------|
-| 紧急 bug | 工程端直接 `/opsx:propose` → 实现 → PR；Issue 可事后由产品端补录 |
+| 紧急 bug | 工程端直接 `/opsx:propose` → 修复 + 补回归测试 + 更新账本 → PR → 合并后归档；Issue 可事后由产品端补录 |
 | `npm run pm:push` 失败 | 检查 `scripts/github-sync/.env` Token 权限与 `pm-plan.yaml` 格式 |
 | Issue 范围不明确 | 工程端反向提问产品端，不自行假设 |
-| 工程实现与蓝图不一致 | 以 OpenSpec proposal.md 的 SHALL 条款为准，蓝图仅参考 |
+| 账本/任务与 git、PR、CI 或归档事实冲突 | 以事实为准，立即在账本记录差异并纠正失真勾选；不能沿用旧状态；本轮不得把进行中计已交付 |
+| 实现发现规格不合理 | 不静默偏离；在同一个 change 更新 design/delta spec，记录「原规格 → 实际约束 → 决定」并补测试；合并后随归档同步现行 spec |
+| 测试因环境不能运行 | 在 ledger「缺口与风险」与 PR 写明未运行项、原因、补偿验证；不得称全量通过；后续可单开修复自包含性/门禁覆盖 |
+| 流程文档校验失败 | 修流程文档/链接/账本登记，不删除必需章节或绕过 CI 文档 job |
 
 ---
 
@@ -208,8 +194,12 @@ jIssWeb/
 │   └── specs/                   # 已归档规范（由 /opsx:archive 生成）
 ├── docs/
 │   ├── PRD-*.md                 # 产品需求文档（产品端写）
+│   ├── development/             # 开发流程唯一权威 + 模块 design/ledger 模板
+│   ├── modules/                 # 模块地图；每模块 design.md（应然）+ ledger.md（实然）
 │   └── superpowers/plans/       # 实施蓝图（产品端写，工程端只读）
-├── scripts/github-sync/         # pm-plan YAML + GitHub Issue 同步脚本
+├── scripts/
+│   ├── github-sync/             # pm-plan YAML + GitHub Issue 同步脚本
+│   └── workflow/                # 流程文档校验器与校验器测试（零依赖 Node）
 └── docker-compose.yml
 ```
 

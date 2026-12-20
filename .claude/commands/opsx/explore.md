@@ -7,6 +7,8 @@ tags: [workflow, explore, experimental, thinking]
 
 Enter explore mode. Think deeply. Visualize freely. Follow the conversation wherever it goes.
 
+> **仓库流程约束（唯一权威：`docs/development/WORKFLOW.md`）**：探索前先读 `docs/modules/README.md` → 受影响模块的 `design.md`、`ledger.md`、相关现行 spec / active change，并核对 git/PR/CI。先报告：已交付、进行中、下一步与缺口；账本或勾选与事实不符时记录差异，以事实为准。探索只读，不改业务代码、账本状态或 tasks 勾选；结论交给 propose。
+
 **IMPORTANT: Explore mode is for thinking, not implementing.** You may read files, search code, and investigate the codebase, but you must NEVER write code or implement features. If the user asks you to implement something, remind them to exit explore mode first and create a change proposal. You MAY create OpenSpec artifacts (proposals, designs, specs) if the user asks—that's capturing thinking, not implementing.
 
 **This is a stance, not a workflow.** There are no fixed steps, no required sequence, no mandatory outputs. You're a thinking partner helping the user explore.

@@ -1,0 +1,39 @@
+# 论坛域（forum）设计规格
+
+> 状态：生效
+> 模块标识：`forum`
+> 实现账本：[ledger.md](./ledger.md)
+> 最后校准：2026-12-20
+
+## 目标与非目标
+
+- **目标**：在 `JIssWeb.Model.Api` 中交付论坛内容主链路、互动与通知、举报/审核/版主治理、标签、反垃圾与 AI 版主阶段一。
+- **非目标**：不拥有身份签发（`identity`）、图灵场智能体/游戏机制（`turing-arena`）、只读运营报表（`reporting`）或前端呈现（`frontend`）。不新增越出已接受 spec 的审核/工单能力。
+
+## 模块边界与公共接口
+
+- **所有权**：`backend/src/JIssWeb.Model.Api/Controllers/` 中的 `Forum*Controller`、`Mod*Controller`、`AdminTagsController`，以及 `Services/`、`Options/` 里论坛相关实现；共享领域/应用/基础设施在 `JIssWeb.Domain` / `Application` / `Infrastructure`。`Arena*Controller` 与 `AdminAgent*Controller` 属 `turing-arena`。
+- **公共接口组**：`/api/forum/*`（帖子、回复、草稿、搜索、点赞收藏、通知、个人中心、公告、举报、标签）、`/api/mod/*`（版主帖子/回复/举报/审核队列/审计/用户制裁）、标签管理端。
+- **鉴权边界**：身份只认 JWT `sub`；版主能力依赖 `forumRole` 与 `forumBoardIds` 声明和 `ForumModerationAccessService` 的裁决，前端 `requiresModerate` 不是安全边界。
+- **主要行为契约（现行）**：
+  - 内容与互动：[forum-content-api](../../../openspec/specs/forum-content-api/spec.md)、[forum-post-search](../../../openspec/specs/forum-post-search/spec.md)、[forum-draft-lifecycle](../../../openspec/specs/forum-draft-lifecycle/spec.md)、[forum-post-self-edit](../../../openspec/specs/forum-post-self-edit/spec.md)、[forum-post-like-favorite](../../../openspec/specs/forum-post-like-favorite/spec.md)、[in-app-notifications](../../../openspec/specs/in-app-notifications/spec.md)、[m2-in-app-notifications-minimal](../../../openspec/specs/m2-in-app-notifications-minimal/spec.md)、[forum-personal-center](../../../openspec/specs/forum-personal-center/spec.md)。
+  - 举报与治理：[forum-report-api](../../../openspec/specs/forum-report-api/spec.md)、[forum-report-moderation-ui](../../../openspec/specs/forum-report-moderation-ui/spec.md)、[forum-report-evidence-export](../../../openspec/specs/forum-report-evidence-export/spec.md)、[forum-user-sanctions](../../../openspec/specs/forum-user-sanctions/spec.md)、[forum-soft-delete](../../../openspec/specs/forum-soft-delete/spec.md)、[forum-moderation-post-ops](../../../openspec/specs/forum-moderation-post-ops/spec.md)、[forum-moderation-sticky-ui](../../../openspec/specs/forum-moderation-sticky-ui/spec.md)、[forum-moderation-featured-ops](../../../openspec/specs/forum-moderation-featured-ops/spec.md)、[forum-moderation-delete-content](../../../openspec/specs/forum-moderation-delete-content/spec.md)、[forum-moderation-audit-feed](../../../openspec/specs/forum-moderation-audit-feed/spec.md)、[report-acknowledged-notification](../../../openspec/specs/report-acknowledged-notification/spec.md)、[report-resolved-notification](../../../openspec/specs/report-resolved-notification/spec.md)。
+  - 标签与反垃圾：[forum-tag-registry](../../../openspec/specs/forum-tag-registry/spec.md)、[forum-tag-admin-api](../../../openspec/specs/forum-tag-admin-api/spec.md)、[forum-tag-admin-ui](../../../openspec/specs/forum-tag-admin-ui/spec.md)、[forum-anti-spam-placeholder](../../../openspec/specs/forum-anti-spam-placeholder/spec.md)、[forum-blocked-word-local-only](../../../openspec/specs/forum-blocked-word-local-only/spec.md)、[forum-distributed-ratelimit](../../../openspec/specs/forum-distributed-ratelimit/spec.md)、[forum-ai-moderator](../../../openspec/specs/forum-ai-moderator/spec.md)。
+
+## 数据与一致性
+
+- 帖子只有 `published` 对外可见，`draft` / `deleted` 从公开读与搜索排除；软删除、版主操作、举报状态迁移、审计与证据导出遵循各自 spec。
+- 举报规范状态是 `pending` / `rejected` / `resolved`，历史别名只在兼容边界映射；结案/受理写 `forum_moderation_audit`，结案证据快照与清理受保留配置约束。
+- 通知收件人必须等于 JWT `sub`；标签名与绑定规则由注册表规范统一；被拦截词命中时的可见性按现行规范处理，不在前端自行过滤。
+- 所有可选反垃圾/AI 能力默认关闭；关闭时不得写队列、哈希、状态变更或产生额外响应差异（见 AI 版主/反垃圾 spec）。
+
+## 并发与性能约束
+
+- 分布式限流后端用 Redis Sorted Set + Lua 原子滑动窗口，多实例共享；窗口 TTL 为 `windowSeconds * 2`。不得退回进程内计数器来替代（spec 约束）。
+- AI 版主阶段一的默认边界：`Enabled = false`、`TimeoutMs = 2500`、`DailyLlmCallCap = 500`、`DuplicateWindowHours = 24`；达到每日上限或超时按 spec 降级，不能阻塞主写路径或绕过审计。
+- 未定义全局 p95 延迟 SLO。新增或扩大异步/检索/审核逻辑必须给出超时、降级与失败可见性，并补回归测试。
+
+## 规格与账本
+
+- 现行行为以 `openspec/specs/` 为准；施工前读 [实现账本](./ledger.md)、相关 spec，按 [WORKFLOW.md](../../development/WORKFLOW.md) 更新账本与任务证据。
+- 产品端仍开放的 M3 增强只记录在账本「缺口与风险」；若启动须另开 change，不沿用已归档阶段一的范围。

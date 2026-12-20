@@ -1,0 +1,30 @@
+---
+description: 所有开发任务的文档驱动、实现账本与测试护栏流程
+alwaysApply: true
+---
+
+# 文档驱动开发流程
+
+流程唯一权威是 `docs/development/WORKFLOW.md`；与旧提示词冲突时以它和 git / PR / CI / 已归档 spec 的事实为准。
+
+## 开工先三读
+
+1. `docs/modules/README.md` → 受影响模块的 `design.md`（应该怎么做）、`ledger.md`（已经做到哪、证据）。
+2. 相关 `openspec/specs/<capability>/spec.md`；施工时读 active change 的 proposal、design、delta spec、tasks。
+3. 核对 `git status` / 分支 / PR / CI；账本或勾选与事实冲突先记录差异，不沿用错误状态。
+
+## 闭环
+
+- `/opsx:explore`（只读）：报告进度、受影响模块、未决问题；不写业务代码。
+- `/opsx:propose`：写 proposal/design/delta spec/tasks；在模块 `ledger.md` 的「进行中」登记。tasks 必含回归测试、验证证据、账本更新、审查、合并后归档与 pm-plan 同步。
+- `/opsx:apply`：行为变更先写失败测试再实现（TDD）；只有实际验证通过才勾 `- [x]`，并立即更新账本「进行中」的接口/类/行为、命令与结果、未决缺口。前端须验证黄金路径或明确记「未验证及原因」。发现规格缺陷：在同一 change 反向修订 proposal/design/delta spec 并记录决定，不静默偏离、不手改现行主规范。
+- `change-review` + PR：逐条核对 `SHALL` / `MUST` / `Scenario` 与非目标，核对规格/代码/测试/账本/任务一致；PR 按 `.github/pull_request_template.md` 写验证证据与未覆盖风险。
+- **PR 合并 `master` 后**才 `/opsx:archive` 同步现行 spec → 把账本该能力移入「已交付」（归档/PR/合并提交/证据）→ 同步 `pm-plan.yaml`、Issue 并 `npm run pm:push`。
+
+## 状态与红线
+
+- 只有「已合并 `master` + 现行 spec 已同步 + 证据可追溯」才是已交付；分支、PR、CI 绿、本地实现只算进行中。
+- `- [x]` 是事实声明：提交、PR、CI、合并、归档、同步是不同事实；复合任务按真实状态拆开，未发生的不勾。未合并不得写已交付。
+- 基线账本回填不是本轮重跑测试。只有实际执行成功才说「通过」；门禁全绿不等于全仓库每条历史测试都通过，未运行/未覆盖项必须入账，不得删除或放宽有效测试求绿。
+- 行为变更必须补自动化回归测试并进回归套件；门禁以 `.github/workflows/ci.yml` 全部必需 job 为准。流程文档改动运行 `npm run workflow:check`；改校验器/模板运行 `npm run workflow:test`。
+- 并行变更使用独立 worktree/分支，避免同时改同一 active change、账本与 tasks。

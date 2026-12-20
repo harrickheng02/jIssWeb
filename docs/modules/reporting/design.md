@@ -1,0 +1,38 @@
+# 报表与只读聚合（reporting）设计规格
+
+> 状态：生效
+> 模块标识：`reporting`
+> 实现账本：[ledger.md](./ledger.md)
+> 最后校准：2026-12-20
+
+## 目标与非目标
+
+- **目标**：以独立只读 API 为主体提供运营与展示投影：运营仪表盘、图灵名人堂/档案/AIQI 趋势，以及随 PR #56 待生效的注册流入面板（增量）。
+- **非目标**：不写业务数据、不做权限/业务规则裁决（除读接口所需的角色声明保护）、不通过 HTTP 调 User/Model Api 拼数据、不承载论坛举报工单写入（属 `forum`）。不改其他 API 的领域行为。
+
+## 模块边界与公共接口
+
+- **所有权**：`backend/src/JIssWeb.Report.Api` 的 [AdminArenaDashboardController.cs](../../../backend/src/JIssWeb.Report.Api/Controllers/AdminArenaDashboardController.cs)、[ArenaHallOfTuringController.cs](../../../backend/src/JIssWeb.Report.Api/Controllers/ArenaHallOfTuringController.cs)、[ArenaDashboardService.cs](../../../backend/src/JIssWeb.Report.Api/Services/ArenaDashboardService.cs)、[ArenaHallOfTuringService.cs](../../../backend/src/JIssWeb.Report.Api/Services/ArenaHallOfTuringService.cs)、`Models/`。
+- **依赖边界**：项目只引用 `JIssWeb.Common` / `Application` / `Infrastructure`，不得引用 `JIssWeb.User.Api` 或 `JIssWeb.Model.Api` 程序集，也不得为这些投影引入服务间 HTTP 客户端。
+- **公共接口**：
+  - `GET /api/report/arena-dashboard`：需 `moderator/admin` 的运营聚合（现行 [arena-ops-dashboard](../../../openspec/specs/arena-ops-dashboard/spec.md)）。
+  - `GET /api/report/arena/hall-of-turing` 及档案/AIQI 趋势匿名只读接口（现行 [arena-hall-of-turing](../../../openspec/specs/arena-hall-of-turing/spec.md)）。
+  - 基础报表服务边界见 [report-service](../../../openspec/specs/report-service/spec.md)。
+  - **未生效增量**：[registration-gate](../../../openspec/changes/registration-rollout-gate/specs/registration-gate/spec.md) 的仪表盘注册面板（PR #56 待合并，不计现行规范）。
+
+## 数据与一致性
+
+- 只读投影可配置地读取各业务库的集合（如 `jissweb_model`、待生效的 `Mongo:UserDatabaseName` 默认 `jissweb_user`）；以 DTO 字段投影，不把其他服务的完整领域模型当依赖。
+- 最小 DTO 必须显式忽略未映射字段（如 `[BsonIgnoreExtraElements]`），避免用户文档附加字段导致驱动反序列化失败后静默降级为零值。新增投影 DTO 要有对应缺失/额外字段回归测试。
+- 名人堂只返回已 `eliminated` 且 `MedalAwardedAtUtc` 非空的账号，按获奖时间倒序；活跃幸存者只允许匿名聚合计数；猎手展示名默认脱敏，不泄露原始 `UserId`。注册面板（待生效）需本地日期口径与 `Registration:TimeZoneId` 对齐。
+- 读失败/源库缺失按契约降级；不得为了面板补齐而反向写入业务库。
+
+## 并发与性能约束
+
+- 所有投影接口纯只读、无跨服务串行调用；Report.Api 可用性不依赖 User.Api/Model.Api 可达。多面板聚合应避免重复昂贵全表扫描，按现有服务/索引约束实现。
+- 未定义独立 p95 延迟 SLO。新增面板或趋势查询时需说明数据量级、索引/查询边界与降级，且不能把写入或业务裁决带入 Report.Api。
+
+## 规格与账本
+
+- 施工前读 [实现账本](./ledger.md)、相关现行 spec 与 active delta；合并归档后再把增量移入现行契约并更新账本。
+- 当前注册面板实现位于 PR #56 分支，不改变本文件对已交付范围的判断；请以 git/PR 事实核对。

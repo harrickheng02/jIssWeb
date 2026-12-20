@@ -5,6 +5,8 @@
     "pm:ci": "npm ci --prefix scripts/github-sync",
     "pm:pull": "npm run pm-pull --prefix scripts/github-sync",
     "pm:push": "npm run pm-push --prefix scripts/github-sync",
-    "pm:dry": "npm run pm-dry --prefix scripts/github-sync"
+    "pm:dry": "npm run pm-dry --prefix scripts/github-sync",
+    "workflow:check": "node scripts/workflow/check-docs.mjs",
+    "workflow:test": "node --test scripts/workflow/check-docs.test.mjs"
   }
 }

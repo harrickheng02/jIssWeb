@@ -98,3 +98,18 @@ jobs:
         run: npx vitest run
       - name: Build
         run: npm run build
+
+  workflow-docs:
+    name: Workflow docs (ledger + links)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      # 文档驱动流程：模块 design/ledger 双文件、必需章节、相对链接与 active change 登记。
+      - name: Check workflow docs consistency
+        run: npm run workflow:check
+      - name: Test workflow checker
+        run: npm run workflow:test

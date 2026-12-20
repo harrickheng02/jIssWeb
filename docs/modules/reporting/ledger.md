@@ -1,0 +1,38 @@
+# reporting 实现账本
+
+> 对应设计规格：[design.md](./design.md)
+> 状态口径与证据规则：[WORKFLOW.md](../../development/WORKFLOW.md#31-账本状态口径)
+> 基线盘点：2026-12-20；`master` = `e16fb93`，当前检出 `feat/registration-rollout-gate` = `2fc352b`。
+
+## 当前状态
+
+- **阶段**：Report.Api 基础只读服务、运营仪表盘与图灵名人堂已在主线；PR #56 新增注册面板与用户库投影尚未合并。
+- **已交付基线**：只读报表骨架、运营仪表盘（#36）、图灵名人堂/档案/AIQI 趋势（#37）。
+- **进行中**：PR #56 携带的注册流入投影（主责 change 在 `identity`）；不单独重复计为已交付。
+- **主要缺口**：注册面板未合并、未归档；本轮未重跑 Report.Api 测试。
+
+## 已交付
+
+> 以下为基线回填：依据现行 `openspec/specs/`、归档记录、Issue/PR 与 CI 配置，不是本轮重新执行测试。
+
+| 能力 | 行为契约（唯一权威） | 代码入口 | 交付与验证证据 |
+| --- | --- | --- | --- |
+| 只读报表服务基础与统一只读边界 | [report-service](../../../openspec/specs/report-service/spec.md) | [Program.cs](../../../backend/src/JIssWeb.Report.Api/Program.cs)、[HealthController.cs](../../../backend/src/JIssWeb.Report.Api/Controllers/HealthController.cs) | 现行 spec 已存在；项目不引用 User/Model Api 程序集；`ci.yml` 已包含 Report.Api 自包含测试套件 |
+| 图灵场运营仪表盘（#36） | [arena-ops-dashboard](../../../openspec/specs/arena-ops-dashboard/spec.md) | [AdminArenaDashboardController.cs](../../../backend/src/JIssWeb.Report.Api/Controllers/AdminArenaDashboardController.cs)、[ArenaDashboardService.cs](../../../backend/src/JIssWeb.Report.Api/Services/ArenaDashboardService.cs) | 归档 `2026-11-14-turing-arena-ops-dashboard`；实现提交 `5b6a894`，PR #49 合并 `2ae8aba`，归档 `c5da98b`；Issue #36 closed；Report.Api 套件在 CI |
+| 图灵名人堂、账号档案与 AIQI 趋势（#37，V1.0 提前交付） | [arena-hall-of-turing](../../../openspec/specs/arena-hall-of-turing/spec.md) | [ArenaHallOfTuringController.cs](../../../backend/src/JIssWeb.Report.Api/Controllers/ArenaHallOfTuringController.cs)、[ArenaHallOfTuringService.cs](../../../backend/src/JIssWeb.Report.Api/Services/ArenaHallOfTuringService.cs)、[IsAgentSubResolver.cs](../../../backend/src/JIssWeb.Report.Api/Services/IsAgentSubResolver.cs) | 归档 `2026-11-14-turing-arena-hall-of-turing`；实现提交 `6c42726`，PR #50 合并 `4e05a9b`；Issue #37 closed；Report.Api 套件在 CI |
+
+## 进行中
+
+| change / 范围 | 当前事实（核对日期与来源） | 尚未完成 | 下一步 |
+| --- | --- | --- | --- |
+| [registration-rollout-gate](../../../openspec/changes/registration-rollout-gate/tasks.md) 的 Report.Api 注册流入面板（随 PR #56） | **2026-12-20 核对**：PR #56 OPEN，分支 `feat/registration-rollout-gate` 含 `DashboardUser.cs`、`RegistrationDashboardOptions.cs`、`RegistrationProjectionTests.cs` 等改动；`master` 不含；变更任务清单记有 4 条投影测试但本轮未重跑。 | 未合并、未归档、未进入现行 report 契约；不计已交付。 | 在 PR #56 合并并归档后，将「注册流入投影」作为已交付行补入本表，登记归档与验证证据。 |
+
+## 缺口与风险
+
+- 注册面板存在已知投影反序列化陷阱：最小 DTO 需 `[BsonIgnoreExtraElements]`，否则用户文档未映射字段会让面板降级为零值（见 PR #56 说明与 `registration-rollout-gate`；待合并后由测试锁定）。
+- 验证边界：Report.Api 自包含套件在 CI 中（含此前的 `ArenaDashboard*`、`HallOfTuring*` 等）；PR #56 新增测试随该 PR 的 CI 成功仅是历史记录，本轮没有重新执行，不声称全量通过。
+- 未发现属于本模块的其他 active change。
+
+## 更新记录
+
+- 2026-12-20：首次建档；按现行 spec、归档/合并记录与 PR #56 状态回填，将注册投影仅记为进行中。

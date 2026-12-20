@@ -11,6 +11,8 @@ metadata:
 
 Implement tasks from an OpenSpec change.
 
+> **仓库流程约束（唯一权威：`docs/development/WORKFLOW.md`）**：开工先读模块 `design.md` / `ledger.md` 与相关现行 spec；行为变更先写失败测试再实现（TDD）。每完成一个任务：实际验证通过才勾选 `- [x]`，并立即更新账本「进行中」（新增/变化的接口、类、行为、测试命令与结果、未决缺口）。前端需验证黄金路径，不能测则明确写未验证及原因，不得写通过。发现规格缺陷：在同一 change 反向修订 proposal/design/delta spec 并记录决定，不静默偏离、不手改现行主规范。PR 未合并前账本只能记进行中，不得写已交付。验证按 WORKFLOW 分层：targeted → 受影响项目测试/构建 → CI 全部必需 job；未运行/未覆盖项入缺口，不宣称全量通过。离开前运行 `npm run workflow:check`。
+
 **Input**: Optionally specify a change name. If omitted, check if it can be inferred from conversation context. If vague or ambiguous you MUST prompt for available changes.
 
 **Steps**
