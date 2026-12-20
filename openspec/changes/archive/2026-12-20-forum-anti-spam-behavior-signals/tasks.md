@@ -22,7 +22,7 @@
 - [x] 3.2 运行受影响的 targeted tests、Model.Api/User.Api 测试项目或自包含套件、解决方案构建、`openspec validate forum-anti-spam-behavior-signals --strict`、`npm run workflow:check`、`git diff --check`
 - [x] 3.3 代码审查：bugbot + security 复核完成，安全高风险（XFF 来源伪造）与 bugbot 列出的前端展示缺口已修复并补回归；其余残余风险写入 design/ledger
 - [x] 3.4 提交 `575f97a`、推送 `feat/forum-behavior-signals` 并开 PR #58（2026-12-20，待 CI）
-- [ ] 3.5 PR CI 全绿后合并 master；归档 `openspec archive forum-anti-spam-behavior-signals --yes`；更新 forum/platform 账本与 pm-plan/Issue #28/#24（仅实际完成后）
+- [x] 3.5 PR #58 CI run `50618796795` 的 Backend、Frontend、Workflow docs 全绿后合并 `fc21252`；已归档为 `openspec/changes/archive/2026-12-20-forum-anti-spam-behavior-signals` 并同步现行 [forum-behavior-signals](../../../../openspec/specs/forum-behavior-signals/spec.md)；forum 账本移入已交付，`pm-plan` 与 Issue #28 closed、父 #24 open 进度更新并 `pm:push`
 
 ## 4. 验证结果记录
 

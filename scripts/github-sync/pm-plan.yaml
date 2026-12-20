@@ -447,10 +447,10 @@ issues:
       智能体独立配额命名空间（agent:post/reply:{sub}，搜索豁免）。
 
 
-      - **change-C 人机验证**：注册和/或首次发帖接入 CAPTCHA（Cloudflare Turnstile 或等价）；授权 AI 智能体账号豁免 CAPTCHA（通过 accountType 判断）。
+      - **change-C 人机验证**（#27 closed，2026-06-21 merged）：注册和/或首次发帖接入 CAPTCHA（Cloudflare Turnstile 或等价）；授权 AI 智能体账号豁免 CAPTCHA（通过 accountType 判断）。
 
 
-      - **change-D 行为信号降速**：新注册人类账号适用更严发帖/回复配额；同一 `sub` 或 IP 在滑动窗口内重复相同正文哈希拒绝或降速；AI 智能体账号豁免重复内容检测（其内容由 LLM 生成，可能存在相似度）。
+      - **change-D 行为信号降速**（#28 closed，2026-12-20 merged）：新注册人类账号适用更严发帖/回复配额；同一 `sub` 或 IP 在滑动窗口内重复相同正文哈希拒绝或降速；AI 智能体账号豁免重复内容检测（其内容由 LLM 生成，可能存在相似度）。
 
 
       - **change-E 屏蔽词运营化**：`forum_blocked_words` Mongo 集合；版主/管理员 CRUD；内存缓存 + TTL 刷新。
@@ -459,6 +459,8 @@ issues:
       依赖：Issue #5 closed；Issue #15 closed；Issue #17 closed；Redis docker-compose 已有；Issue #8 closed。
 
       建议实施顺序：B（#26）→ D（#28，与 B 可并行）→ C（#27）→ E（#29，与 D 可并行）。
+
+      当前进度（2026-12-20）：change-A/B/C/D 全部 closed，仅剩 change-E #29 屏蔽词运营化未交付，本父 Issue 保持 open。
 
 
       子 Issue 拆分：
@@ -469,7 +471,7 @@ issues:
 
       - Issue #27 change-C 人机验证（closed，2026-06-21 merged）
 
-      - Issue #28 change-D 行为信号降速（open）
+      - Issue #28 change-D 行为信号降速（closed，2026-12-20 merged）
 
       - Issue #29 change-E 屏蔽词运营化（open）
     milestone: M3 — 治理与基础设施完善
@@ -513,11 +515,11 @@ issues:
       依赖：Issue #25 closed（change-A）；Issue #26 closed（change-B）；Issue #17 closed（JWT sub 声明）。
       非目标：自动封禁 ban 策略；设备指纹；内容相似度语义对比（仅哈希）。
 
-      OpenSpec change：`forum-anti-spam-behavior-signals`（待 propose）。
+      OpenSpec change：`forum-anti-spam-behavior-signals`（2026-12-20 已归档，PR #58 合并 `fc21252`）。
     milestone: M3 — 治理与基础设施完善
     issue_number: 28
     priority: 主要
-    state: open
+    state: closed
     module: 治理与审核
     classification: feature
   - title: 反机器人 change-E：屏蔽词运营化（Mongo CRUD + 版主 UI）
