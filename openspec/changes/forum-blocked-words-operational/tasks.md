@@ -24,8 +24,9 @@
 - [x] 4.1 更新 forum design/ledger（进行中→实际实现证据）、模块地图；更新规范校验
 - [x] 4.2 运行 Model/User/Report 自包含与受影响测试、解决方案构建、前端全量验证、`openspec validate --strict`、`workflow:check`、`compose config`、`git diff --check`
 - [x] 4.3 复核：security 高/中阻断项与 bugbot 中风险项均已修复并补回归；残余风险（Mongo 读取失败陈旧快照/静态回退、跨实例 TTL 窗口、硬删无审计）已在 design/ledger 记录
-- [ ] 4.4 提交 Conventional Commit、推送 `feat/forum-blocked-words` 并开 PR；CI 全绿后合并 master
-- [ ] 4.5 归档 `forum-blocked-words-operational`，更新 forum/platform ledger、现行规范与模块地图；同步 Issue #29 closed、父 #24 全部子项完成 closed 与 pm-plan/milestone，推送最终提交并复核 CI
+- [x] 4.4 提交 `955309e`、推送 `feat/forum-blocked-words` 并开 PR #59（2026-12-20，待 CI）
+- [ ] 4.5 PR #59 CI 全绿后合并 master
+- [ ] 4.6 归档 `forum-blocked-words-operational`，更新 forum/platform ledger、现行规范与模块地图；同步 Issue #29 closed、父 #24 全部子项完成 closed 与 pm-plan/milestone，推送最终提交并复核 CI
 
 ## 5. 验证结果记录
 
