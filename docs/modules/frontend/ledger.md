@@ -2,13 +2,13 @@
 
 > 对应设计规格：[design.md](./design.md)
 > 状态口径与证据规则：[WORKFLOW.md](../../development/WORKFLOW.md#31-账本状态口径)
-> 基线盘点：2026-12-20；`master` = `e16fb93`，当前检出 `feat/registration-rollout-gate` = `2fc352b`。
+> 基线盘点：2026-12-20；`master` = `588a725`（PR #56 合并提交）。
 
 ## 当前状态
 
-- **阶段**：Vue 3 SPA 外壳、认证/论坛/治理/图灵场页面与数据访问分层已在主线；PR #56 的注册护栏界面未合并。
+- **阶段**：Vue 3 SPA 外壳、认证/论坛/治理/图灵场页面与数据访问分层已在主线；PR #56 的注册护栏界面已合并入 master，等待归档同步。
 - **已交付基线**：路由与外壳、统一 HTTP 客户端/401 单飞刷新、认证/资料/论坛/治理/图灵场现有页面、论坛 UI 令牌约束均已生效。
-- **进行中**：PR #56 的注册页关闭态/剩余名额提示、错误码映射与治理台「注册流入」卡片。
+- **进行中**：`registration-rollout-gate` 的注册页关闭态/剩余名额提示、错误码映射与治理台「注册流入」卡片（PR #56 已合并，change 未归档）。
 - **主要缺口**：无自动化浏览器 E2E 门禁；合并注册 UI 后需补账本与黄金路径证据。
 
 ## 已交付
@@ -26,14 +26,15 @@
 
 | change / 范围 | 当前事实（核对日期与来源） | 尚未完成 | 下一步 |
 | --- | --- | --- | --- |
-| [registration-rollout-gate](../../../openspec/changes/registration-rollout-gate/tasks.md) 的前端：`AuthView.vue` 状态提示/禁用、`clients.ts` 错误码与状态 DTO、`AdminArenaDashboardView.vue` 注册流入卡片 | **2026-12-20 核对**：在 PR #56 分支（`2fc352b`）中，`master` 未含；PR OPEN、当时两项 CI SUCCESS；`clients.registration-gate.test.ts` 等改动仅在分支。 | 未合并、未归档，不计已交付；本轮未重新执行 Vitest/构建，未验证浏览器黄金路径。 | 随 PR #56 评审合并 → 归档 → 将以上 UI 移入已交付并补回归/黄金路径证据。 |
+| [registration-rollout-gate](../../../openspec/changes/registration-rollout-gate/tasks.md) 的前端：`AuthView.vue` 状态提示/禁用、`clients.ts` 状态 DTO/错误码、`AdminArenaDashboardView.vue` 注册流入卡片（含已关闭/暂不可用/`available`） | **2026-12-20 更新**：PR #56 已 MERGED（`588a725`，最终 head `be31233`）。本地 `vue-tsc` 0 错、Vitest **79/79**、`npm run build` 成功；CI Frontend SUCCESS。未验证真实浏览器黄金路径。 | change 未归档，暂不计已交付；浏览器 E2E 仍未执行，非阻断但需在视觉验收时确认已关闭/暂不可用态。 | 归档 `registration-rollout-gate` 后把注册 UI 移入已交付并存证；真实浏览器验收单列缺口。 |
 
 ## 缺口与风险
 
 - **无自动化浏览器 E2E 门禁**：当前 CI 只做 `vue-tsc --noEmit`、`npx vitest run`、`npm run build`；真实浏览器黄金路径依赖开发者/Agent 执行并留证，不能把组件单测与构建等同于端到端验证。
 - **UI 约束为规则与评审门禁**：forum-tokens/无硬编码等主要由 `.cursor/rules/forum-ui.mdc` 与 review 保证；本轮没有批量改现有页面。新变更若无法做浏览器验证，必须在 PR 与账本注明具体未覆盖路径。
-- **验证边界**：Frontend CI 历史结果来自 PR #56 的 GitHub 检查；本轮流程重构只改文档/工具，不重跑前端产品测试。
+- **验证边界**：最终提交 `be31233` 的 Frontend CI SUCCESS；本地 Vue 类型检查、79/79 Vitest、生产构建均实测通过。无自动化浏览器 E2E、本轮未执行人工黄金路径，不能把单测/构建等同于端到端验证。
 
 ## 更新记录
 
 - 2026-12-20：首次建档；按现行 spec、归档/合并记录、CI 与 PR #56 文件差异回填，注册 UI 仅记为进行中。
+- 2026-12-20（续）：PR #56 经复核修复（新增面板 `available/enabled` 展示）后合并 `588a725`；更新验证为本地实测通过，登记浏览器黄金路径缺口。
