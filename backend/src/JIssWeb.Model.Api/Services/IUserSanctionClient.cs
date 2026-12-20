@@ -4,6 +4,8 @@ public sealed class ForumSanctionStatusResult
 {
     public bool IsMuted { get; set; }
     public DateTime? MutedUntilUtc { get; set; }
+    /// <summary>User.Api 用户记录创建时间；缺失/查询失败时为 null，由新账号信号 fail-open。</summary>
+    public DateTime? AccountCreatedAtUtc { get; set; }
     /// <summary>User.Api status 查询失败时为 true；写 Guard 应拒绝操作。</summary>
     public bool QueryUnavailable { get; set; }
 }

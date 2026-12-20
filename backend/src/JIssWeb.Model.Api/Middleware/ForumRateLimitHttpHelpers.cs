@@ -12,14 +12,9 @@ internal static class ForumRateLimitHttpHelpers
 
     internal static string GetClientIp(HttpContext context)
     {
-        var fwd = context.Request.Headers["X-Forwarded-For"].FirstOrDefault();
-        if (!string.IsNullOrWhiteSpace(fwd))
-        {
-            var first = fwd.Split(',')[0].Trim();
-            if (first.Length > 0)
-                return first;
-        }
-
+        // 只读连接对端地址。仅当显式启用 Forum:ClientIp:TrustForwardedHeaders 时，
+        // ForwardedHeaders 中间件才会按 ForwardLimit=1 把可信代理追加的最右一跳规范化到 RemoteIpAddress；
+        // 绝不直接读取客户端可预置的 X-Forwarded-For 第一段。
         return context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
     }
 

@@ -1,4 +1,5 @@
 using JIssWeb.Common.Options;
+using JIssWeb.User.Api.Controllers;
 using JIssWeb.User.Api.Models;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
@@ -11,12 +12,14 @@ public sealed class UserSanctionService
     private static readonly TimeSpan StatusCacheTtl = TimeSpan.FromMinutes(5);
 
     private readonly IMongoCollection<UserSanctionRecord> _sanctions;
+    private readonly IMongoCollection<UserAccount> _users;
     private readonly IMemoryCache _cache;
 
     public UserSanctionService(IMongoClient mongoClient, IOptions<MongoSettings> mongoOptions, IMemoryCache cache)
     {
         var db = mongoClient.GetDatabase(mongoOptions.Value.DatabaseName);
         _sanctions = db.GetCollection<UserSanctionRecord>("user_sanctions");
+        _users = db.GetCollection<UserAccount>("users");
         _cache = cache;
     }
 
@@ -39,12 +42,17 @@ public sealed class UserSanctionService
 
         var warningCount = records.Count(x =>
             x.Type == UserSanctionTypes.Warning && x.RevokedAtUtc is null);
+        var accountCreatedAtUtc = await _users
+            .Find(x => x.Id == sub)
+            .Project(x => (DateTime?)x.CreatedAtUtc)
+            .FirstOrDefaultAsync(ct);
 
         var dto = new ForumSanctionStatusDto
         {
             IsMuted = activeMute is not null,
             MutedUntilUtc = activeMute?.ExpiresAtUtc,
             ActiveWarningCount = warningCount,
+            AccountCreatedAtUtc = accountCreatedAtUtc,
         };
 
         _cache.Set(key, dto, StatusCacheTtl);
@@ -127,4 +135,6 @@ public class ForumSanctionStatusDto
     public bool IsMuted { get; set; }
     public DateTime? MutedUntilUtc { get; set; }
     public int ActiveWarningCount { get; set; }
+    /// <summary>仅供论坛行为信号判断新账号窗口；用户记录不存在时为 null。</summary>
+    public DateTime? AccountCreatedAtUtc { get; set; }
 }

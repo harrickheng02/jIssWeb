@@ -34,6 +34,7 @@ public class ForumPostsController : ControllerBase
     private readonly ForumModerationDeleteService _moderationDelete;
     private readonly IForumBlockedWordFilter _blockedWords;
     private readonly IForumPostRateLimitService _postRateLimit;
+    private readonly IForumBehaviorSignalService _behaviorSignals;
     private readonly IForumNotificationWriter _notificationWriter;
     private readonly IContentModerationGate _moderation;
     private readonly ILogger<ForumPostsController> _logger;
@@ -47,6 +48,7 @@ public class ForumPostsController : ControllerBase
         ForumModerationDeleteService moderationDelete,
         IForumBlockedWordFilter blockedWords,
         IForumPostRateLimitService postRateLimit,
+        IForumBehaviorSignalService behaviorSignals,
         IForumNotificationWriter notificationWriter,
         IContentModerationGate moderation,
         ILogger<ForumPostsController> logger)
@@ -63,6 +65,7 @@ public class ForumPostsController : ControllerBase
         _moderationDelete = moderationDelete;
         _blockedWords = blockedWords;
         _postRateLimit = postRateLimit;
+        _behaviorSignals = behaviorSignals;
         _notificationWriter = notificationWriter;
         _moderation = moderation;
         _logger = logger;
@@ -249,8 +252,13 @@ public class ForumPostsController : ControllerBase
             }));
         }
 
-        if (await _postRateLimit.IsReplyCreateRateLimitedAsync(authorId, GetClientIp(), isAgent))
+        var clientIp = GetClientIp();
+        var isNewAccount = await _behaviorSignals.IsNewAccountAsync(authorId, isAgent);
+        if (await _postRateLimit.IsReplyCreateRateLimitedAsync(authorId, clientIp, isAgent, isNewAccount))
             return StatusCode(StatusCodes.Status429TooManyRequests, ApiResult<ReplyDto>.Fail("请求过于频繁", "RATE_LIMITED"));
+        if (!isAgent && await _behaviorSignals.IsDuplicateContentAsync(authorId, clientIp, request.Body, isAgent))
+            return StatusCode(StatusCodes.Status429TooManyRequests,
+                ApiResult<ReplyDto>.Fail("请勿重复提交相同内容", "DUPLICATE_CONTENT_REJECTED"));
 
         var reply = new ForumReplyRecord
         {
@@ -273,7 +281,8 @@ public class ForumPostsController : ControllerBase
         }
 
         await _replies.InsertOneAsync(reply);
-        await _postRateLimit.RecordSuccessfulReplyCreateAsync(authorId, GetClientIp(), isAgent);
+        await _postRateLimit.RecordSuccessfulReplyCreateAsync(authorId, clientIp, isAgent);
+        await _behaviorSignals.RecordSuccessfulContentAsync(authorId, clientIp, reply.Body, isAgent);
 
         // 待审回复不计入公开聚合，也不触发通知——否则公开评论数与实际可见内容不一致。
         if (reply.State == ForumContentStates.Published)
@@ -728,8 +737,13 @@ public class ForumPostsController : ControllerBase
             }));
         }
 
-        if (await _postRateLimit.IsPostCreateRateLimitedAsync(authorId, GetClientIp(), isAgent))
+        var clientIp = GetClientIp();
+        var isNewAccount = await _behaviorSignals.IsNewAccountAsync(authorId, isAgent);
+        if (await _postRateLimit.IsPostCreateRateLimitedAsync(authorId, clientIp, isAgent, isNewAccount))
             return StatusCode(StatusCodes.Status429TooManyRequests, ApiResult<CreatePostResultDto>.Fail("请求过于频繁", "RATE_LIMITED"));
+        if (!isAgent && await _behaviorSignals.IsDuplicateContentAsync(authorId, clientIp, request.Body, isAgent))
+            return StatusCode(StatusCodes.Status429TooManyRequests,
+                ApiResult<CreatePostResultDto>.Fail("请勿重复提交相同内容", "DUPLICATE_CONTENT_REJECTED"));
 
         var body = request.Body.Trim();
         var now = DateTime.UtcNow;
@@ -758,7 +772,8 @@ public class ForumPostsController : ControllerBase
         }
 
         await _posts.InsertOneAsync(doc);
-        await _postRateLimit.RecordSuccessfulPostCreateAsync(authorId, GetClientIp(), isAgent);
+        await _postRateLimit.RecordSuccessfulPostCreateAsync(authorId, clientIp, isAgent);
+        await _behaviorSignals.RecordSuccessfulContentAsync(authorId, clientIp, doc.Body, isAgent);
 
         // 对已在注册表中的标签同步 UseCount（混合模式：非强制校验，仅跟踪已注册标签）
         if (tagsResult.Tags!.Count > 0)

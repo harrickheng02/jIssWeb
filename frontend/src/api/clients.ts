@@ -1016,8 +1016,12 @@ export async function createForumPost(payload: {
   board?: string
   tags?: string[]
 }) {
-  const { data } = await modelApi.post<ApiResult<{ id: string; state?: string; localOnly?: boolean; authorDisplayName?: string }>>('/forum/posts', payload)
-  return data
+  try {
+    const { data } = await modelApi.post<ApiResult<{ id: string; state?: string; localOnly?: boolean; authorDisplayName?: string }>>('/forum/posts', payload)
+    return data
+  } catch (e) {
+    return mapForumMutationError(e) as ApiResult<{ id: string; state?: string; localOnly?: boolean; authorDisplayName?: string }>
+  }
 }
 
 export async function listForumReplies(postId: string) {
@@ -1673,8 +1677,12 @@ export async function deleteDraft(draftId: string) {
 }
 
 export async function publishDraft(draftId: string) {
-  const { data } = await modelApi.post<ApiResult<DraftResult>>(`/forum/posts/drafts/${draftId}/publish`)
-  return data
+  try {
+    const { data } = await modelApi.post<ApiResult<DraftResult>>(`/forum/posts/drafts/${draftId}/publish`)
+    return data
+  } catch (e) {
+    return mapForumMutationError(e) as ApiResult<DraftResult>
+  }
 }
 
 export async function getMyDrafts(page = 1, pageSize = 20) {
