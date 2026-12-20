@@ -22,7 +22,7 @@
 - 所有鉴权业务 HTTP 必须复用 `createClient(prefix)`：附带 Bearer Token，遇到 401（`/auth/*` 自身除外）按 base prefix 做 **single-flight 刷新**后重试一次；不得开新 axios 实例复制逻辑。
 - 认证状态由 Pinia `auth` store 持久化并派生 `canModerate`；路由守卫消费它，但服务端仍是最终权限边界。Token watch 必须写成 `(t, prevT)` 双参数，只在 `null→token` 与 `token→null` 触发副作用，跳过非空到非空的轮换。
 - 服务端数据不复制为多份全局状态；首屏 BFF 数据按约定缓存/去重，用户状态只由 `useCurrentUser` 单例读取，避免重复请求和状态漂移。
-- 注册页的开放状态/剩余名额、治理台注册卡片属于 PR #56 待生效改动；未合并前不当作现行 UI 契约。
+- 注册页的开放状态/剩余名额、治理台「注册流入」卡片（含 `enabled`/`available`、注册已关闭/数据暂不可用提示）已随 PR #56 合并，并按现行 [registration-gate](../../../openspec/specs/registration-gate/spec.md) 契约生效；不再当作待生效改动。
 
 ## 并发与性能约束
 

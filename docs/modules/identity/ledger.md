@@ -2,18 +2,18 @@
 
 > 对应设计规格：[design.md](./design.md)
 > 状态口径与证据规则：[WORKFLOW.md](../../development/WORKFLOW.md#31-账本状态口径)
-> 基线盘点：2026-12-20；`master` = `588a725`（PR #56 合并提交）。
+> 基线盘点：2026-12-20；本轮已合并 PR #56 `588a725`（最终 head `be31233`）、流程重构 PR #57 `dab00d8`；归档与账本同步随本次提交入库。
 
 ## 当前状态
 
-- **阶段**：认证/资料/注册验证基线已在主线；「小范围开放注册」PR #56 已合并入 master，等待归档同步后移入「已交付」。
-- **已交付基线**：JWT 生命周期与身份一致性、邮箱注册/验证、密码重置、资料、CAPTCHA、`accountType` 签发均在现行规范中。
-- **进行中**：`registration-rollout-gate`（PR [#56](https://github.com/harrickheng02/jIssWeb/pull/56) 已 MERGED，merge commit `588a725`；change 未归档，暂按规则仍列进行中）。
-- **主要缺口**：归档同步与 pm-plan/里程碑描述尚未完成；D4 有界竞态与 Redis/Mongo 非原子的残余风险见下。
+- **阶段**：认证/资料/注册验证基线已在主线；V0.3 最后一项「小范围开放注册」已经复核修复、合并并归档到现行规范；无 active change。
+- **已交付基线**：JWT 生命周期与身份一致性、邮箱注册/验证、密码重置、资料、CAPTCHA、`accountType` 签发以及注册护栏（总闸、两级日上限、状态端点、可信代理来源）。
+- **进行中**：无。
+- **主要缺口**：功能已闭环；并发超限与跨存储非原子属于已记录残余风险（见下）。Docker daemon 未运行、浏览器人工黄金路径未执行，见验证边界。
 
 ## 已交付
 
-> 以下为基线回填：依据现行 `openspec/specs/`、已合并提交与归档记录，不是本轮重新跑过的测试结果。
+> 以下为基线回填：依据现行 `openspec/specs/`、已合并提交与归档记录。历史条目不是本轮重新测试；本轮实测见注册护栏证据行。
 
 | 能力 | 行为契约（唯一权威） | 代码入口 | 交付与验证证据 |
 | --- | --- | --- | --- |
@@ -23,21 +23,21 @@
 | 用户资料记录与读取/更新 | [user-profile-record](../../../openspec/specs/user-profile-record/spec.md) | AuthController / 共享应用服务 | 归档 `2026-04-08-email-verification-profile-auth` 等邮件/资料链路记录；现行 spec 已同步 |
 | 注册图形验证（Turnstile，可配置） | [registration-captcha](../../../openspec/specs/registration-captcha/spec.md) | `backend/src/JIssWeb.User.Api/Services/CaptchaVerifier.cs` | 归档 `2026-06-21-forum-anti-spam-captcha`；User.Api 自包含测试已纳入 CI |
 | 账号类型 `accountType` 的 JWT 签发（`human` / `agent`） | [agent-account-protocol](../../../openspec/specs/agent-account-protocol/spec.md) | AuthController / 令牌签发服务 | 归档 `2026-07-12-turing-arena-agent-account-protocol`；跨模块消费见 `turing-arena` |
+| **注册护栏（V0.3）**：默认关闭的总闸、全局/单 IP 日上限、可信代理来源、匿名状态、建号成功才计数、运营注册面板口径 | [registration-gate](../../../openspec/specs/registration-gate/spec.md) | [RegistrationGate.cs](../../../backend/src/JIssWeb.User.Api/Services/RegistrationGate.cs)、[RegistrationSettings.cs](../../../backend/src/JIssWeb.User.Api/Options/RegistrationSettings.cs)、[AuthController.cs](../../../backend/src/JIssWeb.User.Api/Controllers/AuthController.cs)、[Program.cs](../../../backend/src/JIssWeb.User.Api/Program.cs) | PR #56 合并 `588a725`（最终 head `be31233`，含复核修复）；归档 [2026-12-20-registration-rollout-gate](../../../openspec/changes/archive/2026-12-20-registration-rollout-gate/tasks.md)；CI `50608718377` Backend/Frontend SUCCESS；本地实测 User.Api **46/46**、Report.Api **42/42**、前端 `vue-tsc` + **79/79** Vitest + 构建、解决方案构建 0 警告 0 错误、`docker compose config` 通过 |
 
 ## 进行中
 
-| change / 范围 | 当前事实（核对日期与来源） | 尚未完成 | 下一步 |
-| --- | --- | --- | --- |
-| [registration-rollout-gate](../../../openspec/changes/registration-rollout-gate/tasks.md)：注册总闸、全局/IP 日上限、匿名注册状态、仪表盘注册流入、相关前端 | **2026-12-20 更新**：PR #56 已 MERGED，merge commit `588a725`，最终 head `be31233`（含复核修复）。CI run `50608718377` 的 Backend（含 User.Api/Report.Api 自包含套件）与 Frontend 均 SUCCESS；本地重跑 User.Api **46/46**、Report.Api **42/42**、前端 **79/79**、`vue-tsc`、Vite 构建、解决方案构建 0 警告 0 错误、`docker compose config` 通过。 | change 尚未归档、未进现行 spec；按「已合并 + 现行 spec 已同步」口径暂列进行中。Docker daemon 未运行，未做容器实跑；浏览器黄金路径未人工验证。 | 执行 `/opsx:archive registration-rollout-gate --yes` → 现行 spec 同步完成即移入「已交付」→ 同步 V0.3/Issue/`pm-plan.yaml` → 复跑 `workflow:check`。 |
+无。
 
 ## 缺口与风险
 
-- **已复核修复（随 `be31233` 合入）**：`Registration:TrustForwardedHeaders` 默认 false；Compose 仅显式开启并取最右一跳、`user-api` 端口仅绑定 `127.0.0.1`，回归测试验证同网关不同客户端独立配额与左侧伪造无效。仪表盘改为 Mongo 服务端仅计数非智能体人类账号，关闭态余量 0，投影失败 `available=false` 并展示不可用；Compose 两侧映射同一组 `REGISTRATION_*` 与 `Mongo__UserDatabaseName`，本地示例 `Enabled=false`。
-- **已接受/残余风险**：D4 预检/递增的并发有界竞态（`design.md` D4，多 IP 并发下超额可随并发量放大）；建号后立即记账但 Mongo 与 Redis 非原子，Redis 失败仍可能少计；Report 的剩余名额按 Mongo 人类账号推导，极端并发/计数器重置时可能与实时 Redis 略有偏差；`ForwardLimit=1` 仅支持单层可信网关，多层代理需另立变更扩展并做防伪造测试。
-- **产品计划漂移**：`pm-plan.yaml` V0.3 描述与未单列的注册 Issue 仍待归档后同步；不能把本次合并当成归档或 pm-plan 已同步。
-- **验证边界**：容器实跑与浏览器手工黄金路径未完成；User.Api 46/46、Report.Api 42/42、前端 79/79 均为 2026-12-20 本地实测，最终提交的远端 CI 亦通过。历史环境性测试不计入这次结果，见 [platform 账本](../platform/ledger.md)。
+- **已接受/残余风险**：D4 的预检/递增竞态（见 [design D4](../../../openspec/changes/archive/2026-12-20-registration-rollout-gate/design.md)）仍然存在——多 IP 并发时超出量随并发数放大，不是严格原子上限；建号后立即记账缩小窗口，但 Mongo 与 Redis 非原子，Redis 失败仍可能少计；Report 的余量按 Mongo 人类账号推导，极端并发/计数器重置时可能与实时 Redis 有偏差。
+- **可信代理边界**：`Registration:TrustForwardedHeaders` 默认 false；仅 Compose 显式开启并取最右一跳，且 user-api 宿主端口仅绑定 `127.0.0.1`。`ForwardLimit=1` 仅覆盖单层可信网关；多层代理或其他部署须另立 change 扩展白名单/跳数并补防伪造测试。未显式启用时不得读取任意 `X-Forwarded-For`。
+- **验证边界**：Docker daemon 未运行，未做容器实跑；注册/仪表盘真实浏览器黄金路径未人工验收（前端单测与构建通过，不能等同 E2E）。后端门禁仍是自包含筛选，历史环境性用例不包含在本次通过口径；详见 [platform 账本](../platform/ledger.md)。
+- **产品计划**：V0.3 描述已同步为全部交付；registration 未单列 GitHub Issue（原计划只在里程碑中列出），在账本与里程碑中留痕。
 
 ## 更新记录
 
-- 2026-12-20：首次建档，按现行 specs、归档目录、git 分支与 GitHub PR #56/CI 记录回填；登记注册护栏为进行中，纠正其任务勾选口径（详见 `tasks.md` 第 7 节）。
-- 2026-12-20（续）：PR #56 经复核修复（`be31233`）后合并为 `588a725`；据实更新为「已合并待归档」，记录本地验证与残余风险。
+- 2026-12-20：首次建档，按现行 specs、归档目录、git 分支与 GitHub PR #56/CI 记录回填；登记注册护栏为进行中，纠正其任务勾选口径。
+- 2026-12-20（续一）：PR #56 经复核修复（`be31233`）后合并为 `588a725`；据实更新为「已合并待归档」，记录本地验证与残余风险。
+- 2026-12-20（续二）：`/opsx:archive registration-rollout-gate --yes` 完成，现行 [registration-gate](../../../openspec/specs/registration-gate/spec.md) 生效；本项移入「已交付」，补齐归档、PR、CI 与本地实测证据。

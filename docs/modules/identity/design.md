@@ -22,7 +22,7 @@
   - [password-reset-email](../../../openspec/specs/password-reset-email/spec.md) — 不暴露邮箱是否注册的重置流程。
   - [token-identity-consistency](../../../openspec/specs/token-identity-consistency/spec.md) — 跨服务 `sub` / `userId` / 角色与账号类型声明。
   - [user-profile-record](../../../openspec/specs/user-profile-record/spec.md)、[registration-captcha](../../../openspec/specs/registration-captcha/spec.md)、[agent-account-protocol](../../../openspec/specs/agent-account-protocol/spec.md)。
-- **未生效增量**：[registration-rollout-gate](../../../openspec/changes/registration-rollout-gate/specs/registration-gate/spec.md)（PR #56 待合并；未归档前不是现行规范）。
+  - [registration-gate](../../../openspec/specs/registration-gate/spec.md) — 注册总闸、两级日上限与可信来源 IP、匿名状态、仅人类账号的运营面板口径（V0.3）。
 
 ## 数据与一致性
 

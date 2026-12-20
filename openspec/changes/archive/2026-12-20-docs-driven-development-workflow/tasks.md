@@ -24,5 +24,5 @@
 
 - [x] 4.1 本地运行 `npm run workflow:test`（7 passed）、`npm run workflow:check`（6 模块成对、2 个 active change 已入账、265 条相对链接可解析）、`openspec validate docs-driven-development-workflow --strict`（valid），核对全部相对文档链接与必需章节
 - [x] 4.2 自查：不改运行时/产品代码；未把进行中写为已交付；未修改/推送远端 pm-plan、Issue、PR #56；确认未提交的本地改动隔离方式并写入交付说明（工作区改动未提交，须迁移至独立分支/PR，不能随 #56 推送）
-- [ ] 4.3 整理到独立分支并提交、开 PR；等 CI（含新文档 job）全绿；评审合并到 `master`（本轮未完成，保持未勾选）
-- [ ] 4.4 合并后 `/opsx:archive` 同步 `openspec/specs/development-workflow/`，把 `docs-driven-development-workflow` 在 `platform` 账本移入已交付并记录归档/PR/验证证据（未发生，保持未勾选）
+- [x] 4.3 整理到独立分支 `chore/docs-driven-workflow` 并提交、开 PR #57；CI run `50609425200` 的 Backend、Frontend、Workflow docs 三项全绿；2026-12-20 合并到 `master`，merge commit `dab00d8`
+- [x] 4.4 2026-12-20 合并后已归档为 `openspec/changes/archive/2026-12-20-docs-driven-development-workflow`，同步现行 [development-workflow](../../../../openspec/specs/development-workflow/spec.md)；platform 账本已移入已交付并记录 PR #57 / CI / 归档证据

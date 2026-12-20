@@ -35,4 +35,4 @@
 ## 规格与账本
 
 - 按 [WORKFLOW.md](../../development/WORKFLOW.md) 做任何变更；流程/工具改动本身也须走 OpenSpec change、登记模块账本并在合并后归档。
-- 当前流程重构 change 见 [docs-driven-development-workflow](../../../openspec/changes/docs-driven-development-workflow/tasks.md)；其未归档 delta 是提案，不替代现行 specs。平台已交付与未覆盖项见 [实现账本](./ledger.md)。
+- 流程重构已归档为 [2026-12-20-docs-driven-development-workflow](../../../openspec/changes/archive/2026-12-20-docs-driven-development-workflow/tasks.md)，现行行为契约是 [development-workflow](../../../openspec/specs/development-workflow/spec.md)；后续流程调整必须以新 change 修订它，不能绕过现行 spec。平台已交付与未覆盖项见 [实现账本](./ledger.md)。

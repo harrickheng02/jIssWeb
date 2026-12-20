@@ -7,7 +7,7 @@
 
 ## 目标与非目标
 
-- **目标**：以独立只读 API 为主体提供运营与展示投影：运营仪表盘、图灵名人堂/档案/AIQI 趋势，以及随 PR #56 待生效的注册流入面板（增量）。
+- **目标**：以独立只读 API 为主体提供运营与展示投影：运营仪表盘、图灵名人堂/档案/AIQI 趋势，以及注册流入面板（V0.3 已交付）。
 - **非目标**：不写业务数据、不做权限/业务规则裁决（除读接口所需的角色声明保护）、不通过 HTTP 调 User/Model Api 拼数据、不承载论坛举报工单写入（属 `forum`）。不改其他 API 的领域行为。
 
 ## 模块边界与公共接口
@@ -18,7 +18,7 @@
   - `GET /api/report/arena-dashboard`：需 `moderator/admin` 的运营聚合（现行 [arena-ops-dashboard](../../../openspec/specs/arena-ops-dashboard/spec.md)）。
   - `GET /api/report/arena/hall-of-turing` 及档案/AIQI 趋势匿名只读接口（现行 [arena-hall-of-turing](../../../openspec/specs/arena-hall-of-turing/spec.md)）。
   - 基础报表服务边界见 [report-service](../../../openspec/specs/report-service/spec.md)。
-  - **未生效增量**：[registration-gate](../../../openspec/changes/registration-rollout-gate/specs/registration-gate/spec.md) 的仪表盘注册面板（PR #56 待合并，不计现行规范）。
+  - [registration-gate](../../../openspec/specs/registration-gate/spec.md) — 仪表盘注册流入面板：只统计非智能体账号、Mongo 服务端计数、`enabled` / `available` 口径（现行）。
 
 ## 数据与一致性
 
@@ -35,4 +35,4 @@
 ## 规格与账本
 
 - 施工前读 [实现账本](./ledger.md)、相关现行 spec 与 active delta；合并归档后再把增量移入现行契约并更新账本。
-- 当前注册面板实现位于 PR #56 分支，不改变本文件对已交付范围的判断；请以 git/PR 事实核对。
+- 注册面板已随 PR #56 合并并纳入现行 [registration-gate](../../../openspec/specs/registration-gate/spec.md) 契约；后续调整须通过新 change 修订现行 spec。
