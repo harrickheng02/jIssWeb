@@ -39,3 +39,4 @@
 - 现行行为以 `openspec/specs/` 为准；施工前读 [实现账本](./ledger.md)、相关 spec，按 [WORKFLOW.md](../../development/WORKFLOW.md) 更新账本与任务证据。
 - 产品端仍开放的 M3 增强只记录在账本「缺口与风险」；若启动须另开 change，不沿用已归档阶段一的范围。
 - #28 行为信号的设计决定（D1–D7）保存在 [已归档 design.md](../../../openspec/changes/archive/2026-12-20-forum-anti-spam-behavior-signals/design.md)；现行契约是 [forum-behavior-signals](../../../openspec/specs/forum-behavior-signals/spec.md)。后续调整必须以新 change 修订现行 spec，不能回到 active 目录。
+- 施工中的 #29 屏蔽词运营化见 [forum-blocked-words-operational/design.md](../../../openspec/changes/forum-blocked-words-operational/design.md)：`forum_blocked_words` 为运营真源，`UseRegistry` 默认 true，启用词 TTL 快照缓存 + 管理写后本实例失效，启动迁移静态 `Words`，`Enabled`/`Handling` 与 agent 豁免语义不变。归档前不替代现行规范。

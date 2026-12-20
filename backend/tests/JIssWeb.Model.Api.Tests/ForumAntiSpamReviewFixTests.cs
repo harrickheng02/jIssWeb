@@ -35,6 +35,7 @@ public sealed class ForumAntiSpamReviewFixTests
             b.UseSetting("Forum:PostRateLimit:MaxPosts", "1");
             b.UseSetting("Forum:PostRateLimit:WindowSeconds", "60");
             b.UseSetting("Forum:BlockedWords:Enabled", "true");
+            b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
             b.UseSetting("Forum:BlockedWords:Handling", "reject");
             b.UseSetting("Forum:BlockedWords:Words:0", "evil");
         });
@@ -57,6 +58,7 @@ public sealed class ForumAntiSpamReviewFixTests
         using var factory = _fx.CreateFactory(b =>
         {
             b.UseSetting("Forum:BlockedWords:Enabled", "true");
+            b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
             b.UseSetting("Forum:BlockedWords:Handling", "reject");
             b.UseSetting("Forum:BlockedWords:Words:0", "evil");
         });

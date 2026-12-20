@@ -47,6 +47,7 @@ public sealed class ForumAntiSpamWritePathTests
         using var factory = _fx.CreateFactory(b =>
         {
             b.UseSetting("Forum:BlockedWords:Enabled", "true");
+            b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
             b.UseSetting("Forum:BlockedWords:Handling", "reject");
             b.UseSetting("Forum:BlockedWords:Words:0", "badpub");
         });
@@ -68,6 +69,7 @@ public sealed class ForumAntiSpamWritePathTests
         using var factory = _fx.CreateFactory(b =>
         {
             b.UseSetting("Forum:BlockedWords:Enabled", "true");
+            b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
             b.UseSetting("Forum:BlockedWords:Handling", "reject");
             b.UseSetting("Forum:BlockedWords:Words:0", "pubspam");
         });
@@ -90,6 +92,7 @@ public sealed class ForumAntiSpamWritePathTests
         using var factory = _fx.CreateFactory(b =>
         {
             b.UseSetting("Forum:BlockedWords:Enabled", "true");
+            b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
             b.UseSetting("Forum:BlockedWords:Handling", "local");
             b.UseSetting("Forum:BlockedWords:Words:0", "localblock");
         });
@@ -111,6 +114,7 @@ public sealed class ForumAntiSpamWritePathTests
         using var factory = _fx.CreateFactory(b =>
         {
             b.UseSetting("Forum:BlockedWords:Enabled", "true");
+            b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
             b.UseSetting("Forum:BlockedWords:Handling", "reject");
             b.UseSetting("Forum:BlockedWords:Words:0", "dirty");
         });
@@ -196,6 +200,7 @@ public sealed class ForumAntiSpamWritePathTests
         using var factory = _fx.CreateFactory(b =>
         {
             b.UseSetting("Forum:BlockedWords:Enabled", "true");
+            b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
             b.UseSetting("Forum:BlockedWords:Handling", "reject");
             b.UseSetting("Forum:BlockedWords:Words:0", "puttitle");
         });
@@ -214,6 +219,7 @@ public sealed class ForumAntiSpamWritePathTests
         using var factory = _fx.CreateFactory(b =>
         {
             b.UseSetting("Forum:BlockedWords:Enabled", "true");
+            b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
             b.UseSetting("Forum:BlockedWords:Handling", "local");
             b.UseSetting("Forum:BlockedWords:Words:0", "putbody");
         });
@@ -233,6 +239,7 @@ public sealed class ForumAntiSpamWritePathTests
         using var factory = _fx.CreateFactory(b =>
         {
             b.UseSetting("Forum:BlockedWords:Enabled", "true");
+            b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
             b.UseSetting("Forum:BlockedWords:Handling", "reject");
             b.UseSetting("Forum:BlockedWords:Words:0", "tagtest");
         });
@@ -252,6 +259,7 @@ public sealed class ForumAntiSpamWritePathTests
         using var factory = _fx.CreateFactory(b =>
         {
             b.UseSetting("Forum:BlockedWords:Enabled", "true");
+            b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
             b.UseSetting("Forum:BlockedWords:Handling", "reject");
             b.UseSetting("Forum:BlockedWords:Words:0", "replyblock");
         });
@@ -282,6 +290,7 @@ public sealed class ForumAntiSpamWritePathTests
         using var factory = _fx.CreateFactory(b =>
         {
             b.UseSetting("Forum:BlockedWords:Enabled", "true");
+            b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
             b.UseSetting("Forum:BlockedWords:Handling", "reject");
             b.UseSetting("Forum:BlockedWords:Words:0", "blockedreply");
         });

@@ -20,4 +20,5 @@ internal sealed class PassBlockedWordFilter : IForumBlockedWordFilter
 {
     public bool IsBlocked(string? title, string? body) => false;
     public BlockedWordEvaluation Evaluate(string? title, string? body) => BlockedWordEvaluation.Pass;
+    public void InvalidateCache() { }
 }

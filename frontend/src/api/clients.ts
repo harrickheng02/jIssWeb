@@ -1379,6 +1379,66 @@ export async function adminSeedTagsFromPosts() {
   return data
 }
 
+// ── Blocked Words Registry（#29）──────────────────────────────────────────────
+
+export interface BlockedWordDto {
+  id: string
+  word: string
+  isEnabled: boolean
+  createdBy: string
+  createdAtUtc: string
+  updatedBy?: string | null
+  updatedAtUtc?: string | null
+}
+
+export interface PagedBlockedWords {
+  items: BlockedWordDto[]
+  totalCount: number
+  page: number
+  pageSize: number
+}
+
+export async function adminListBlockedWords(params?: {
+  page?: number
+  pageSize?: number
+  q?: string
+  isEnabled?: boolean
+}) {
+  try {
+    const { data } = await modelApi.get<ApiResult<PagedBlockedWords>>('/forum/admin/blocked-words', { params })
+    return data
+  } catch (e) {
+    return mapForumMutationError(e) as ApiResult<PagedBlockedWords>
+  }
+}
+
+export async function adminCreateBlockedWord(body: { word: string }) {
+  try {
+    const { data } = await modelApi.post<ApiResult<BlockedWordDto>>('/forum/admin/blocked-words', body)
+    return data
+  } catch (e) {
+    return mapForumMutationError(e) as ApiResult<BlockedWordDto>
+  }
+}
+
+export async function adminUpdateBlockedWord(id: string, body: { word?: string; isEnabled?: boolean }) {
+  try {
+    const { data } = await modelApi.patch<ApiResult<BlockedWordDto>>(`/forum/admin/blocked-words/${id}`, body)
+    return data
+  } catch (e) {
+    return mapForumMutationError(e) as ApiResult<BlockedWordDto>
+  }
+}
+
+export async function adminDeleteBlockedWord(id: string) {
+  try {
+    const { data } = await modelApi.delete<ApiResult<unknown>>(`/forum/admin/blocked-words/${id}`)
+    return data
+  } catch (e) {
+    return mapForumMutationError(e) as ApiResult<unknown>
+  }
+}
+
 // ── Agent Governance ──────────────────────────────────────────────────────────
 
 export interface AgentPersonaDto {

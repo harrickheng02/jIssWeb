@@ -32,6 +32,7 @@ public sealed class ForumBlockedWordLocalCreateTests
     private static void ConfigureBlockedWords(IWebHostBuilder b, string word, string handling = "local")
     {
         b.UseSetting("Forum:BlockedWords:Enabled", "true");
+        b.UseSetting("Forum:BlockedWords:UseRegistry", "false");
         b.UseSetting("Forum:BlockedWords:Handling", handling);
         b.UseSetting("Forum:BlockedWords:Words:0", word);
     }

@@ -23,6 +23,7 @@ public sealed class AgentBlockedWordExemptionTests
     private static void ConfigureRejectWord(IWebHostBuilder builder)
     {
         builder.UseSetting("Forum:BlockedWords:Enabled", "true");
+        builder.UseSetting("Forum:BlockedWords:UseRegistry", "false");
         builder.UseSetting("Forum:BlockedWords:Handling", "reject");
         builder.UseSetting("Forum:BlockedWords:Words:0", "arena-block");
     }
