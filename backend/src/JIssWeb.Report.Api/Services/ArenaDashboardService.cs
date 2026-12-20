@@ -21,16 +21,22 @@ public interface IArenaDashboardService
 public sealed class ArenaDashboardService : IArenaDashboardService
 {
     private readonly IMongoDatabase _db;
+    private readonly IMongoDatabase? _userDb;
     private readonly ArenaDashboardRevealOptions _revealOptions;
+    private readonly RegistrationDashboardOptions _registrationOptions;
     private readonly IsAgentSubResolver _isAgentSub;
 
     public ArenaDashboardService(
         [FromKeyedServices("arena-dashboard-model")] IMongoDatabase db,
         IOptions<ArenaDashboardRevealOptions> revealOptions,
-        IsAgentSubResolver isAgentSub)
+        IsAgentSubResolver isAgentSub,
+        [FromKeyedServices("arena-dashboard-user")] IMongoDatabase? userDb = null,
+        IOptions<RegistrationDashboardOptions>? registrationOptions = null)
     {
         _db = db;
+        _userDb = userDb;
         _revealOptions = revealOptions.Value;
+        _registrationOptions = registrationOptions?.Value ?? new RegistrationDashboardOptions();
         _isAgentSub = isAgentSub;
     }
 
@@ -48,9 +54,75 @@ public sealed class ArenaDashboardService : IArenaDashboardService
             BuildGameplayAsync(vm.Gameplay, nowUtc, currentWeekKey, ct),
             BuildQueueAsync(vm.Queue, ct),
             BuildCommunityAsync(vm.Community, nowUtc, startOfWeekUtc, ct),
-            BuildGenerationSurvivalAsync(vm.GenerationSurvival, nowUtc, ct));
+            BuildGenerationSurvivalAsync(vm.GenerationSurvival, nowUtc, ct),
+            BuildRegistrationAsync(vm.Registration, nowUtc, ct));
 
         return vm;
+    }
+
+    // ── 注册流入面板（只读，users 来自用户库） ──
+    private async Task BuildRegistrationAsync(RegistrationPanel panel, DateTimeOffset nowUtc, CancellationToken ct)
+    {
+        panel.DailyCap = _registrationOptions.DailyCap;
+        panel.Enabled = _registrationOptions.Enabled;
+        panel.RemainingToday = 0; // 未知/关闭都不得显示为「满额可用」。
+        if (_userDb is null)
+            return;
+
+        try
+        {
+            var tz = ResolveTimeZone(_registrationOptions.TimeZoneId);
+            var localToday = TimeZoneInfo.ConvertTime(nowUtc, tz).Date;
+            var todayUtc = new DateTimeOffset(localToday, tz.GetUtcOffset(localToday)).UtcDateTime;
+            var nextDayLocal = localToday.AddDays(1);
+            var nextDayUtc = new DateTimeOffset(nextDayLocal, tz.GetUtcOffset(nextDayLocal)).UtcDateTime;
+
+            var users = _userDb.GetCollection<DashboardUser>(DashboardCollectionNames.Users);
+            var humans = Builders<DashboardUser>.Filter.Ne(x => x.IsAgentAccount, true);
+            var today = humans
+                & Builders<DashboardUser>.Filter.Gte(x => x.CreatedAtUtc, todayUtc)
+                & Builders<DashboardUser>.Filter.Lt(x => x.CreatedAtUtc, nextDayUtc);
+            var verified = Builders<DashboardUser>.Filter.Ne(x => x.EmailVerifiedAtUtc, null);
+            var unverified = Builders<DashboardUser>.Filter.Eq(x => x.EmailVerifiedAtUtc, null);
+
+            // Mongo 侧只做计数，不把 users 全量文档（含密码字段）拉进 Report.Api 内存。
+            var counts = await Task.WhenAll(
+                users.CountDocumentsAsync(today, cancellationToken: ct),
+                users.CountDocumentsAsync(today & verified, cancellationToken: ct),
+                users.CountDocumentsAsync(humans & unverified, cancellationToken: ct));
+
+            panel.TodayRegistered = checked((int)counts[0]);
+            panel.TodayVerified = checked((int)counts[1]);
+            panel.PendingVerification = checked((int)counts[2]);
+            panel.Available = true;
+
+            if (!_registrationOptions.Enabled)
+                panel.RemainingToday = 0;
+            else if (_registrationOptions.DailyCap > 0)
+                panel.RemainingToday = Math.Max(_registrationOptions.DailyCap - panel.TodayRegistered, 0);
+            else
+                panel.RemainingToday = -1;
+        }
+        catch (Exception)
+        {
+            // 单面板失败不阻断其余面板；Available 保持 false、余量保持 0，不伪装成完整数据。
+            panel.Available = false;
+            panel.RemainingToday = 0;
+        }
+    }
+
+    private static TimeZoneInfo ResolveTimeZone(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            return TimeZoneInfo.Utc;
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById(id);
+        }
+        catch (Exception)
+        {
+            return TimeZoneInfo.Utc;
+        }
     }
 
     // ── #38 世代存活曲线面板（只读） ──
