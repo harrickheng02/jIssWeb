@@ -8,21 +8,34 @@ public sealed class ForumPostRateLimitService : IForumPostRateLimitService
     private readonly IForumRateLimitBackend _backend;
     private readonly IOptions<ForumPostRateLimitOptions> _postOpts;
     private readonly IOptions<ForumRateLimitOptions> _rateLimitOpts;
+    private readonly IOptions<ForumBehaviorSignalsOptions> _behaviorOpts;
 
     public ForumPostRateLimitService(
         IForumRateLimitBackend backend,
         IOptions<ForumPostRateLimitOptions> postOpts,
-        IOptions<ForumRateLimitOptions> rateLimitOpts)
+        IOptions<ForumRateLimitOptions> rateLimitOpts,
+        IOptions<ForumBehaviorSignalsOptions> behaviorOpts)
     {
         _backend = backend;
         _postOpts = postOpts;
         _rateLimitOpts = rateLimitOpts;
+        _behaviorOpts = behaviorOpts;
     }
 
-    public Task<bool> IsPostCreateRateLimitedAsync(string sub, string clientIp, bool isAgent = false)
+    public async Task<bool> IsPostCreateRateLimitedAsync(string sub, string clientIp, bool isAgent = false, bool isNewAccount = false)
     {
-        var (max, keys) = PostConfig(sub, clientIp, isAgent);
-        return AnyExceedsAsync(keys, max);
+        if (isAgent)
+        {
+            var (max, keys) = PostConfig(sub, clientIp, isAgent: true);
+            return await AnyExceedsAsync(keys, max);
+        }
+
+        var normalMax = _postOpts.Value.MaxPosts;
+        var subMax = EffectiveHumanSubMax(normalMax, isNewAccount, _behaviorOpts.Value.NewAccountMaxPosts);
+        var window = _postOpts.Value.WindowSeconds;
+        if (await _backend.WouldExceedAsync($"post:{sub}", subMax, window))
+            return true;
+        return await _backend.WouldExceedAsync($"post:ip:{clientIp}", normalMax, window);
     }
 
     public async Task RecordSuccessfulPostCreateAsync(string sub, string clientIp, bool isAgent = false)
@@ -32,10 +45,20 @@ public sealed class ForumPostRateLimitService : IForumPostRateLimitService
             await _backend.RecordAsync(key, _postOpts.Value.WindowSeconds);
     }
 
-    public Task<bool> IsReplyCreateRateLimitedAsync(string sub, string clientIp, bool isAgent = false)
+    public async Task<bool> IsReplyCreateRateLimitedAsync(string sub, string clientIp, bool isAgent = false, bool isNewAccount = false)
     {
-        var (max, keys) = ReplyConfig(sub, clientIp, isAgent);
-        return AnyExceedsAsync(keys, max);
+        if (isAgent)
+        {
+            var (max, keys) = ReplyConfig(sub, clientIp, isAgent: true);
+            return await AnyExceedsAsync(keys, max);
+        }
+
+        var normalMax = _postOpts.Value.MaxReplies;
+        var subMax = EffectiveHumanSubMax(normalMax, isNewAccount, _behaviorOpts.Value.NewAccountMaxReplies);
+        var window = _postOpts.Value.WindowSeconds;
+        if (await _backend.WouldExceedAsync($"reply:{sub}", subMax, window))
+            return true;
+        return await _backend.WouldExceedAsync($"reply:ip:{clientIp}", normalMax, window);
     }
 
     public async Task RecordSuccessfulReplyCreateAsync(string sub, string clientIp, bool isAgent = false)
@@ -63,6 +86,13 @@ public sealed class ForumPostRateLimitService : IForumPostRateLimitService
             return (max, [$"agent:reply:{sub}"]);
         }
         return (_postOpts.Value.MaxReplies, [$"reply:{sub}", $"reply:ip:{clientIp}"]);
+    }
+
+    private int EffectiveHumanSubMax(int normalMax, bool isNewAccount, int configuredNewMax)
+    {
+        if (!isNewAccount || !_behaviorOpts.Value.NewAccountQuotaEnabled)
+            return normalMax;
+        return Math.Min(normalMax, Math.Max(0, configuredNewMax));
     }
 
     private async Task<bool> AnyExceedsAsync(IEnumerable<string> keys, int max)

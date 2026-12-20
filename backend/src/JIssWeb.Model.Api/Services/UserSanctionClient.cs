@@ -47,6 +47,7 @@ public sealed class UserSanctionClient : IUserSanctionClient
             {
                 IsMuted = dto?.IsMuted ?? false,
                 MutedUntilUtc = dto?.MutedUntilUtc,
+                AccountCreatedAtUtc = dto?.AccountCreatedAtUtc,
             };
             _cache.Set(cacheKey, mapped, LocalCacheTtl);
             return mapped;
@@ -131,6 +132,8 @@ public sealed class UserSanctionClient : IUserSanctionClient
 
         [JsonPropertyName("mutedUntilUtc")]
         public DateTime? MutedUntilUtc { get; set; }
+        [JsonPropertyName("accountCreatedAtUtc")]
+        public DateTime? AccountCreatedAtUtc { get; set; }
     }
 
     private sealed class RemoteSanctionCreatedDto

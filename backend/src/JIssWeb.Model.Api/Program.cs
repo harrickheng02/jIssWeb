@@ -8,6 +8,7 @@ using JIssWeb.Model.Api.Mongo;
 using JIssWeb.Model.Api.Options;
 using JIssWeb.Model.Api.Services;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
@@ -33,6 +34,8 @@ builder.Services.Configure<ForumBlockedWordsOptions>(builder.Configuration.GetSe
 builder.Services.PostConfigure<ForumBlockedWordsOptions>(o => o.Words ??= new());
 builder.Services.Configure<ForumPostRateLimitOptions>(builder.Configuration.GetSection(ForumPostRateLimitOptions.SectionName));
 builder.Services.Configure<ForumRateLimitOptions>(builder.Configuration.GetSection(ForumRateLimitOptions.SectionName));
+builder.Services.Configure<ForumBehaviorSignalsOptions>(builder.Configuration.GetSection(ForumBehaviorSignalsOptions.SectionName));
+builder.Services.Configure<ForumClientIpOptions>(builder.Configuration.GetSection(ForumClientIpOptions.SectionName));
 builder.Services.Configure<ForumReportRetentionOptions>(builder.Configuration.GetSection(ForumReportRetentionOptions.SectionName));
 builder.Services.Configure<ForumModerationAuditOptions>(builder.Configuration.GetSection(ForumModerationAuditOptions.SectionName));
 builder.Services.Configure<InternalServiceOptions>(builder.Configuration.GetSection(InternalServiceOptions.SectionName));
@@ -133,6 +136,7 @@ builder.Services.AddSingleton<IForumRateLimitBackend>(sp =>
 });
 builder.Services.AddSingleton<IForumBlockedWordFilter, ForumBlockedWordFilter>();
 builder.Services.AddSingleton<IForumPostRateLimitService, ForumPostRateLimitService>();
+builder.Services.AddTransient<IForumBehaviorSignalService, ForumBehaviorSignalService>();
 builder.Services.AddScoped<ForumAuthorDisplayResolver>();
 builder.Services.AddSingleton<ForumReportTargetResolver>();
 builder.Services.AddSingleton<IArenaAccusationRateLimiter, ArenaAccusationInMemoryRateLimiter>();
@@ -161,8 +165,23 @@ builder.Services.AddApplication();
 builder.Services.AddMongoInfrastructure(builder.Configuration);
 builder.Services.AddJIssWebCoreApi(builder.Configuration);
 
+if (builder.Configuration.GetValue<bool>($"{ForumClientIpOptions.SectionName}:{nameof(ForumClientIpOptions.TrustForwardedHeaders)}"))
+{
+    // 仅显式启用时信任代理头（Compose 中 model-api 宿主端口只绑定回环，外部流量必经网关）。
+    // YARP 将真实客户端 IP 追加在 X-Forwarded-For 最右端；ForwardLimit=1 只取该跳，不采信左侧伪造值。
+    // 网关与 Model.Api 之间必须没有其他未声明代理。
+    builder.Services.Configure<ForwardedHeadersOptions>(o =>
+    {
+        o.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+        o.ForwardLimit = 1;
+        o.KnownProxies.Clear();
+        o.KnownNetworks.Clear();
+    });
+}
+
 var app = builder.Build();
 
+app.UseForwardedHeaders();
 ForumMongoSetup.EnsureIndexes(app.Services);
 await ForumMongoSetup.EnsureStateFieldAsync(app.Services);
 await ForumMongoSetup.SeedInitialTagsAsync(app.Services);

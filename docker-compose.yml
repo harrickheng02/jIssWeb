@@ -151,9 +151,12 @@ services:
       context: .
       dockerfile: docker/JIssWeb.Model.Api.Dockerfile
     ports:
-      - "${MODEL_API_PORT}:${MODEL_API_CONTAINER_PORT}"
+      # 仅绑定回环：外部流量必须经网关；Model.Api 才能信任网关追加的 X-Forwarded-For。
+      - "127.0.0.1:${MODEL_API_PORT}:${MODEL_API_CONTAINER_PORT}"
     environment:
       ASPNETCORE_ENVIRONMENT: Development
+      # 网关与 Model.Api 之间只有一跳可信代理；客户端预置的左侧 XFF 不会被采用。
+      Forum__ClientIp__TrustForwardedHeaders: "true"
       Mongo__ConnectionString: ${MONGO_CONNECTION_STRING}
       Mongo__DatabaseName: jissweb_model
       Mongo__CustomerDatabaseName: jissweb_customer

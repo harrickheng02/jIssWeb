@@ -47,7 +47,7 @@ jobs:
       - name: Build test project (incl. dependencies)
         run: dotnet build backend/tests/JIssWeb.Model.Api.Tests/JIssWeb.Model.Api.Tests.csproj -c Debug --nologo
       - name: Test (Arena + Agent + Moderation suite, Mongo2Go self-contained)
-        run: dotnet test backend/tests/JIssWeb.Model.Api.Tests/JIssWeb.Model.Api.Tests.csproj --no-build -c Debug --nologo --filter "FullyQualifiedName~Arena|FullyQualifiedName~Agent|FullyQualifiedName~ContentModeration|FullyQualifiedName~DuplicateContentDetector|FullyQualifiedName~ModReviewQueue|FullyQualifiedName~LlmContentModerator|FullyQualifiedName~ForumVisibility|FullyQualifiedName~LlmChatRequestOptions"
+        run: dotnet test backend/tests/JIssWeb.Model.Api.Tests/JIssWeb.Model.Api.Tests.csproj --no-build -c Debug --nologo --filter "FullyQualifiedName~Arena|FullyQualifiedName~Agent|FullyQualifiedName~ContentModeration|FullyQualifiedName~DuplicateContentDetector|FullyQualifiedName~ModReviewQueue|FullyQualifiedName~LlmContentModerator|FullyQualifiedName~ForumVisibility|FullyQualifiedName~LlmChatRequestOptions|FullyQualifiedName~ForumBehaviorSignal"
 
       # V0.3 注册护栏：User.Api 自包含套件（Mongo2Go + Moq，零外部依赖）。
       - name: Build User.Api test project

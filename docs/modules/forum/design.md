@@ -30,6 +30,7 @@
 ## 并发与性能约束
 
 - 分布式限流后端用 Redis Sorted Set + Lua 原子滑动窗口，多实例共享；窗口 TTL 为 `windowSeconds * 2`。不得退回进程内计数器来替代（spec 约束）。
+- 行为信号（#28 施工中）：新账号判断取 User.Api 内部状态 `accountCreatedAtUtc`（复用 60s 本地缓存，状态/字段缺失 fail-open），只收紧人类 `post:{sub}`/`reply:{sub}` 上限到 `min(普通, 新账号上限)`，不收紧共享 IP 与 agent。重复正文指纹用 `SHA256(trim + 折叠空白)`，检查 `dup:sub:*` 与 `dup:ip:*` 两键（值固定 1、窗口 `DuplicateWindowSeconds`），成功落库/发布后才 `RecordAsync`，Redis 异常沿用 fail-open；两个开关独立且默认关闭。客户端 IP 只读 `Connection.RemoteIpAddress`；仅 `Forum:ClientIp:TrustForwardedHeaders=true` 时由 ForwardedHeaders 仅取可信网关追加的最右一跳（默认 false；Compose model-api 启用且宿主端口回环绑定），拒绝原始 XFF 第一段防绕过/投毒。
 - AI 版主阶段一的默认边界：`Enabled = false`、`TimeoutMs = 2500`、`DailyLlmCallCap = 500`、`DuplicateWindowHours = 24`；达到每日上限或超时按 spec 降级，不能阻塞主写路径或绕过审计。
 - 未定义全局 p95 延迟 SLO。新增或扩大异步/检索/审核逻辑必须给出超时、降级与失败可见性，并补回归测试。
 
@@ -37,3 +38,4 @@
 
 - 现行行为以 `openspec/specs/` 为准；施工前读 [实现账本](./ledger.md)、相关 spec，按 [WORKFLOW.md](../../development/WORKFLOW.md) 更新账本与任务证据。
 - 产品端仍开放的 M3 增强只记录在账本「缺口与风险」；若启动须另开 change，不沿用已归档阶段一的范围。
+- 施工中的 #28 行为信号设计见 [forum-anti-spam-behavior-signals/design.md](../../../openspec/changes/forum-anti-spam-behavior-signals/design.md)：新账号窗口取 User.Api 的 `CreatedAtUtc`，重复正文指纹使用限流后端独立 `dup:*` 键，两个开关默认关闭，agent 豁免。归档前不是现行契约。

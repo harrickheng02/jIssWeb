@@ -26,6 +26,7 @@ public class ForumDraftsController : ControllerBase
     private readonly ForumAuthorDisplayResolver _authorNames;
     private readonly IForumBlockedWordFilter _blockedWords;
     private readonly IForumPostRateLimitService _postRateLimit;
+    private readonly IForumBehaviorSignalService _behaviorSignals;
     private readonly IContentModerationGate _moderation;
 
     public ForumDraftsController(
@@ -35,6 +36,7 @@ public class ForumDraftsController : ControllerBase
         ForumAuthorDisplayResolver authorNames,
         IForumBlockedWordFilter blockedWords,
         IForumPostRateLimitService postRateLimit,
+        IForumBehaviorSignalService behaviorSignals,
         IContentModerationGate moderation)
     {
         var db = mongoClient.GetDatabase(mongoOptions.Value.DatabaseName);
@@ -44,6 +46,7 @@ public class ForumDraftsController : ControllerBase
         _authorNames = authorNames;
         _blockedWords = blockedWords;
         _postRateLimit = postRateLimit;
+        _behaviorSignals = behaviorSignals;
         _moderation = moderation;
     }
 
@@ -166,10 +169,15 @@ public class ForumDraftsController : ControllerBase
         if (!isAgent && _blockedWords.Evaluate(draft.Title, draft.Body) != BlockedWordEvaluation.Pass)
             return BadRequest(ApiResult<PublishDraftResultDto>.Fail("内容含有违禁词汇", "BLOCKED_CONTENT"));
 
-        // Rate limit check — shares post create quota
-        if (await _postRateLimit.IsPostCreateRateLimitedAsync(sub, GetClientIp(), isAgent))
+        // Rate limit check — shares post create quota；新账号只收紧 sub 上限。
+        var clientIp = GetClientIp();
+        var isNewAccount = await _behaviorSignals.IsNewAccountAsync(sub, isAgent);
+        if (await _postRateLimit.IsPostCreateRateLimitedAsync(sub, clientIp, isAgent, isNewAccount))
             return StatusCode(StatusCodes.Status429TooManyRequests,
                 ApiResult<PublishDraftResultDto>.Fail("发帖过于频繁，请稍后再试", "RATE_LIMITED"));
+        if (!isAgent && await _behaviorSignals.IsDuplicateContentAsync(sub, clientIp, draft.Body, isAgent))
+            return StatusCode(StatusCodes.Status429TooManyRequests,
+                ApiResult<PublishDraftResultDto>.Fail("请勿重复提交相同内容", "DUPLICATE_CONTENT_REJECTED"));
 
         // AI 版主阶段一：草稿发布等同于首次公开，判定在限流之后、落库之前。
         var moderation = await _moderation.EvaluateAsync(new ModerationRequest(
@@ -189,7 +197,8 @@ public class ForumDraftsController : ControllerBase
                 Builders<ForumTagRecord>.Filter.In(x => x.Name, draft.Tags),
                 Builders<ForumTagRecord>.Update.Inc(x => x.UseCount, 1));
 
-        await _postRateLimit.RecordSuccessfulPostCreateAsync(sub, GetClientIp(), isAgent);
+        await _postRateLimit.RecordSuccessfulPostCreateAsync(sub, clientIp, isAgent);
+        await _behaviorSignals.RecordSuccessfulContentAsync(sub, clientIp, draft.Body, isAgent);
 
         return Ok(ApiResult<PublishDraftResultDto>.Ok(new PublishDraftResultDto { Id = draftId, State = moderation.State }));
     }

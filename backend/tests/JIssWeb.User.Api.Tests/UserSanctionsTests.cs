@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using JIssWeb.User.Api.Controllers;
 using JIssWeb.User.Api.Models;
 using JIssWeb.User.Api.Services;
 using Microsoft.AspNetCore.Hosting;
@@ -153,6 +154,41 @@ public sealed class UserSanctionsTests
         var record = await svc.CreateAsync("u3", UserSanctionTypes.Mute, "r", "mod", null, "7d");
         Assert.Equal(UserSanctionDurationPresets.Days7, record.DurationPreset);
         Assert.True(record.ExpiresAtUtc > DateTime.UtcNow.AddDays(6.9));
+    }
+
+    [Fact]
+    public async Task Forum_status_exposes_account_creation_time_for_behavior_signals()
+    {
+        var createdAt = new DateTime(2026, 12, 19, 8, 30, 0, DateTimeKind.Utc);
+        using (var scope = _fx.Factory.Services.CreateScope())
+        {
+            var mongo = scope.ServiceProvider.GetRequiredService<IMongoClient>();
+            var users = mongo.GetDatabase(_fx.DatabaseName).GetCollection<UserAccount>("users");
+            await users.InsertOneAsync(new UserAccount
+            {
+                Id = "u-created-for-signals",
+                Email = "signals-created@example.com",
+                CreatedAtUtc = createdAt,
+            });
+        }
+
+        var status = _fx.WithKey(new HttpRequestMessage(HttpMethod.Get,
+            "/api/internal/users/u-created-for-signals/forum-sanction-status"));
+        var r = await _fx.Client.SendAsync(status);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var body = await r.Content.ReadFromJsonAsync<ApiEnvelope<ForumSanctionStatusDto>>();
+        Assert.Equal(createdAt, body!.Data!.AccountCreatedAtUtc);
+    }
+
+    [Fact]
+    public async Task Forum_status_returns_null_creation_time_when_user_record_is_missing()
+    {
+        var status = _fx.WithKey(new HttpRequestMessage(HttpMethod.Get,
+            "/api/internal/users/u-no-such-user-record/forum-sanction-status"));
+        var r = await _fx.Client.SendAsync(status);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var body = await r.Content.ReadFromJsonAsync<ApiEnvelope<ForumSanctionStatusDto>>();
+        Assert.Null(body!.Data!.AccountCreatedAtUtc);
     }
 
     private sealed class ApiEnvelope<T>
