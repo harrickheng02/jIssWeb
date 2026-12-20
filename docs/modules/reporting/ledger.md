@@ -30,7 +30,7 @@
 
 - **余量口径偏差**：`remainingToday` 由 Mongo 中当日人类账号数推导，而非读取 User.Api 的 Redis 实时计数；D4 的并发超限（已接受）或 Redis 记账失败时两者可能短暂或不一致。`available=false` 只表示投影失败，不代表注册总闸故障；需要精确对账时以 User.Api 状态端点和 Redis 为准，或后续立项统一计数源。
 - **隐私/性能已修复并有测试锁定**：不再反序列化含密码字段的全量用户文档；服务端三次人类账号计数（今日/其中已验证/全库未验证）+ `[BsonIgnoreExtraElements]` 保留。相关测试覆盖关闭态、智能体排除、缺库 `available=false/remaining=0` 与既有今日流入/水位。
-- **验证边界**：Docker daemon 未运行，未做容器实跑与浏览器视觉验收；`docker compose config` 仅证明声明映射正确。Report.Api 自包含套件在 CI 中，本轮最终提交 `be31233` CI SUCCESS、本地重跑 42/42；不把历史环境性用例表述为全量通过。
+- **验证边界**：隔离 `jissweb-smoke` Compose 栈运行时冒烟已验证管理员 JWT 直接读 Report 端口仪表盘返回 `registration={available:true,enabled:true,todayRegistered:4,todayVerified:0,pendingVerification:4,dailyCap:4,remainingToday:0}`，与网关注册实测一致（详见 [platform 账本](../platform/ledger.md)）。**真实浏览器视觉验收仍未执行**，`docker compose config` 只证明声明映射正确；Report.Api 自包含套件 CI 通过、本地重跑 42/42，不把历史环境性用例表述为全量通过。
 - 无属于本模块的 active change。
 
 ## 更新记录

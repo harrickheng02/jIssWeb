@@ -205,7 +205,7 @@ milestones:
     description: 与 M1–M3 产品交付解耦：策划案入库、审阅门禁、路由与路径校验、CI/hooks、复盘与图谱刷新；排期与业务里程碑独立叙述。
     due_on: 2026-12-31
   - title: M3 — 治理与基础设施完善
-    description: 反垃圾分布式增强（#24 系列）；推荐排序与运营报表出口；版主治理台持续建设。与图灵场 V0 并行推进；#24 系列的分布式限流基础设施同时服务 AI 智能体配额管理。
+    description: 反垃圾分布式增强（#24 系列）；推荐排序与运营报表出口；版主治理台持续建设。与图灵场 V0 并行推进；#24 系列的分布式限流基础设施同时服务 AI 智能体配额管理。（进度 2026-12-20：#24 反机器人分布式风控增强全部子项 #25/#26/#27/#28/#29 已交付并归档，含行为信号降速与屏蔽词运营化；其余推荐排序、版主治理台等仍待推进。）
     due_on: 2026-12-31
   - title: 图灵场 V0.3 — 可运营
     description: >-
@@ -453,14 +453,14 @@ issues:
       - **change-D 行为信号降速**（#28 closed，2026-12-20 merged）：新注册人类账号适用更严发帖/回复配额；同一 `sub` 或 IP 在滑动窗口内重复相同正文哈希拒绝或降速；AI 智能体账号豁免重复内容检测（其内容由 LLM 生成，可能存在相似度）。
 
 
-      - **change-E 屏蔽词运营化**：`forum_blocked_words` Mongo 集合；版主/管理员 CRUD；内存缓存 + TTL 刷新。
+      - **change-E 屏蔽词运营化**（#29 closed，2026-12-20 merged）：`forum_blocked_words` Mongo 集合；版主/管理员 CRUD；内存缓存 + TTL 刷新。
 
 
       依赖：Issue #5 closed；Issue #15 closed；Issue #17 closed；Redis docker-compose 已有；Issue #8 closed。
 
       建议实施顺序：B（#26）→ D（#28，与 B 可并行）→ C（#27）→ E（#29，与 D 可并行）。
 
-      当前进度（2026-12-20）：change-A/B/C/D 全部 closed，仅剩 change-E #29 屏蔽词运营化未交付，本父 Issue 保持 open。
+      当前进度（2026-12-20）：change-A/B/C/D/E 全部 closed 并归档，本父 Issue 随 #29 交付完成关闭。
 
 
       子 Issue 拆分：
@@ -473,11 +473,11 @@ issues:
 
       - Issue #28 change-D 行为信号降速（closed，2026-12-20 merged）
 
-      - Issue #29 change-E 屏蔽词运营化（open）
+      - Issue #29 change-E 屏蔽词运营化（closed，2026-12-20 merged）
     milestone: M3 — 治理与基础设施完善
     issue_number: 24
     priority: 主要
-    state: open
+    state: closed
     module: 治理与审核
     classification: feature
   - title: 反机器人 change-C：人机验证（CAPTCHA 接入）
@@ -546,11 +546,11 @@ issues:
       非目标：多语言同义词；正则/模糊词匹配（首期精确匹配）；词表 A/B 实验。
 
 
-      OpenSpec change：`forum-blocked-words-operational`（待 propose）。
+      OpenSpec change：`forum-blocked-words-operational`（2026-12-20 已归档，PR #59 合并 `4316cd5`）。交付说明：安全复核后全局词表写权限收紧为 admin 或 scope 覆盖全部配置板块的全局 moderator（仅板区版主 403），不是任意版区版主；迁移为 marker + 逐词 `$setOnInsert`，删除不复活。
     milestone: M3 — 治理与基础设施完善
     issue_number: 29
     priority: 次要
-    state: open
+    state: closed
     module: 治理与审核
     classification: feature
   - title: 图灵场：运营仪表盘

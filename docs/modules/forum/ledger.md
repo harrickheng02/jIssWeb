@@ -6,10 +6,10 @@
 
 ## 当前状态
 
-- **阶段**：论坛主链路、治理与反垃圾基线已在主线；AI 版主阶段一（V0.3）与 #24 change-D 行为信号降速均已合并归档；正在施工 #24 change-E 屏蔽词运营化。
+- **阶段**：论坛主链路、治理与反垃圾基线已在主线；AI 版主阶段一（V0.3）与 #24 的全部 change-A/B/C/D/E（含 #28 行为信号降速、#29 屏蔽词运营化）均已合并归档；无 active change。
 - **已交付基线**：内容/互动、举报与治理、标签、CAPTCHA 接入、分布式限流与 AI 版主阶段一在现行规范中。
-- **进行中**：`forum-blocked-words-operational`（Issue #29，分支 `feat/forum-blocked-words`）：Mongo 屏蔽词注册表、TTL 热刷新过滤器、admin/全局 moderator CRUD、启动迁移与治理台管理页；实现、复核与本地测试已完成，待提交/合并归档，不计已交付。
-- **主要缺口**：CI 的 Model 门禁是自包含筛选套件，不等于全部历史测试通过；#29 屏蔽词运营化与治理/推荐增强仍是 open Issue。
+- **进行中**：无。
+- **主要缺口**：CI 的 Model 门禁是自包含筛选套件，不等于全部历史测试通过；#24 已完成，治理/推荐增强（#18/#6/#9）仍是 open Issue。
 
 ## 已交付
 
@@ -24,16 +24,16 @@
 | 反垃圾基础：屏蔽词本地模式、分布式滑动窗口限流、AI 版主阶段一 | [forum-anti-spam-placeholder](../../../openspec/specs/forum-anti-spam-placeholder/spec.md)、[forum-blocked-word-local-only](../../../openspec/specs/forum-blocked-word-local-only/spec.md)、[forum-distributed-ratelimit](../../../openspec/specs/forum-distributed-ratelimit/spec.md)、[forum-ai-moderator](../../../openspec/specs/forum-ai-moderator/spec.md) | `backend/src/JIssWeb.Model.Api/Services/` 限流/审核服务、[ModReviewQueueController.cs](../../../backend/src/JIssWeb.Model.Api/Controllers/ModReviewQueueController.cs) | 归档 `2026-06-14-forum-anti-spam-write-path`、`2026-06-21-forum-anti-spam-distributed-ratelimit`、`2026-11-17-turing-arena-ai-moderator`；AI 版主阶段一随 PR #53 合并，Issue #55 closed；`ci.yml` Backend 自包含门禁包含 `ContentModeration` 等筛选 |
 | **行为信号降速（V0.3 后 M3，#24 change-D / Issue #28）**：新人类账号更严 per-sub 发帖/回复配额、同 sub/IP 重复正文拒绝、两独立开关默认关闭、agent 豁免、可信代理来源 IP | [forum-behavior-signals](../../../openspec/specs/forum-behavior-signals/spec.md) | [ForumBehaviorSignalService.cs](../../../backend/src/JIssWeb.Model.Api/Services/ForumBehaviorSignalService.cs)、[ForumBehaviorSignalsOptions.cs](../../../backend/src/JIssWeb.Model.Api/Options/ForumBehaviorSignalsOptions.cs)、[ForumPostRateLimitService.cs](../../../backend/src/JIssWeb.Model.Api/Services/ForumPostRateLimitService.cs)、[ForumRateLimitHttpHelpers.cs](../../../backend/src/JIssWeb.Model.Api/Middleware/ForumRateLimitHttpHelpers.cs)、[ForumPostsController.cs](../../../backend/src/JIssWeb.Model.Api/Controllers/ForumPostsController.cs)、[ForumDraftsController.cs](../../../backend/src/JIssWeb.Model.Api/Controllers/ForumDraftsController.cs)、[UserSanctionService.cs](../../../backend/src/JIssWeb.User.Api/Services/UserSanctionService.cs)、[clients.ts](../../../frontend/src/api/clients.ts) | PR [#58](https://github.com/harrickheng02/jIssWeb/pull/58) 合并 `fc21252`（实现 `575f97a`、文档 `5dd7518`）；CI run `50618796795` 的 Backend、Frontend、**Workflow docs (ledger + links)** 全绿（2026-12-20）；归档 [2026-12-20-forum-anti-spam-behavior-signals](../../../openspec/changes/archive/2026-12-20-forum-anti-spam-behavior-signals/tasks.md)，现行 spec 已同步；本地 `ForumBehaviorSignalTests` **17/17**、自包含反垃圾/限流相关 **53/53**、CI 等效 Model **266/266**、User.Api **48/48**、Report.Api **42/42**、前端 **82/82** + `vue-tsc` + build、解决方案构建 0 警告 0 错误、Compose 配置校验通过；Issue #28 已 closed，父 #24 仍 open（待 #29） |
 
+| **屏蔽词运营化（#24 change-E / Issue #29）**：Mongo `forum_blocked_words` 注册表、admin/全局 moderator CRUD、启用词 TTL 快照热刷新、启动静态词迁移、治理台管理页 | [forum-blocked-words-registry](../../../openspec/specs/forum-blocked-words-registry/spec.md) | [AdminBlockedWordsController.cs](../../../backend/src/JIssWeb.Model.Api/Controllers/AdminBlockedWordsController.cs)、[RequireForumGlobalModeratorAttribute.cs](../../../backend/src/JIssWeb.Model.Api/Authorization/RequireForumGlobalModeratorAttribute.cs)、[ForumBlockedWordFilter.cs](../../../backend/src/JIssWeb.Model.Api/Services/ForumBlockedWordFilter.cs)、[ForumMongoSetup.cs](../../../backend/src/JIssWeb.Model.Api/Mongo/ForumMongoSetup.cs)、[ForumBlockedWordRecord.cs](../../../backend/src/JIssWeb.Model.Api/Models/ForumBlockedWordRecord.cs)、[AdminBlockedWordsView.vue](../../../frontend/src/views/AdminBlockedWordsView.vue)、[useAdminBlockedWords.ts](../../../frontend/src/composables/useAdminBlockedWords.ts)、[clients.ts](../../../frontend/src/api/clients.ts) | PR [#59](https://github.com/harrickheng02/jIssWeb/pull/59) 合并 `4316cd5`（实现 `955309e`、文档 `3de26cb`）；CI run `50620627078` 的 Backend、Frontend、Workflow docs 全绿（2026-12-20）；归档 [2026-12-20-forum-blocked-words-operational](../../../openspec/changes/archive/2026-12-20-forum-blocked-words-operational/tasks.md)，现行 spec 已同步。本地 `ForumBlockedWordsAdminTests` **10/10**、相关屏蔽词/限流 **63/63**、CI 等效 Model **276/276**、User.Api **48/48**、Report.Api **42/42**、前端 **20 files / 88 tests** + `vue-tsc` + build、解决方案构建 0 警告 0 错误；`docker compose config` exit0；Issue #29 与父 #24 均 closed，pm-plan 与里程碑已同步。安全复核后权限为 admin 或 scope 覆盖全部板块的全局 moderator；迁移 marker 防删除复活 |
+
 ## 进行中
 
-| change / 范围 | 当前事实（核对日期与来源） | 尚未完成 | 下一步 |
-| --- | --- | --- | --- |
-| [forum-blocked-words-operational](../../../openspec/changes/forum-blocked-words-operational/tasks.md)（Issue #29，change-E）：屏蔽词 Mongo 注册表 + CRUD + 内存缓存/TTL 热刷新 + 前端屏蔽词管理页 + 静态词迁移 | **2026-12-20 已提交 `955309e`、PR [#59](https://github.com/harrickheng02/jIssWeb/pull/59) OPEN**：`ForumBlockedWordRecord` + `forum_blocked_words.word` 唯一索引；`SeedBlockedWordsFromConfigAsync` 以 `forum_migrations` marker + 逐词 `$setOnInsert` 迁移（删除不复活、部分失败补齐、非并发异常阻止启动）；`ForumBlockedWordFilter` 快照 TTL/失效/失败回退并保留 `UseRegistry=false`；`AdminBlockedWordsController` GET/POST/PATCH/DELETE 仅 admin 或 scope 覆盖全部板块的全局 moderator（新增 `RequireForumGlobalModeratorAttribute`）；前端 `AdminBlockedWordsView.vue`、路由与 Hub Tab、`useAdminBlockedWords`、`clients.ts` API（错误映射可展示）。 | 本地：`ForumBlockedWordsAdminTests` **10/10**；屏蔽词/限流相关 **63/63**；CI 等效 Model **276/276**；User.Api **48/48**；Report.Api **42/42**；前端 **20 files / 88 tests** + `vue-tsc` + build；解决方案构建 0 警告 0 错误；`openspec validate --strict` valid、`workflow:check` 通过、`compose config` exit0。浏览器人工黄金路径未执行。 | 等 PR #59 CI 三项全绿后合并、归档，Issue #29 closed、父 #24 收尾同步。 |
+无。
 
 ## 缺口与风险
 
 - **验证覆盖边界**：`ci.yml` 对 Model.Api 仅运行自包含筛选套件（Arena/Agent/ContentModeration 等）；文件注释记录 42 条需要实时 Mongo/JWT/版主配置的环境性用例不在默认 CI 门禁，不能把该 job 绿灯表述为 Model.Api 全部测试通过。未在本轮重新运行这些测试。
-- **仍开放的产品规划项**（来自 2026-12-20 GitHub/`pm-plan.yaml`）：#24 反机器人分布式风控增强父项（change-A/B/C/D 已 closed，仅剩 #29 屏蔽词运营化施工中）；#18 版主治理与帖子操作后台持续建设；#6/#9 推荐与报表由对应模块处理。#27 CAPTCHA 已 closed；更完整的反垃圾/推荐不在本账本计入已交付。
+- **仍开放的产品规划项**（来自 2026-12-20 GitHub/`pm-plan.yaml`）：#24 反机器人分布式风控增强及其全部子项 #25/#26/#27/#28/#29 均已 closed；#18 版主治理与帖子操作后台持续建设；#6/#9 推荐与报表由对应模块处理。更完整的推荐不在本账本计入已交付。
 - **#28 已披露残余风险**：重复检查与记录非原子（并发相同正文可能同时通过，有界竞态）；Redis 未配置/异常时重复信号 fail-open（启用前确认 Redis 正常）；无盐 SHA-256 指纹不能抵抗猜测常见短回复；可信来源仅支持单层代理且依赖 model-api 回环绑定，拓扑变化需复审。未做真实 Redis 下的行为信号冒烟；前端只补错误映射单测，未人工浏览器验收发帖 UI（接口冒烟已另做）。
 - **规格/归档漂移**：旧归档中部分 `tasks.md` 仍有未勾选项或缺少 `.openspec.yaml`（本轮流程校验仅对现行流程必需项硬失败，历史只登记不改写历史事实）；`github-pm-sync` 正文有旧 Gitee 措辞归 `platform` 账本处理。
 
@@ -47,3 +47,4 @@
 - 2026-12-20（#29 提案）：创建 `forum-blocked-words-operational`（Issue #29 change-E）并登记为进行中；方案为 Mongo 注册表 + 默认 UseRegistry + TTL 快照缓存 + 本实例失效 + 启动静态词迁移 + 治理台管理页。尚未实现，不计已交付。
 - 2026-12-20（#29 实现）：按提案完成数据层/启动迁移/过滤器/管理端 CRUD/前端管理页并补 7 条后端注册表集成测试、4 条前端 API 单测；相关静态 `UseRegistry=false` 回归全通过。仍为进行中，待复核/PR/合并归档；前端仅客户端/类型/构建验证，未做真实浏览器人工黄金路径。
 - 2026-12-20（#29 复核）：security-review 指出两项阻断——板区限定版主可改全站词表、迁移用 count 判断且吞异常可静默漏词——均已修：新增全局 moderator scope 校验；迁移改 per-word `$setOnInsert` + marker，异常不再吞并已验证删除不复活/部分迁移补齐。Bugbot 指出客户端错误映射不可达（已改四函数 catch 映射并补 2 条失败响应测试）及缓存失败退避时间/更新后失效顺序（均已改）。最新本地证据 **10/10、63/63、276/276、88/88**；仍不计已交付。残余：Mongo 读取故障陈旧快照/静态回退、多实例 TTL 窗口、硬删无审计；未做真实浏览器黄金路径。
+- 2026-12-20（#29 交付）：PR #59 合并 `4316cd5`，CI `50620627078` 三项全绿；归档 `2026-12-20-forum-blocked-words-operational`，现行 `forum-blocked-words-registry` 生效；Issue #29 与父 #24 closed，pm-plan 关闭两项并更新里程碑描述（已逐字核对）；本行与上一条中仍称进行中的文字由本交付记录取代。

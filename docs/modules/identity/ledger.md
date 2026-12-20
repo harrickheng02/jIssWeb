@@ -9,7 +9,7 @@
 - **阶段**：认证/资料/注册验证基线已在主线；V0.3 最后一项「小范围开放注册」已经复核修复、合并并归档到现行规范；无 active change。
 - **已交付基线**：JWT 生命周期与身份一致性、邮箱注册/验证、密码重置、资料、CAPTCHA、`accountType` 签发以及注册护栏（总闸、两级日上限、状态端点、可信代理来源）。
 - **进行中**：无。
-- **主要缺口**：功能已闭环；并发超限与跨存储非原子属于已记录残余风险（见下）。Docker daemon 未运行、浏览器人工黄金路径未执行，见验证边界。
+- **主要缺口**：功能已闭环；并发超限与跨存储非原子属于已记录残余风险（见下）。隔离 Compose 运行时冒烟已通过，但真实浏览器人工黄金路径仍未执行，见验证边界。
 
 ## 已交付
 
@@ -33,7 +33,7 @@
 
 - **已接受/残余风险**：D4 的预检/递增竞态（见 [design D4](../../../openspec/changes/archive/2026-12-20-registration-rollout-gate/design.md)）仍然存在——多 IP 并发时超出量随并发数放大，不是严格原子上限；建号后立即记账缩小窗口，但 Mongo 与 Redis 非原子，Redis 失败仍可能少计；Report 的余量按 Mongo 人类账号推导，极端并发/计数器重置时可能与实时 Redis 有偏差。
 - **可信代理边界**：`Registration:TrustForwardedHeaders` 默认 false；仅 Compose 显式开启并取最右一跳，且 user-api 宿主端口仅绑定 `127.0.0.1`。`ForwardLimit=1` 仅覆盖单层可信网关；多层代理或其他部署须另立 change 扩展白名单/跳数并补防伪造测试。未显式启用时不得读取任意 `X-Forwarded-For`。
-- **验证边界**：Docker daemon 未运行，未做容器实跑；注册/仪表盘真实浏览器黄金路径未人工验收（前端单测与构建通过，不能等同 E2E）。后端门禁仍是自包含筛选，历史环境性用例不包含在本次通过口径；详见 [platform 账本](../platform/ledger.md)。
+- **验证边界**：2026-12-20 已在隔离 `jissweb-smoke` Compose 栈 + 网关完成注册护栏运行时冒烟并清理（两独立真实来源 IP 各有 CAPTCHA 关闭/每日每人发上限4/每IP上限2 配置下的 2 次成功，第 3 次 429 `REGISTRATION_DAILY_CAP_REACHED` 且带 Retry-After；A 用满后 B 仍成功 2 次，第 5 次全局 429；状态 remaining 4→0；Report 投影 todayRegistered=4/pendingVerification=4/remainingToday=0），详见 [platform 账本](../platform/ledger.md)。**真实浏览器的注册/仪表盘视觉黄金路径仍未人工验收**（前端单测与构建通过，不能等同 E2E）。后端门禁仍是自包含筛选，历史环境性用例不包含在本次通过口径。
 - **产品计划**：V0.3 描述已同步为全部交付；registration 未单列 GitHub Issue（原计划只在里程碑中列出），在账本与里程碑中留痕。
 
 ## 更新记录

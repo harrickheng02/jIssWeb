@@ -25,8 +25,8 @@
 - [x] 4.2 运行 Model/User/Report 自包含与受影响测试、解决方案构建、前端全量验证、`openspec validate --strict`、`workflow:check`、`compose config`、`git diff --check`
 - [x] 4.3 复核：security 高/中阻断项与 bugbot 中风险项均已修复并补回归；残余风险（Mongo 读取失败陈旧快照/静态回退、跨实例 TTL 窗口、硬删无审计）已在 design/ledger 记录
 - [x] 4.4 提交 `955309e`、推送 `feat/forum-blocked-words` 并开 PR #59（2026-12-20，待 CI）
-- [ ] 4.5 PR #59 CI 全绿后合并 master
-- [ ] 4.6 归档 `forum-blocked-words-operational`，更新 forum/platform ledger、现行规范与模块地图；同步 Issue #29 closed、父 #24 全部子项完成 closed 与 pm-plan/milestone，推送最终提交并复核 CI
+- [x] 4.5 PR #59 CI run `50620627078` 的 Backend、Frontend、Workflow docs 全绿（2026-12-20）后合并 master `4316cd5`
+- [x] 4.6 归档为 `openspec/changes/archive/2026-12-20-forum-blocked-words-operational`，现行 [forum-blocked-words-registry](../../../../openspec/specs/forum-blocked-words-registry/spec.md) 生效；forum/platform ledger 与模块地图更新；Issue #29 与父 #24 closed、pm-plan 与里程碑描述同步（`pm:push`），最终文档提交与 master CI 复核见平台账本
 
 ## 5. 验证结果记录
 
