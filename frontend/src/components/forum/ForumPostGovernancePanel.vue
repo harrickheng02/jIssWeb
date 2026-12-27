@@ -24,7 +24,7 @@ const props = withDefaults(
     /** 举报对象为回复时在队列中仅展示删除该回复（隐藏置顶、锁帖、删帖、操作记录）。 */
     replyDeleteOnly?: boolean
     /** 举报队列上下文：删内容时传 reportId 写入审计，不向作者通知或披露原因。 */
-    reportContext?: { reportId: string }
+    reportContext?: { reportId: string; onPostUpdated: (patch: Partial<ForumPostDetail>) => void }
   }>(),
   { postSnapshot: undefined, variant: 'default', replyDeleteOnly: false, reportContext: undefined },
 )
@@ -200,6 +200,14 @@ function refreshAuditIfOpen() {
   if (auditOpen.value) void loadAudit()
 }
 
+function applyConfirmedChange(patch: Partial<ForumPostDetail>) {
+  if (localPost.value) localPost.value = { ...localPost.value, ...patch }
+  // 切换工单会卸载原面板，异步成功时仍需通知发起操作的队列。
+  if (props.reportContext) props.reportContext.onPostUpdated(patch)
+  else emit('postUpdated', patch)
+  refreshAuditIfOpen()
+}
+
 async function toggleSticky(nextValue: boolean) {
   if (!canModerate.value || !localPost.value) return
   stickyBusy.value = true
@@ -209,10 +217,8 @@ async function toggleSticky(nextValue: boolean) {
       ElMessage.error(res.message ?? '操作失败')
       return
     }
-    localPost.value = { ...localPost.value, isSticky: nextValue }
-    emit('postUpdated', { isSticky: nextValue })
+    applyConfirmedChange({ isSticky: nextValue })
     ElMessage.success(nextValue ? '已置顶' : '已取消置顶')
-    refreshAuditIfOpen()
   } finally {
     stickyBusy.value = false
   }
@@ -227,10 +233,8 @@ async function toggleFeatured(nextValue: boolean) {
       ElMessage.error(res.message ?? '操作失败')
       return
     }
-    localPost.value = { ...localPost.value, isFeatured: nextValue }
-    emit('postUpdated', { isFeatured: nextValue })
+    applyConfirmedChange({ isFeatured: nextValue })
     ElMessage.success(nextValue ? '已加精' : '已取消精华')
-    refreshAuditIfOpen()
   } finally {
     featuredBusy.value = false
   }
@@ -245,10 +249,8 @@ async function toggleReplyLock(nextLocked: boolean) {
       ElMessage.error(res.message ?? '操作失败')
       return
     }
-    localPost.value = { ...localPost.value, repliesLocked: nextLocked }
-    emit('postUpdated', { repliesLocked: nextLocked })
+    applyConfirmedChange({ repliesLocked: nextLocked })
     ElMessage.success(nextLocked ? '已禁止回复' : '已允许回复')
-    refreshAuditIfOpen()
   } finally {
     lockBusy.value = false
   }

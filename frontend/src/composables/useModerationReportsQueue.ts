@@ -50,6 +50,9 @@ export function useModerationReportsQueue() {
   const busyId = ref<string | null>(null)
   const exportBusyId = ref<string | null>(null)
 
+  let listRequestId = 0
+  // 同一页可能有多张工单指向同一主帖。按帖子合并已确认的变更，保留每张工单自己的上下文。
+  const confirmedByPostId = ref(new Map<string, Partial<ForumPostDetail>>())
   const expandedReportId = ref<string | null>(null)
   const previewByReportId = ref<Record<string, ReportPreviewEntry>>({})
 
@@ -102,9 +105,11 @@ export function useModerationReportsQueue() {
 
   async function loadContextPreview(row: ForumReportQueueItem) {
     const id = row.id
+    const requestId = listRequestId
     previewByReportId.value = { ...previewByReportId.value, [id]: { loading: true } }
     try {
       const postRes = await getForumPost(row.postId)
+      if (requestId !== listRequestId) return
       if (!postRes.success || !postRes.data) {
         previewByReportId.value = {
           ...previewByReportId.value,
@@ -121,6 +126,7 @@ export function useModerationReportsQueue() {
           : row.targetAuthorDisplayName?.trim()
       if (row.targetType === 'reply') {
         const modReply = await getModForumReply(row.targetId)
+        if (requestId !== listRequestId) return
         if (modReply.success && modReply.data) {
           replySnippet = clipText(modReply.data.body, 420)
           targetAuthorSub = modReply.data.authorId
@@ -143,6 +149,7 @@ export function useModerationReportsQueue() {
         },
       }
     } catch {
+      if (requestId !== listRequestId) return
       previewByReportId.value = {
         ...previewByReportId.value,
         [id]: { loading: false, unavailable: '加载上下文失败，请稍后重试。' },
@@ -151,14 +158,19 @@ export function useModerationReportsQueue() {
   }
 
   async function load() {
+    const requestId = ++listRequestId
     loading.value = true
+    previewByReportId.value = {}
+    confirmedByPostId.value.clear()
     try {
       const res = await listModerationForumReports(
         page.value,
         pageSize.value,
         statusFilter.value || undefined,
       )
+      if (requestId !== listRequestId) return
       if (!res.success || !res.data) {
+        expandedReportId.value = null
         ElMessage.error(res.message ?? '加载失败')
         items.value = []
         totalCount.value = 0
@@ -166,8 +178,11 @@ export function useModerationReportsQueue() {
       }
       items.value = res.data.items
       totalCount.value = res.data.totalCount
+      const expanded = items.value.find(row => row.id === expandedReportId.value)
+      if (expanded) void loadContextPreview(expanded)
+      else expandedReportId.value = null
     } finally {
-      loading.value = false
+      if (requestId === listRequestId) loading.value = false
     }
   }
 
@@ -182,22 +197,20 @@ export function useModerationReportsQueue() {
     }
     expandedReportId.value = row.id
     const cur = previewByReportId.value[row.id]
-    const hasData =
-      cur &&
-      cur.loading === false &&
-      Boolean(cur.title || cur.postSnippet || cur.replySnippet || cur.unavailable)
-    if (!hasData) void loadContextPreview(row)
+    if (!cur || (!cur.loading && cur.unavailable)) void loadContextPreview(row)
   }
 
   function governancePostSnapshotList(row: ForumReportQueueItem): ForumPostDetail[] {
     const p = previewByReportId.value[row.id]
     if (!p || p.loading !== false || p.unavailable || !p.postDetail) return []
-    return [p.postDetail]
+    const confirmed = confirmedByPostId.value.get(row.postId)
+    return [confirmed ? { ...p.postDetail, ...confirmed } : p.postDetail]
   }
 
   function onFilterChange() {
-    page.value = 1
-    void load()
+    expandedReportId.value = null
+    if (page.value === 1) void load()
+    else page.value = 1
   }
 
   function statusSuccessLabel(s: ForumReportModStatus): string {
@@ -360,7 +373,14 @@ export function useModerationReportsQueue() {
   }
 
   function reportContextForRow(row: ForumReportQueueItem) {
-    return { reportId: row.id }
+    const { id: reportId, postId } = row
+    return {
+      reportId,
+      onPostUpdated(patch: Partial<ForumPostDetail>) {
+        const updates = confirmedByPostId.value
+        updates.set(postId, { ...updates.get(postId), ...patch })
+      },
+    }
   }
 
   function reportPreviewIdleList(rowId: string): ReportPreviewIdle[] {
@@ -369,6 +389,7 @@ export function useModerationReportsQueue() {
   }
 
   watch([page, pageSize], () => {
+    expandedReportId.value = null
     void load()
   })
 

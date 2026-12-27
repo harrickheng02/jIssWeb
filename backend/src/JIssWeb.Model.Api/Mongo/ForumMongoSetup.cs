@@ -206,6 +206,9 @@ public static class ForumMongoSetup
 
         var stateCreated = Builders<ForumPostRecord>.IndexKeys.Ascending(x => x.State).Descending(x => x.CreatedAtUtc);
         posts.Indexes.CreateOne(new CreateIndexModel<ForumPostRecord>(stateCreated, new CreateIndexOptions { Name = "state_created" }));
+        // Board-scoped feeds can count from the index and rank only matching published posts.
+        var boardState = Builders<ForumPostRecord>.IndexKeys.Ascending(x => x.Board).Ascending(x => x.State);
+        posts.Indexes.CreateOne(new CreateIndexModel<ForumPostRecord>(boardState, new CreateIndexOptions { Name = "board_state" }));
         var authorState = Builders<ForumPostRecord>.IndexKeys.Ascending(x => x.AuthorSubId).Ascending(x => x.State);
         posts.Indexes.CreateOne(new CreateIndexModel<ForumPostRecord>(authorState, new CreateIndexOptions { Name = "author_state" }));
 

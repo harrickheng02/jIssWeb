@@ -6,6 +6,8 @@ using JIssWeb.Model.Api.Mongo;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Mongo2Go;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace JIssWeb.Model.Api.Tests;
@@ -152,6 +154,60 @@ public sealed class ForumPostsTrendingTests(ForumMeIntegrationFixture fixture)
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var result = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("INVALID_PAGINATION", result.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task BoardAndVisibilityHaveACompoundIndex()
+    {
+        using var cursor = await _posts.Indexes.ListAsync();
+        Assert.Contains(await cursor.ToListAsync(), item => item["key"].Equals(
+            new BsonDocument { { "Board", 1 }, { "State", 1 } }));
+    }
+
+    [Theory]
+    [InlineData(0)] // CountDocuments uses the first aggregate command.
+    [InlineData(1)] // Let the count succeed, then time out the ranking pipeline.
+    public async Task DatabaseTimeout_Returns503_AndNextRequestRecovers(int skip)
+    {
+        using var mongo = MongoDbRunner.Start(additionalMongodArguments: "--setParameter enableTestCommands=1");
+        var client = new MongoClient(mongo.ConnectionString);
+        var db = client.GetDatabase("trending_timeout");
+        await using var app = TrendingTestHost.Create(db);
+        using var http = app.CreateClient();
+        await db.GetCollection<ForumPostRecord>(ForumMongoSetup.PostsCollectionName)
+            .InsertOneAsync(new ForumPostRecord
+            {
+                Id = "only", Title = "Only", AuthorSubId = "author", CreatedAtUtc = DateTime.UtcNow
+            });
+        const string path = "/api/forum/posts?sort=trending";
+        var admin = client.GetDatabase("admin");
+        await admin.RunCommandAsync<BsonDocument>(new BsonDocument
+        {
+            { "configureFailPoint", "failCommand" },
+            { "mode", skip == 0 ? new BsonDocument("times", 1) : new BsonDocument("skip", skip) },
+            { "data", new BsonDocument
+                {
+                    { "failCommands", new BsonArray { "aggregate" } },
+                    { "errorCode", 50 } // MaxTimeMSExpired
+                }
+            }
+        });
+        try
+        {
+            using var response = await http.GetAsync(path);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.False(result.GetProperty("success").GetBoolean());
+            Assert.Equal("TRENDING_TIMEOUT", result.GetProperty("code").GetString());
+        }
+        finally
+        {
+            await admin.RunCommandAsync<BsonDocument>(
+                new BsonDocument { { "configureFailPoint", "failCommand" }, { "mode", "off" } });
+        }
+        var recovery = await http.GetFromJsonAsync<JsonElement>(path);
+        Assert.Equal("only", Assert.Single(recovery.GetProperty("data").GetProperty("items").EnumerateArray())
+            .GetProperty("id").GetString());
     }
 
     [Fact]
