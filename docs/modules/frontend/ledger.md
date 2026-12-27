@@ -8,7 +8,7 @@
 
 - **阶段**：Vue 3 SPA 外壳、认证/论坛/治理/图灵场页面与数据访问分层已在主线；注册护栏界面 PR #56、#28 行为信号拒绝错误展示、#29 治理台屏蔽词管理页已合并并归档；四个只读 Report 客户端的响应兼容修复已随 PR #60 合并并归档。
 - **已交付基线**：路由与外壳、统一 HTTP 客户端/401 单飞刷新、认证/资料/论坛/治理/图灵场现有页面、注册 UI、论坛 UI 令牌约束、发帖/回复/草稿发布 429 错误映射、治理台屏蔽词管理 Tab 均已生效。
-- **进行中**：首页趋势筛选（#9）、社区区间统计（#6）、审计查询乱序修复（#18）。
+- **进行中**：无。
 - **主要缺口**：CI 缺少自动化浏览器 E2E 门禁。已验证注册、仪表盘和屏蔽词管理的主要路径，未覆盖全站路由及全部异常状态。
 
 ## 已交付
@@ -25,13 +25,13 @@
 | **行为信号 429 错误映射（#28）**：发帖/回复/草稿发布均把 `DUPLICATE_CONTENT_REJECTED` 映射为带服务端文案的失败 `ApiResult`，不抛裸 Axios 异常 | [forum-behavior-signals](../../../openspec/specs/forum-behavior-signals/spec.md) | [api/clients.ts](../../../frontend/src/api/clients.ts)、[api/clients.behavior-signals.test.ts](../../../frontend/src/api/clients.behavior-signals.test.ts) | PR #58 合并 `fc21252`；CI run `50618796795` Frontend SUCCESS；新增 3 条错误展示测试，当时 Vitest **82/82**；未真实浏览器发帖验收 |
 | **治理台屏蔽词管理（#29）**：路由 `moderation-blocked-words`、Hub「屏蔽词管理」Tab、列表/搜索/状态筛选/分页、新增/编辑/启用停用/删除确认、400/404/409 中文错误反馈 | [forum-blocked-words-registry](../../../openspec/specs/forum-blocked-words-registry/spec.md) | [views/AdminBlockedWordsView.vue](../../../frontend/src/views/AdminBlockedWordsView.vue)、[composables/useAdminBlockedWords.ts](../../../frontend/src/composables/useAdminBlockedWords.ts)、[components/moderation/ModerationHubTabs.vue](../../../frontend/src/components/moderation/ModerationHubTabs.vue)、[router/index.ts](../../../frontend/src/router/index.ts)、[api/clients.ts](../../../frontend/src/api/clients.ts)、[api/clients.blocked-words.test.ts](../../../frontend/src/api/clients.blocked-words.test.ts) | PR #59 合并 `4316cd5`；CI run `50620627078` Frontend SUCCESS；最终本地 `vue-tsc` exit0、Vitest **20 files / 88 tests**（新增 6 条 blocked-words API 成功/失败映射测试）、`npm run build` 成功（仅既有 chunk 提示）；令牌布局与模板静态自查；后续管理页验收见 PR #60 |
 | **Report 只读响应兼容**，覆盖仪表盘、名人堂、公开档案与 AIQI 趋势 | [report-raw-response-client](../../../openspec/specs/report-raw-response-client/spec.md) | [clients.ts](../../../frontend/src/api/clients.ts)、[仪表盘测试](../../../frontend/src/api/clients.arena-dashboard.test.ts)、[名人堂测试](../../../frontend/src/api/clients.arena-hall-of-turing.test.ts) | PR #60 合并 `cdaf212`，[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)。定向 10/10，全量 Vitest 90/90，类型检查及构建通过。 |
+| 首页趋势筛选 | [forum-homepage-shell](../../../openspec/specs/forum-homepage-shell/spec.md) | [useForumHomeFeed.ts](../../../frontend/src/composables/useForumHomeFeed.ts) | [PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，[归档](../../../openspec/changes/archive/2026-12-27-show-trending-feed/tasks.md)，9 项回归，桌面与窄屏排序通过。 |
+| 管理员区间发帖面板 | [arena-ops-dashboard](../../../openspec/specs/arena-ops-dashboard/spec.md) | [CommunityPeriodReport.vue](../../../frontend/src/components/reporting/CommunityPeriodReport.vue) | [PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，[归档](../../../openspec/changes/archive/2026-12-27-show-community-period-report/tasks.md)，7 项回归，Chromium 验证发帖分类、空集、时间边界与可见性。 |
+| 治理台与帖内审计的并发查询 | [forum-moderation-sticky-ui](../../../openspec/specs/forum-moderation-sticky-ui/spec.md) | [moderationAuditConcurrency.test.ts](../../../frontend/src/views/moderationAuditConcurrency.test.ts) | [PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，[归档](../../../openspec/changes/archive/2026-12-27-fix-moderation-audit-stale-results/tasks.md)，14 项组件回归和两条 Chromium 受控响应路径通过。 |
 
 ## 进行中
 
-- [show-community-period-report](../../../openspec/changes/show-community-period-report/tasks.md) 已在本地实现管理员区间查询，7 项测试及浏览器验证通过。
-
-- [show-trending-feed](../../../openspec/changes/show-trending-feed/tasks.md) 已实现趋势筛选，9 项测试及浏览器验证通过。
-- [fix-moderation-audit-stale-results](../../../openspec/changes/fix-moderation-audit-stale-results/tasks.md) 已在本地修复治理台与帖内审计连续筛选时旧响应覆盖当前查询的问题。新增 14 条组件回归，相关验证见任务记录，待合并归档。
+无。
 
 ## 缺口与风险
 
@@ -52,3 +52,4 @@
 - 2026-12-27（#18 提案）登记审计查询乱序修复，范围仅为两个前端查询视图。
 - 2026-12-27（#18 回归）新增 `moderationAuditConcurrency.test.ts`，修复前 14 项均失败。
 - 2026-12-27（#18 本地验证）两个组件使用独立请求序号，抽屉关闭或切换帖子时废弃旧查询。审计相关 Vitest 20/20，前端全量 104/104，类型检查与生产构建通过。Chromium 受控响应验证两条路径。修正 Model.Api.Tests 的测试令牌参数和宿主设置后，审计集成测试 19/19 通过，生产权限代码未变。
+- 2026-12-27：[PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，同步首页趋势筛选、管理员区间发帖面板、治理台与帖内审计的并发查询。验证命令、范围与限制见上方归档。

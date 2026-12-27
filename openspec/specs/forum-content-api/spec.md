@@ -305,33 +305,37 @@ The system SHALL expose `GET /api/forum/announcements` for anonymous clients ret
 
 ### Requirement: Forum posts list optional popularity sort
 
-The system SHALL support an optional `sort` query parameter on `GET /api/forum/posts` for anonymous clients. Permitted values are `latest` and `hot`. When omitted or set to `latest`, ordering SHALL match the default chronological behavior of the posts list endpoint. When set to `hot`, the system SHALL order results by descending `LikeCount`, then descending `CommentCount`, then descending `ViewCount`, then descending `CreatedAtUtc`, then ascending `Id`, within the same filter set defined by other supported query parameters.
+For anonymous and authenticated GET /api/forum/posts requests, the system SHALL accept latest, hot and trending after trimming whitespace and ignoring case. A missing or blank sort SHALL select latest. Invalid values MUST be rejected even when search or featured ordering takes precedence. All modes SHALL retain the existing list DTO, pagination, published visibility, and board and tag filters.
 
 #### Scenario: Default chronological ordering
 
-- **WHEN** a client requests `GET /api/forum/posts` without `sort` or with `sort=latest` and valid pagination
-- **THEN** returned items SHALL be ordered by published time descending per existing list behavior
+- **WHEN** a client omits sort or uses latest, an empty string or whitespace on an ordinary list
+- **THEN** results SHALL be ordered within each sticky group by creation time descending then ID ascending
 
 #### Scenario: Hot ordering is deterministic
 
-- **WHEN** a client requests `GET /api/forum/posts` with `sort=hot` and valid pagination
-- **THEN** returned items SHALL follow the hot ordering rule above for all items in the current page
+- **WHEN** a client selects hot on an ordinary list
+- **THEN** results SHALL be ordered within each sticky group by likes, comments, views and creation time descending, then ID ascending
 
 #### Scenario: Invalid sort rejected
 
-- **WHEN** a client sends `sort` with a value other than `latest` or `hot`
-- **THEN** the response SHALL be 400 with the unified error contract
+- **WHEN** a nonblank sort differs from latest, hot and trending
+- **THEN** the response SHALL be HTTP 400 with INVALID_SORT
+
+#### Scenario: Reject an unsupported pagination offset
+
+- **WHEN** the requested zero-based offset exceeds 2147483647
+- **THEN** the response SHALL be HTTP 400 with INVALID_PAGINATION
 
 #### Scenario: Hot sort combines with board filter
 
-- **WHEN** a client requests `GET /api/forum/posts` with `sort=hot`, valid pagination, and a valid configured `boardId`
-- **THEN** hot ordering SHALL apply only within posts matching that board filter
+- **WHEN** a client selects hot and a valid board
+- **THEN** hot ordering SHALL apply only to matching posts in that board
 
 #### Scenario: Keyword search ignores sort parameter
 
-- **WHEN** a client requests `GET /api/forum/posts` with a valid non-empty keyword query `q` per `forum-post-search` and also sends `sort=hot`
-- **THEN** the response SHALL follow keyword search list behavior and ordering from `forum-post-search`
-- **AND** the `sort` parameter SHALL not alter search result ordering
+- **WHEN** a valid keyword is supplied with any supported sort, including on a featured feed
+- **THEN** results SHALL follow forum-post-search ordering regardless of sticky status and sort
 
 ### Requirement: Posts list and detail include sticky status
 The forum content API SHALL return a sticky status field for posts so that clients can render a sticky marker consistently on list and detail views.
@@ -345,15 +349,15 @@ The forum content API SHALL return a sticky status field for posts so that clien
 - **THEN** the returned post detail SHALL include a boolean field representing whether the post is sticky
 
 ### Requirement: Sticky posts are ordered first on non-search lists
-For non-search post lists, the system SHALL order sticky posts before non-sticky posts, while preserving the existing secondary ordering rule within each group.
+For ordinary lists without keyword search or featured=true, the system SHALL order sticky posts before non-sticky posts, while preserving the existing secondary ordering rule within each group.
 
 #### Scenario: Latest list groups sticky posts first
-- **WHEN** a client requests `GET /api/forum/posts` without `q` and with `sort` omitted or `sort=latest`
+- **WHEN** a client requests `GET /api/forum/posts` with neither `q` nor `featured=true`, and with `sort` omitted or `sort=latest`
 - **THEN** the response SHALL order results by `isSticky` descending first
 - **AND** within the sticky group and within the non-sticky group, the response SHALL follow the existing latest ordering semantics from the base forum content API contract
 
 #### Scenario: Hot list groups sticky posts first
-- **WHEN** a client requests `GET /api/forum/posts` without `q` and with `sort=hot`
+- **WHEN** a client requests `GET /api/forum/posts` with neither `q` nor `featured=true`, and with `sort=hot`
 - **THEN** the response SHALL order results by `isSticky` descending first
 - **AND** within the sticky group and within the non-sticky group, the response SHALL follow the hot ordering semantics defined by the base forum content API contract
 
@@ -423,3 +427,28 @@ The ForumPostsController SHALL delegate notification creation to a dedicated not
 - **WHEN** a post is permanently deleted
 - **THEN** the notification cascade delete SHALL be invoked via IForumNotificationWriter, not via a collection reference held by the controller
 
+### Requirement: Configurable trending ranking
+
+An ordinary list with sort=trending SHALL group sticky posts first. Within groups it SHALL rank by descending (1 + weighted likes + weighted comments + weighted views) multiplied by a factor halving for every configured half-life elapsed since creation. Missing or negative counts SHALL contribute zero. Ties SHALL use creation time descending then ID ascending before pagination. Default weights SHALL be 3, 2, 0.01 respectively with a 24-hour half-life.
+
+#### Scenario: Recent engagement outranks stale popularity
+
+- **WHEN** a new post has one like and an older one in the same group has two likes and is 48 hours older
+- **THEN** with the default weights trending SHALL place the new post first while hot places the older post first
+
+#### Scenario: Configured weights and half-life
+
+- **WHEN** operators configure weights in [0,100] with at least one positive weight and a half-life in [1,720] hours
+- **THEN** the settings SHALL affect trending only
+- **AND** invalid configurations MUST prevent startup
+
+#### Scenario: Filtered public pagination
+
+- **WHEN** a client requests consecutive trending pages on a board and tag with unchanged data
+- **THEN** the items and total SHALL exclude drafts, deleted posts, pending reviews and all posts outside those filters
+- **AND** tied items SHALL appear once across consecutive pages
+
+#### Scenario: Ranking exceeds database execution budget
+
+- **WHEN** trending exceeds the database execution time limit
+- **THEN** the response SHALL be HTTP 503 with TRENDING_TIMEOUT

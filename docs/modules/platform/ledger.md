@@ -8,7 +8,7 @@
 
 - **阶段**：共享运行时、BFF/网关、容器本地依赖、CI、pm-sync 与文档驱动流程均已合并并纳入现行规范；当前变更见下。
 - **已交付基线**：共享核心、Gateway/BFF、Compose 本地栈、周边服务骨架、GitHub pm-sync、PR 模板与自包含 CI 门禁；本轮新交付文档驱动流程、六模块账本与 CI 文档校验 job。
-- **进行中**：三份论坛规范概述待同步。
+- **进行中**：无。
 - **主要缺口**：后端测试门禁覆盖仍不完整（见下），历史规范/归档存在少量漂移；流程结构校验不能替代事实与语义 review。
 
 ## 已交付
@@ -25,17 +25,18 @@
 | 既有 CI 门禁与自包含回归套件（Model 筛选 / User.Api / Report.Api / Frontend） | [repo-pr-merge-checklist](../../../openspec/specs/repo-pr-merge-checklist/spec.md) 的 CI 自检约定 | [.github/workflows/ci.yml](../../../.github/workflows/ci.yml) | 2026-11 多次提交（`fef92dc`、`6b4770f`、`66eed99`）完善；PR #56 最终提交 `be31233` 的 Backend、Frontend 在 run `50608718377` SUCCESS；PR #57 的 run `50609425200` 三 job 全绿 |
 | **文档驱动开发流程（工程效能）**：流程唯一权威、六模块 `design.md`+`ledger.md`、证据化进度、闭环同步、测试护栏、零依赖校验器与 CI 文档 job | [development-workflow](../../../openspec/specs/development-workflow/spec.md) | [WORKFLOW.md](../../development/WORKFLOW.md)、[模块地图](../README.md)、[module-design.md](../../development/templates/module-design.md)、[module-ledger.md](../../development/templates/module-ledger.md)、[check-docs.mjs](../../../scripts/workflow/check-docs.mjs)、[check-docs.test.mjs](../../../scripts/workflow/check-docs.test.mjs)、[ci.yml](../../../.github/workflows/ci.yml) | PR #57 合并 `dab00d8`（最终 head `6529e34`，含首版流程 `ef10ec8`、账本刷新 `1270245`、任务状态 `6529e34`）；CI run `50609425200` 的 Backend、Frontend、**Workflow docs (ledger + links)** 全绿；本地 `workflow:test` **7/7**、`workflow:check` 通过、`openspec validate --strict` 通过；归档 [2026-12-20-docs-driven-development-workflow](../../../openspec/changes/archive/2026-12-20-docs-driven-development-workflow/tasks.md) |
 | **注册护栏的跨模块交付闭环**：PR #56 复核修复（可信代理来源、面板服务端计数/人工账号口径、Compose 映射）与归档同步 | [registration-gate](../../../openspec/specs/registration-gate/spec.md)、[development-workflow](../../../openspec/specs/development-workflow/spec.md) | [docker-compose.yml](../../../docker-compose.yml)、[.env.example](../../../.env.example)、[AuthController.cs](../../../backend/src/JIssWeb.User.Api/Controllers/AuthController.cs)、[ArenaDashboardService.cs](../../../backend/src/JIssWeb.Report.Api/Services/ArenaDashboardService.cs) | PR #56 合并 `588a725`（修复提交 `be31233`）；本地 User.Api 46/46、Report.Api 42/42、前端 79/79、构建与 Compose 静态校验；归档 [2026-12-20-registration-rollout-gate](../../../openspec/changes/archive/2026-12-20-registration-rollout-gate/tasks.md)；主责证据在各模块账本 |
+| 论坛规范概述校准及审计、趋势 CI 覆盖 | [development-workflow](../../../openspec/specs/development-workflow/spec.md) | [ci.yml](../../../.github/workflows/ci.yml) | [PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，[归档](../../../openspec/changes/archive/2026-12-27-clarify-forum-spec-purposes/tasks.md)，规范严格校验 72/72，Model 筛选 313/313。 |
 
 ## 进行中
 
-- [clarify-forum-spec-purposes](../../../openspec/changes/clarify-forum-spec-purposes/tasks.md) 归档时补全三个 Purpose，保持行为要求不变。
+无。
 
 ## 缺口与风险
 
-- **门禁覆盖缺口（历史保留，未在本轮扩大范围修复）**：`ci.yml` 的 Model.Api 只跑自包含筛选；其注释明确 42 条环境性用例依赖实时 MongoDB/JWT/版主配置。`JIssWeb.Accounting.Api.Tests` 与 `JIssWeb.Frontend.Bff.Tests` 目前没有在 CI 步骤中执行。全仓库 `dotnet test` 未在本轮执行，不能称全量通过。上述不改变 PR #57 三项必需 job 已全绿的事实。
+- **门禁覆盖缺口**：`ci.yml` 的 Model.Api 只跑自包含筛选；其注释明确 42 条环境性用例依赖实时 MongoDB/JWT/版主配置。`JIssWeb.Accounting.Api.Tests` 与 `JIssWeb.Frontend.Bff.Tests` 目前没有在 CI 步骤中执行。全仓库 `dotnet test` 未在本轮执行，不能称全量通过。上述不改变 PR #57 三项必需 job 已全绿的事实。
 - **容器与浏览器验证边界**：隔离 Compose 栈已验证注册 API 和仪表盘投影。[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)另记录注册、仪表盘和屏蔽词管理的 Chrome 验收以及真实 Redis 下的重复发帖拦截。未建立持续 E2E 门禁。原验证主机的临时栈清理结果未核实。
 - **规范/历史漂移（只记录未篡改）**：`openspec/specs/github-pm-sync/spec.md` 正文仍引用旧 Gitee API，实际实现/README 已是 GitHub；3 个历史归档目录有未勾选任务（bounty-medal、hall-of-turing、experience-inheritance）；4 个旧归档缺少 `.openspec.yaml`（frontend-data-access-layering、bounty-medal、hall-of-turing、ops-dashboard）。这些不影响「以现行有效契约与 git 事实为准」，后续如清理应单开变更。
-- **现行规范 strict 校验存量告警**：2026-12-27 `openspec validate --specs --strict --no-interactive` 为 **68 passed / 3 failed**（总计 71）。失败为 `forum-draft-lifecycle`、`forum-post-search`、`forum-soft-delete`，原因均为历史 `Purpose` 过短（warning）等存量质量问题，本轮未改动它们；本轮新增的 `report-raw-response-client` 通过。后续可用独立文档清理 change 修复，不能把 `--all --strict` 说成全绿。
+- **规范校验**：草稿、搜索、软删除三份 Purpose 已补全。逐字核对三份 Requirements 未改动，现行 72 份规范严格校验全部通过。
 - **流程落地风险**：规则/提示词不是强制力，必须靠 `npm run workflow:check` + CI 文档 job + reviewers 执行；校验器只验证结构/链接/active change 登记，不判断叙述真实性。历史归档/存量文档未全部按新模板重写。
 - **`pm:push` 工具缺口**：`scripts/github-sync/index.mjs` 当前只创建缺失里程碑、同步 Issue，不会更新已存在里程碑的 `description`（本次 `npm run pm:push` 更新了 18 个 Issue，未改已有里程碑）。V0.3/V1.0 描述本次已通过 GitHub API `PATCH` 核对同步；同时修正 `pm-plan.yaml` 中未引用块标量导致 ` #36` 起被当 YAML 注释截断的问题（改为 `>-` 折叠块，解析后 V0.3 204 字、V1.0 213 字与远端一致）。脚本能力后续应单开 issue/变更补齐，不把本次手工同步当已自动化。
 - **历史工作区**：2026-12-20 盘点记录了当时未纳入提交的改动（`.claude/settings*.json` 修改、两个 `.claude/worktrees/agent-*` 删除记录、未跟踪 `.workbuddy*`/`graphify-out`），未纳入本轮任何提交；后续清理需单独确认。
@@ -51,3 +52,4 @@
 - 2026-12-20（续六）：#29 屏蔽词运营化经复核修复（全局版主 scope 权限、迁移 marker/逐词 upsert、前端 API 错误映射）后 PR #59 合并 `4316cd5`，CI run `50620627078` 的 Backend、Frontend、Workflow docs 三项全绿；归档 `2026-12-20-forum-blocked-words-operational`，现行 `forum-blocked-words-registry` 生效。Issue #29 与父 #24 均已 closed（剩余开放 Issue #6/#9/#18 属其他规划项），`pm-plan.yaml` 双向状态与 M3 治理里程碑 description 已通过 GitHub API 更新并逐字核对一致；当前变更见下。最终本地复跑 Model 276、User 48、Report 42、前端 88 测试与构建、workflow/openspec/diff/compose 校验通过；浏览器视觉黄金路径仍未做。
 - 2026-12-27：复核 PR #60 的 CI 运行 `50624906013` 和合并提交 `cdaf212` 的运行 `50625093075`，三项检查均成功。详细命令和范围见[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)。
 - 2026-12-27：登记三处历史 Purpose 告警，扩展 Model 门禁覆盖趋势和审计，合并前本地筛选 313/313 通过。
+- 2026-12-27：[PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，同步论坛规范概述校准及审计、趋势 CI 覆盖。验证命令、范围与限制见上方归档。
