@@ -1,5 +1,6 @@
 using JIssWeb.Model.Api.Models;
 using JIssWeb.Model.Api.Mongo;
+using JIssWeb.Model.Api.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,10 +26,15 @@ public sealed class ForumNotificationsIntegrationFixture : IAsyncLifetime
         DatabaseName = "model_nf_" + Guid.NewGuid().ToString("N");
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
+            b.UseSetting("Jwt:Issuer", JwtTestTokens.Issuer);
+            b.UseSetting("Jwt:Audience", JwtTestTokens.Audience);
+            b.UseSetting("Jwt:Key", JwtTestTokens.SymmetricKey);
             b.UseSetting("Mongo:ConnectionString", _mongoRunner.ConnectionString);
             b.UseSetting("Mongo:DatabaseName", DatabaseName);
             b.ConfigureTestServices(services =>
             {
+                services.RemoveAll<IUserSanctionClient>();
+                services.AddSingleton<IUserSanctionClient, TestUserSanctionClient>();
                 services.RemoveAll(typeof(IConnectionMultiplexer));
                 services.AddSingleton<IConnectionMultiplexer>(_ => Mock.Of<IConnectionMultiplexer>());
             });

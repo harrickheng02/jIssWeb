@@ -35,7 +35,7 @@
 
 - 时效热榜的排序开销取决于过滤后候选量。未进行生产规模压测及超时故障注入。
 
-- **验证覆盖边界**：`ci.yml` 对 Model.Api 仅运行自包含筛选套件（Arena/Agent/ContentModeration 等）；文件注释记录 42 条需要实时 Mongo/JWT/版主配置的环境性用例不在默认 CI 门禁，不能把该 job 绿灯表述为 Model.Api 全部测试通过。未在本轮重新运行这些测试。
+- **验证覆盖边界**：CI 只运行部分 Model.Api 套件。测试中的处罚客户端替身用于验证论坛写入逻辑，无法验证 User.Api 的网络连接或服务间鉴权。服务不可用时拒绝写入的 503 路径由 ForumUserSanctionsTests 单独断言。
 - **产品边界**：#6 和 #9 的验收范围已覆盖，#9 采用可配置趋势排名，不做个人画像。#18 为长期治理轨道，本次审计修复见 [前端账本](../frontend/ledger.md)。
 - **#28 已披露残余风险**：重复检查与记录非原子（并发相同正文可能同时通过，有界竞态）；Redis 未配置/异常时重复信号 fail-open（启用前确认 Redis 正常）；无盐 SHA-256 指纹不能抵抗猜测常见短回复；可信来源仅支持单层代理且依赖 model-api 回环绑定，拓扑变化需复审。[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)已记录真实 Redis 下的重复发帖冒烟；前端只补错误映射单测，未人工浏览器验收发帖 UI（接口冒烟已另做）。
 - **规格/归档漂移**：旧归档中部分 `tasks.md` 仍有未勾选项或缺少 `.openspec.yaml`（本轮流程校验仅对现行流程必需项硬失败，历史只登记不改写历史事实）；`github-pm-sync` 正文有旧 Gitee 措辞归 `platform` 账本处理。
@@ -55,3 +55,4 @@
 - 2026-12-27：登记 #6 排序与 #9 热榜 API 提案，前端与报表分开推进。
 - 2026-12-27：Model.Api 新增 `sort=trending` 和 `Forum:Trending` 配置。新测试 [ForumPostsTrendingTests](../../../backend/tests/JIssWeb.Model.Api.Tests/ForumPostsTrendingTests.cs) 覆盖排序、筛选、分页、配置和错误，详见进行中任务。
 - 2026-12-27：[PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，同步普通排序回退与趋势热榜。验证命令、范围与限制见上方归档。
+- 2026-12-27 论坛写入测试隔离。关闭独立 User.Api 时，七个测试类共 27 例因处罚查询不可用或后续取值失败。ForumMe 与 ForumNotifications 复用 TestUserSanctionClient，通知套件显式设置测试 JWT。未修改生产代码或断言。连续两次执行 `dotnet test backend/tests/JIssWeb.Model.Api.Tests --no-restore` 均为 542/542，含禁言与服务不可用时返回 503 的断言。

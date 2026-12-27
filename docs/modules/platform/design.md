@@ -30,7 +30,7 @@
 - BFF 聚合用 `Task.WhenAll` 并发调用下游，单路失败写 `warnings` 并返回 `null`，整体仍 200；`warnings` 位于 `ApiResult<T>.data` 内而非 HTTP 根。禁止让一次下游故障把整个首屏变成 5xx。
 - 前端 token 刷新单飞、鉴权 Cookie 的 CSRF/限流等属 `frontend`/BFF 当前 spec；平台侧不得绕开约定。网关只做路由转发，不并入业务逻辑。
 - 当前没有独立 p95/吞吐 SLO；CI 完整运行时间与各服务启动性能未定指标。任何平台改造若引入全局依赖/阻塞须给出测量与回退策略。
-- 当前验证门禁以 `.github/workflows/ci.yml` 为准：后端自包含套件（Model 筛选 + User.Api + Report.Api）、前端类型检查/单测/构建、流程文档校验。**已知边界**：带实时 Mongo/JWT/版主配置的环境性用例、Accounting/BFF 测试项目不在当前必需 job；不得把门禁绿灯宣称为全仓库每条历史测试通过。
+- 当前验证门禁以 [.github/workflows/ci.yml](../../../.github/workflows/ci.yml) 为准，覆盖 Model.Api 筛选套件、User.Api、Report.Api、前端类型检查与单测、生产构建、流程文档校验。论坛写入测试使用 Mongo2Go、测试 JWT 与内存处罚服务。依赖 Docker 的 Redis 集成用例、Accounting 和 BFF 测试项目在门禁外单独验证。
 
 ## 规格与账本
 

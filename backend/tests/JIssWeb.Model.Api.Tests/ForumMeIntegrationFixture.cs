@@ -1,5 +1,6 @@
 using JIssWeb.Model.Api.Models;
 using JIssWeb.Model.Api.Mongo;
+using JIssWeb.Model.Api.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -40,6 +41,8 @@ public sealed class ForumMeIntegrationFixture : IAsyncLifetime
             b.UseSetting("Forum:Moderation:Moderators:0:BoardIds:0", "general");
             b.ConfigureTestServices(services =>
             {
+                services.RemoveAll<IUserSanctionClient>();
+                services.AddSingleton<IUserSanctionClient, TestUserSanctionClient>();
                 services.RemoveAll(typeof(IConnectionMultiplexer));
                 services.AddSingleton<IConnectionMultiplexer>(_ => Mock.Of<IConnectionMultiplexer>());
             });

@@ -33,7 +33,7 @@
 
 ## 缺口与风险
 
-- **门禁覆盖缺口**：`ci.yml` 的 Model.Api 只跑自包含筛选；其注释明确 42 条环境性用例依赖实时 MongoDB/JWT/版主配置。`JIssWeb.Accounting.Api.Tests` 与 `JIssWeb.Frontend.Bff.Tests` 目前没有在 CI 步骤中执行。全仓库 `dotnet test` 未在本轮执行，不能称全量通过。上述不改变 PR #57 三项必需 job 已全绿的事实。
+- **门禁覆盖缺口**：Model.Api 按类筛选，依赖 Docker 的 Redis 集成用例及 Accounting、BFF 项目未纳入 CI。旧注释所列论坛套件已在没有独立 User.Api 或外部 MongoDB 的环境中验证，详见更新记录。
 - **容器与浏览器验证边界**：隔离 Compose 栈已验证注册 API 和仪表盘投影。[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)另记录注册、仪表盘和屏蔽词管理的 Chrome 验收以及真实 Redis 下的重复发帖拦截。未建立持续 E2E 门禁。原验证主机的临时栈清理结果未核实。
 - **规范/历史漂移（只记录未篡改）**：`openspec/specs/github-pm-sync/spec.md` 正文仍引用旧 Gitee API，实际实现/README 已是 GitHub；3 个历史归档目录有未勾选任务（bounty-medal、hall-of-turing、experience-inheritance）；4 个旧归档缺少 `.openspec.yaml`（frontend-data-access-layering、bounty-medal、hall-of-turing、ops-dashboard）。这些不影响「以现行有效契约与 git 事实为准」，后续如清理应单开变更。
 - **规范校验**：草稿、搜索、软删除三份 Purpose 已补全。逐字核对三份 Requirements 未改动，现行 72 份规范严格校验全部通过。
@@ -53,3 +53,4 @@
 - 2026-12-27：复核 PR #60 的 CI 运行 `50624906013` 和合并提交 `cdaf212` 的运行 `50625093075`，三项检查均成功。详细命令和范围见[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)。
 - 2026-12-27：登记三处历史 Purpose 告警，扩展 Model 门禁覆盖趋势和审计，合并前本地筛选 313/313 通过。
 - 2026-12-27：[PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，同步论坛规范概述校准及审计、趋势 CI 覆盖。验证命令、范围与限制见上方归档。
+- 2026-12-27 本地回归。按 [ci.yml](../../../.github/workflows/ci.yml) 的筛选条件运行 Model.Api，纳入九个论坛测试类后为 371/371，原 313 项保留。在 Docker 可用的环境逐个执行 `dotnet test backend/tests/JIssWeb.<项目>.Tests`，不加筛选的 Model.Api 542、User.Api 48、Report.Api 55、Accounting.Api 28、Frontend.Bff 24 均通过，无跳过。故障复现和隔离措施见[论坛账本](../forum/ledger.md)。
