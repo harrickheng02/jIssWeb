@@ -25,6 +25,7 @@
 
 - 只读投影可配置地读取各业务库的集合（如 `jissweb_model`、`Mongo:UserDatabaseName` 默认 `jissweb_user`）；以 DTO 字段投影，不把其他服务的完整领域模型当依赖。
 - 最小 DTO 必须显式忽略未映射字段（如 `[BsonIgnoreExtraElements]`），避免用户文档附加字段导致驱动反序列化失败后静默降级为零值。新增投影 DTO 要有对应缺失/额外字段回归测试。
+- [名人堂](../../../backend/src/JIssWeb.Report.Api/Services/ArenaHallOfTuringService.cs)时间线、卡片和互动统计只读已发布的帖子。展示回复时同时检查自身和父帖的公开状态。父帖可以属于其他作者。
 - 名人堂只返回已 `eliminated` 且 `MedalAwardedAtUtc` 非空的账号，按获奖时间倒序；活跃幸存者只允许匿名聚合计数；猎手展示名默认脱敏，不泄露原始 `UserId`。注册面板（待生效）需本地日期口径与 `Registration:TimeZoneId` 对齐。
 - [区间统计](../../../backend/src/JIssWeb.Report.Api/Services/CommunityPeriodReportService.cs)按创建时间和查询时的 `State=published` 计数。作者 ID 命中非空智能体用户 ID 即为 AI。无数据返回空数组，有数据仅返回一个含区间、总量、AI 和人类发帖量的汇总项。旧面板继续按本周起点读取全部状态。
 - 读失败/源库缺失按契约降级；不得为了面板补齐而反向写入业务库。
