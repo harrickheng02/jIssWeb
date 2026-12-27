@@ -31,6 +31,7 @@
 
 ## 进行中
 
+- [isolate-author-content](../../../openspec/changes/isolate-author-content/tasks.md) 换号和退出时清理作者视图，阻止旧账号操作影响新会话。草稿行互斥、末页回退和板块重试。前端 274 项与双账号 Chromium 通过，待 CI。
 - [connect-header-actions](../../../openspec/changes/connect-header-actions/tasks.md) 页头发帖、板块和热门，账号键盘与触屏操作，导航时取消延迟搜索，保存和发布互斥。慢导航与板块重试等 29 项定向场景、240 项全量前端测试及隔离 Chromium 通过，待 CI。
 - [compact-forum-header](../../../openspec/changes/compact-forum-header/tasks.md) 窄屏页头与组件清单。登录页头 276→97 像素，首页 JS 和 CSS 分文件 gzip 合计 414279→297970 字节，Vitest 211 项与隔离 Chromium 通过，待 CI。
 - [show-registration-quota-and-isolate-dashboard](../../../openspec/changes/show-registration-quota-and-isolate-dashboard/tasks.md) 注册余量与区间报表故障隔离。16 项组件测试、390 和 1370 像素宽 Chromium 验证通过，待 CI。

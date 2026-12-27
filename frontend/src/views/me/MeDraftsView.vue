@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, reactive, ref, shallowRef, onMounted, onScopeDispose, watch } from 'vue'
+import { useAuthStore } from '@/stores/auth'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { ForumPostListItem } from '@/api/clients'
@@ -8,21 +9,41 @@ import { useForumComposeForm } from '@/composables/useForumComposeForm'
 import { useMeDrafts } from '@/composables/useMeDrafts'
 
 const { forumBoards, loadForumBoards } = useForumBoards()
+const boardsLoading = ref(false)
+const originalBoard = ref('')
+async function loadBoards() {
+  if (boardsLoading.value) return
+  boardsLoading.value = true
+  try {
+    await loadForumBoards()
+  } finally {
+    boardsLoading.value = false
+  }
+}
 const router = useRouter()
+const auth = useAuthStore()
 
-const page = ref(1)
-const pageSize = 10
+let active = true
+onScopeDispose(() => { active = false })
+const current = (version: number) => active && auth.isCurrentSession(version)
+type DraftAction = '发布' | '删除'
+const changes = reactive(new Map<string, DraftAction>())
+const editing = shallowRef<{ id: string } | null>(null)
+
+watch(() => auth.sessionVersion, () => {
+  originalBoard.value = ''
+  changes.clear()
+  editing.value = null
+}, { flush: 'sync' })
 
 const {
+  page,
   loading,
   error,
   items,
   totalCount,
   totalPages,
-  deletingId,
-  publishingId,
-  loadingEditId,
-  fetchDrafts: loadDrafts,
+  fetchDrafts,
   fetchDraftDetail,
   removeDraft,
   submitPublish,
@@ -30,6 +51,7 @@ const {
 
 const {
   composeOpen,
+  editTargetId,
   composeTitle,
   composeBody,
   composeBoardId,
@@ -44,14 +66,25 @@ const {
   submitCompose,
   saveDraft,
 } = useForumComposeForm({
-  getDefaultBoardId: () => forumBoards.value[0]?.id ?? 'general',
+  getDefaultBoardId: () => '',
   onDraftSaved() {
     void fetchDrafts()
   },
 })
 
-async function fetchDrafts() {
-  await loadDrafts(page.value, pageSize)
+const editorBusy = computed(() => composeSubmitting.value || composeSavingDraft.value)
+const boardReady = computed(() => forumBoards.value.some(board => board.id === composeBoardId.value))
+
+// 板块接口可能晚于草稿详情返回。保留原板块，不能将旧草稿默认为首项。
+function draftBoardId() {
+  return forumBoards.value.find(board => board.title === originalBoard.value)?.id ?? ''
+}
+watch(forumBoards, () => {
+  if (composeOpen.value && !composeBoardId.value) composeBoardId.value = draftBoardId()
+})
+
+function changing(id: string) {
+  return changes.has(id) || (editorBusy.value && editTargetId.value === id)
 }
 
 function formatRelativeTime(iso: string) {
@@ -68,65 +101,69 @@ function formatRelativeTime(iso: string) {
 }
 
 async function editDraft(draft: ForumPostListItem) {
-  if (loadingEditId.value === draft.id) return
+  const version = auth.sessionVersion
+  if (!current(version) || !items.value.includes(draft)) return
+  if (editorBusy.value || changes.has(draft.id) || editing.value?.id === draft.id) return
+  const request = { id: draft.id }
+  editing.value = request
   const res = await fetchDraftDetail(draft.id)
+  if (editing.value !== request || !current(version)) return
+  editing.value = null
+  if (!items.value.some(item => item.id === draft.id)) return
   if (!res.success) {
     ElMessage.error(res.message)
     return
   }
   const full = res.data
-  const boardId = forumBoards.value.find((b) => b.title === full.board)?.id
+  originalBoard.value = full.board
   openComposeDialogForDraftEdit({
     id: full.id,
     title: full.title,
     body: full.body,
     tags: full.tags,
-    boardId,
+    boardId: draftBoardId(),
   })
 }
 
-async function confirmDelete(draft: ForumPostListItem) {
-  try {
-    await ElMessageBox.confirm('确定要删除这篇草稿吗？此操作不可撤销。', '删除草稿', {
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-      type: 'warning',
-    })
-  } catch {
-    return
-  }
-  const res = await removeDraft(draft.id)
-  if (!res.success) {
-    ElMessage.error(res.message ?? '删除失败')
-    return
-  }
-  ElMessage.success('草稿已删除')
-  void fetchDrafts()
-}
-
-async function confirmPublish(draft: ForumPostListItem) {
-  if (!draft.title?.trim()) {
+async function changeDraft(draft: ForumPostListItem, action: DraftAction) {
+  const version = auth.sessionVersion
+  if (changing(draft.id) || !current(version) || !items.value.includes(draft)) return
+  const publish = action === '发布'
+  if (publish && !draft.title?.trim()) {
     ElMessage.warning('请先填写标题再发布')
-    editDraft(draft)
+    void editDraft(draft)
     return
   }
+
+  // 从确认到写入结束只锁定当前草稿，忽略该行尚未返回的详情。
+  if (editing.value?.id === draft.id) editing.value = null
+  changes.set(draft.id, action)
   try {
-    await ElMessageBox.confirm('将草稿直接发布为帖子？', '发布草稿', {
-      confirmButtonText: '发布',
-      cancelButtonText: '取消',
-      type: 'info',
-    })
-  } catch {
-    return
+    const prompt = publish ? '将草稿直接发布为帖子？' : '确定要删除这篇草稿吗？此操作不可撤销。'
+    try {
+      await ElMessageBox.confirm(prompt, action + '草稿', {
+        confirmButtonText: action,
+        cancelButtonText: '取消',
+        type: publish ? 'info' : 'warning',
+      })
+    } catch {
+      return
+    }
+    if (!current(version) || !items.value.some(item => item.id === draft.id)) return
+    const res = publish ? await submitPublish(draft.id) : await removeDraft(draft.id)
+    if (!current(version)) return
+    if (!res.success) {
+      ElMessage.error(res.message ?? action + '失败')
+      return
+    }
+    ElMessage.success('草稿已' + action)
+    void fetchDrafts()
+    if (publish && !composeOpen.value && !editing.value) {
+      void router.push({ name: 'post-detail', params: { id: draft.id } })
+    }
+  } finally {
+    if (current(version)) changes.delete(draft.id)
   }
-  const res = await submitPublish(draft.id)
-  if (!res.success) {
-    ElMessage.error(res.message ?? '发布失败')
-    return
-  }
-  ElMessage.success('草稿已发布')
-  void fetchDrafts()
-  void router.push({ name: 'post-detail', params: { id: draft.id } })
 }
 
 function prevPage() {
@@ -143,8 +180,12 @@ function nextPage() {
   }
 }
 
+watch(() => auth.sessionVersion, () => {
+  if (auth.sub) void fetchDrafts()
+})
+
 onMounted(() => {
-  void loadForumBoards()
+  void loadBoards()
   void fetchDrafts()
 })
 </script>
@@ -168,7 +209,8 @@ onMounted(() => {
             class="draft-title"
             role="link"
             tabindex="0"
-            :aria-busy="loadingEditId === draft.id"
+            :aria-busy="editing?.id === draft.id"
+            :aria-disabled="changes.has(draft.id)"
             @click="editDraft(draft)"
             @keydown.enter.prevent="editDraft(draft)"
           >
@@ -188,8 +230,9 @@ onMounted(() => {
             type="success"
             size="small"
             plain
-            :loading="publishingId === draft.id"
-            @click="confirmPublish(draft)"
+            :loading="changes.get(draft.id) === '发布'"
+            :disabled="changing(draft.id)"
+            @click="changeDraft(draft, '发布')"
           >
             发布
           </el-button>
@@ -197,8 +240,9 @@ onMounted(() => {
             type="danger"
             size="small"
             plain
-            :loading="deletingId === draft.id"
-            @click="confirmDelete(draft)"
+            :loading="changes.get(draft.id) === '删除'"
+            :disabled="changing(draft.id)"
+            @click="changeDraft(draft, '删除')"
           >
             删除
           </el-button>
@@ -213,8 +257,16 @@ onMounted(() => {
     </div>
 
     <!-- 草稿编辑对话框 -->
-    <el-dialog v-model="composeOpen" title="编辑草稿" width="520px" destroy-on-close>
-      <el-form label-position="top">
+    <el-dialog
+      v-model="composeOpen"
+      title="编辑草稿"
+      width="min(520px, 100% - 2 * var(--space-md))"
+      :close-on-click-modal="!editorBusy"
+      :close-on-press-escape="!editorBusy"
+      :show-close="!editorBusy"
+      destroy-on-close
+    >
+      <el-form label-position="top" :disabled="editorBusy">
         <el-form-item label="标题">
           <el-input v-model="composeTitle" maxlength="200" show-word-limit placeholder="标题（必填）" />
         </el-form-item>
@@ -222,7 +274,8 @@ onMounted(() => {
           <el-input v-model="composeBody" type="textarea" :rows="8" maxlength="20000" show-word-limit placeholder="草稿正文（可选）" />
         </el-form-item>
         <el-form-item label="板块">
-          <el-select v-model="composeBoardId" class="compose-full-select">
+          <el-button v-if="!forumBoards.length" :loading="boardsLoading" @click="loadBoards">重试加载板块</el-button>
+          <el-select v-else v-model="composeBoardId" class="compose-full-select" placeholder="请选择可用板块">
             <el-option v-for="b in forumBoards" :key="b.id" :label="b.title" :value="b.id" />
           </el-select>
         </el-form-item>
@@ -246,9 +299,9 @@ onMounted(() => {
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="composeOpen = false">取消</el-button>
-        <el-button :loading="composeSavingDraft" @click="saveDraft">保存草稿</el-button>
-        <el-button type="primary" :loading="composeSubmitting" @click="submitCompose">发布</el-button>
+        <el-button :disabled="editorBusy" @click="composeOpen = false">取消</el-button>
+        <el-button :disabled="editorBusy || !boardReady" :loading="composeSavingDraft" @click="saveDraft">保存草稿</el-button>
+        <el-button type="primary" :disabled="editorBusy || !boardReady" :loading="composeSubmitting" @click="submitCompose">发布</el-button>
       </template>
     </el-dialog>
   </div>
