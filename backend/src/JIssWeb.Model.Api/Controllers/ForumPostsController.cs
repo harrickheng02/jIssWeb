@@ -29,6 +29,7 @@ public class ForumPostsController : ControllerBase
     private readonly IMongoCollection<ForumPostLikeRecord> _likes;
     private readonly IMongoCollection<ForumPostFavoriteRecord> _favorites;
     private readonly IOptions<ForumBoardsOptions> _boardOptions;
+    private readonly ForumTrendingOptions _trending;
     private readonly ForumAuthorDisplayResolver _authorNames;
     private readonly ForumEngagementService _engagement;
     private readonly ForumModerationDeleteService _moderationDelete;
@@ -43,6 +44,7 @@ public class ForumPostsController : ControllerBase
         IMongoClient mongoClient,
         IOptions<MongoSettings> mongoOptions,
         IOptions<ForumBoardsOptions> boardOptions,
+        IOptions<ForumTrendingOptions> trending,
         ForumAuthorDisplayResolver authorNames,
         ForumEngagementService engagement,
         ForumModerationDeleteService moderationDelete,
@@ -60,6 +62,7 @@ public class ForumPostsController : ControllerBase
         _likes = db.GetCollection<ForumPostLikeRecord>(ForumMongoSetup.LikesCollectionName);
         _favorites = db.GetCollection<ForumPostFavoriteRecord>(ForumMongoSetup.FavoritesCollectionName);
         _boardOptions = boardOptions;
+        _trending = trending.Value;
         _authorNames = authorNames;
         _engagement = engagement;
         _moderationDelete = moderationDelete;
@@ -78,7 +81,7 @@ public class ForumPostsController : ControllerBase
         [FromQuery] int pageSize = 20,
         [FromQuery] string? boardId = null)
     {
-        if (page < 1 || pageSize < 1 || pageSize > 50)
+        if (page < 1 || pageSize < 1 || pageSize > 50 || (long)(page - 1) * pageSize > int.MaxValue)
             return BadRequest(ApiResult<PagedPostsDto>.Fail("分页参数无效", "INVALID_PAGINATION"));
 
         FilterDefinition<ForumPostRecord>? boardFilter = null;
@@ -128,33 +131,38 @@ public class ForumPostsController : ControllerBase
             ? FilterDefinition<ForumPostRecord>.Empty
             : Builders<ForumPostRecord>.Filter.And(parts);
 
-        string? sortMode = null;
-        if (Request.Query.TryGetValue("sort", out var sortVals))
-        {
-            var st = sortVals.ToString().Trim();
-            if (st.Length > 0)
-            {
-                if (!string.Equals(st, "latest", StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(st, "hot", StringComparison.OrdinalIgnoreCase))
-                    return BadRequest(ApiResult<PagedPostsDto>.Fail("排序参数无效", "INVALID_SORT"));
-                sortMode = string.Equals(st, "hot", StringComparison.OrdinalIgnoreCase) ? "hot" : "latest";
-            }
-        }
+        var sortMode = Request.Query["sort"].ToString().Trim().ToLowerInvariant();
+        if (sortMode is not ("" or "latest" or "hot" or "trending"))
+            return BadRequest(ApiResult<PagedPostsDto>.Fail("排序参数无效", "INVALID_SORT"));
 
-        var useHotSort = searchFilter is null && sortMode == "hot";
         var keywordSearchActive = searchFilter is not null;
-        var useFeaturedSort = featuredFilter == true && searchFilter is null;
-
+        var useFeaturedSort = featuredFilter == true && !keywordSearchActive;
+        var useTrending = sortMode == "trending" && !keywordSearchActive && !useFeaturedSort;
+        var skip = (page - 1) * pageSize;
+        var ct = HttpContext.RequestAborted;
         Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
 
-        var total = await _posts.CountDocumentsAsync(filter);
-        var find = _posts.Find(filter);
-        var sortDef = BuildPostListSortDefinition(useHotSort, keywordSearchActive, useFeaturedSort);
-        var items = await find
-            .Sort(sortDef)
-            .Skip((page - 1) * pageSize)
-            .Limit(pageSize)
-            .ToListAsync();
+        long total;
+        List<ForumPostRecord> items;
+        if (useTrending)
+        {
+            try
+            {
+                total = await _posts.CountDocumentsAsync(filter, new CountOptions { MaxTime = ForumTrendingQuery.MaxTime }, ct);
+                items = await ForumTrendingQuery.ReadPageAsync(_posts, filter, _trending, skip, pageSize, ct);
+            }
+            catch (MongoExecutionTimeoutException ex)
+            {
+                _logger.LogWarning(ex, "Forum trending query timed out");
+                return StatusCode(503, ApiResult<PagedPostsDto>.Fail("热榜查询超时，请稍后重试", "TRENDING_TIMEOUT"));
+            }
+        }
+        else
+        {
+            total = await _posts.CountDocumentsAsync(filter, cancellationToken: ct);
+            var sortDef = BuildPostListSortDefinition(sortMode == "hot", keywordSearchActive, useFeaturedSort);
+            items = await _posts.Find(filter).Sort(sortDef).Skip(skip).Limit(pageSize).ToListAsync(ct);
+        }
 
         var names = await _authorNames.ResolveAsync(items.Select(x => x.AuthorSubId));
         var dtos = items.Select(p => ForumDtoMapping.ToListItem(p, names)).ToList();
@@ -812,7 +820,8 @@ public class ForumPostsController : ControllerBase
             // FeaturedAtUtc desc, with null values falling to the end via CreatedAtUtc desc tiebreak
             return Builders<ForumPostRecord>.Sort
                 .Descending(x => x.FeaturedAtUtc)
-                .Descending(x => x.CreatedAtUtc);
+                .Descending(x => x.CreatedAtUtc)
+                .Ascending(x => x.Id);
         }
 
         return useHotSort
@@ -825,7 +834,8 @@ public class ForumPostsController : ControllerBase
                 .Ascending(x => x.Id)
             : Builders<ForumPostRecord>.Sort
                 .Descending(x => x.IsSticky)
-                .Descending(x => x.CreatedAtUtc);
+                .Descending(x => x.CreatedAtUtc)
+                .Ascending(x => x.Id);
     }
 
     private const int MaxTagCount = 10;

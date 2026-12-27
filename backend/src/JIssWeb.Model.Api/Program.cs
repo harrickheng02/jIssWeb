@@ -22,6 +22,10 @@ if (!AppDomain.CurrentDomain.GetAssemblies().Any(static a =>
 }
 builder.UseJIssWebHttpPort(5099);
 
+builder.Services.AddOptions<ForumTrendingOptions>()
+    .Bind(builder.Configuration.GetSection(ForumTrendingOptions.SectionName))
+    .Validate(o => o.IsValid(), "Forum:Trending requires a half-life of 1–720 hours and weights in [0,100] with at least one positive value.")
+    .ValidateOnStart();
 builder.Services.AddOptions<ForumBoardsOptions>()
     .Bind(builder.Configuration.GetSection(ForumBoardsOptions.SectionName))
     .PostConfigure(o => o.Boards ??= new())
