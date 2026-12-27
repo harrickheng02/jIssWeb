@@ -8,7 +8,7 @@
 
 - **阶段**：论坛主链路、治理与反垃圾基线已在主线；AI 版主阶段一（V0.3）与 #24 的全部 change-A/B/C/D/E（含 #28 行为信号降速、#29 屏蔽词运营化）均已合并归档。
 - **已交付基线**：内容/互动、举报与治理、标签、CAPTCHA 接入、分布式限流与 AI 版主阶段一在现行规范中。
-- **进行中**：无。
+- **进行中**：板块热榜查询的索引优化与故障验证。
 - **主要缺口**：CI 的 Model 门禁是自包含筛选套件，不等于全部历史测试通过；#24 已完成，可配置趋势与报表已交付，#18 继续按子变更推进。
 
 ## 已交付
@@ -29,11 +29,11 @@
 
 ## 进行中
 
-无。
+- [板块热榜查询验证](./trending-benchmark.md)。在 `ForumMongoSetup` 新增 Board、State 复合索引。仅调整物理访问路径，沿用 [forum-content-api](../../../openspec/specs/forum-content-api/spec.md) 的排序、公开可见性和超时合同。待 PR、CI、合并。
 
 ## 缺口与风险
 
-- 时效热榜的排序开销取决于过滤后候选量。未进行生产规模压测及超时故障注入。
+- 时效热榜已完成本地 1 万及 10 万帖串行基准和数据库超时注入。全站仍需对公开候选集计算排名，未覆盖生产并发、冷缓存或线上数据分布。
 
 - **验证覆盖边界**：CI 只运行部分 Model.Api 套件。测试中的处罚客户端替身用于验证论坛写入逻辑，无法验证 User.Api 的网络连接或服务间鉴权。服务不可用时拒绝写入的 503 路径由 ForumUserSanctionsTests 单独断言。
 - **产品边界**：#6 和 #9 的验收范围已覆盖，#9 采用可配置趋势排名，不做个人画像。#18 为长期治理轨道，本次审计修复见 [前端账本](../frontend/ledger.md)。
@@ -56,3 +56,4 @@
 - 2026-12-27：Model.Api 新增 `sort=trending` 和 `Forum:Trending` 配置。新测试 [ForumPostsTrendingTests](../../../backend/tests/JIssWeb.Model.Api.Tests/ForumPostsTrendingTests.cs) 覆盖排序、筛选、分页、配置和错误，详见进行中任务。
 - 2026-12-27：[PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，同步普通排序回退与趋势热榜。验证命令、范围与限制见上方归档。
 - 2026-12-27 论坛写入测试隔离。关闭独立 User.Api 时，七个测试类共 27 例因处罚查询不可用或后续取值失败。ForumMe 与 ForumNotifications 复用 TestUserSanctionClient，通知套件显式设置测试 JWT。未修改生产代码或断言。连续两次执行 `dotnet test backend/tests/JIssWeb.Model.Api.Tests --no-restore` 均为 542/542，含禁言与服务不可用时返回 503 的断言。
+- 2026-12-27：在 [ForumPostsTrendingTests](../../../backend/tests/JIssWeb.Model.Api.Tests/ForumPostsTrendingTests.cs) 先加入索引检查与两个超时用例，索引检查失败，两个数据库故障注入通过。加索引后定向 21/21、含搜索及精选等关联测试 58/58，解决方案构建 0 警告、0 错误。10 万帖分板计数和排名合计读取的文档由 184,614 降到 18,461，全站查询计划不变。[本地基准](./trending-benchmark.md)记录了复测命令、执行计划和写入成本。
