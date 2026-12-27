@@ -33,6 +33,8 @@
 - `Forum:Trending` 的 LikeWeight、CommentWeight、ViewWeight 默认分别为 3、2、0.01，范围 0 至 100 且至少一个为正。互动加权和加 1 后，每过 HalfLifeHours 小时减半（默认 24，范围 1 至 720）。配置在启动时验证。Feed 和侧栏继续使用现有分页及 DTO，板块、标签与公开范围不变。
 - 仅显式时效热榜采用 Mongo 聚合。筛选公开帖子后移除正文，用等价对数分数排序分页，不存储或返回分数。计数和排序各限 5 秒，数据库执行超时返回 503 `TRENDING_TIMEOUT`。动态计算需扫描匹配集，允许排序临时落盘。交互计数或置顶变更可使跨请求页边界移动。
 
+- 按板块请求时利用 `forum_posts` 上的 `board_state` 复合索引（Board 升序、State 升序）缩小候选集。全站仍使用已有索引。排名公式、分页与超时语义不变。详见[隔离基准和部署代价](./trending-benchmark.md)。
+
 ## 并发与性能约束
 
 - 分布式限流后端用 Redis Sorted Set + Lua 原子滑动窗口，多实例共享；窗口 TTL 为 `windowSeconds * 2`。不得退回进程内计数器来替代（spec 约束）。
