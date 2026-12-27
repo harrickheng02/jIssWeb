@@ -1,8 +1,14 @@
+using MongoDB.Bson.Serialization.Attributes;
+using System.Text.Json.Serialization;
+
 namespace JIssWeb.Model.Api.Models;
 
 public class ForumReplyRecord
 {
     public string Id { get; set; } = "";
+    // Only present between an atomic moderation write and its audit. Never sent to clients.
+    [BsonIgnoreIfNull, JsonIgnore]
+    public List<string>? PendingReviewCounts { get; set; }
     public string PostId { get; set; } = "";
     public string AuthorSubId { get; set; } = "";
     public string Body { get; set; } = "";

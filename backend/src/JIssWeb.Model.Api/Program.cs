@@ -159,6 +159,7 @@ builder.Services.AddSingleton<ForumEngagementLikeCountCache>(sp =>
         sp.GetRequiredService<ILogger<ForumEngagementLikeCountCache>>()));
 builder.Services.AddScoped<ForumEngagementService>();
 builder.Services.AddScoped<ForumModerationDeleteService>();
+builder.Services.AddScoped<ForumReviewDecisionService>();
 builder.Services.AddScoped<IForumNotificationWriter, ForumNotificationWriter>();
 builder.Services.AddScoped<ArenaSkillEffectsService>(sp =>
 {
