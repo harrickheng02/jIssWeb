@@ -29,6 +29,8 @@
 
 ## 进行中
 
+- [serialize-review-decisions](../../../openspec/changes/serialize-review-decisions/tasks.md) 复审范围隔离、并发裁决、回复计数与重试。关联 #18。
+
 - [enforce-moderator-board-scope](../../../openspec/changes/enforce-moderator-board-scope/tasks.md) 对齐版主签发、验证和治理授权范围。关联持续治理工单 #18。 53 项签发和验证、67 项治理定向、后端 777 项与隔离 Chromium 通过，待 CI。
 - [板块热榜查询验证](./trending-benchmark.md)。在 `ForumMongoSetup` 新增 Board、State 复合索引。仅调整物理访问路径，沿用 [forum-content-api](../../../openspec/specs/forum-content-api/spec.md) 的排序、公开可见性和超时合同。待 PR、CI、合并。
 
