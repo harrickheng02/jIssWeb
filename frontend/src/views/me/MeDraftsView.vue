@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
+import { useAuthStore } from '@/stores/auth'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { ForumPostListItem } from '@/api/clients'
@@ -9,6 +10,7 @@ import { useMeDrafts } from '@/composables/useMeDrafts'
 
 const { forumBoards, loadForumBoards } = useForumBoards()
 const router = useRouter()
+const auth = useAuthStore()
 
 const page = ref(1)
 const pageSize = 10
@@ -68,8 +70,11 @@ function formatRelativeTime(iso: string) {
 }
 
 async function editDraft(draft: ForumPostListItem) {
+  const version = auth.sessionVersion
+  if (!auth.isCurrentSession(version) || !items.value.includes(draft)) return
   if (loadingEditId.value === draft.id) return
   const res = await fetchDraftDetail(draft.id)
+  if (!auth.isCurrentSession(version)) return
   if (!res.success) {
     ElMessage.error(res.message)
     return
@@ -86,6 +91,8 @@ async function editDraft(draft: ForumPostListItem) {
 }
 
 async function confirmDelete(draft: ForumPostListItem) {
+  const version = auth.sessionVersion
+  if (!auth.isCurrentSession(version) || !items.value.includes(draft)) return
   try {
     await ElMessageBox.confirm('确定要删除这篇草稿吗？此操作不可撤销。', '删除草稿', {
       confirmButtonText: '删除',
@@ -95,7 +102,9 @@ async function confirmDelete(draft: ForumPostListItem) {
   } catch {
     return
   }
+  if (!auth.isCurrentSession(version)) return
   const res = await removeDraft(draft.id)
+  if (!auth.isCurrentSession(version)) return
   if (!res.success) {
     ElMessage.error(res.message ?? '删除失败')
     return
@@ -105,6 +114,8 @@ async function confirmDelete(draft: ForumPostListItem) {
 }
 
 async function confirmPublish(draft: ForumPostListItem) {
+  const version = auth.sessionVersion
+  if (!auth.isCurrentSession(version) || !items.value.includes(draft)) return
   if (!draft.title?.trim()) {
     ElMessage.warning('请先填写标题再发布')
     editDraft(draft)
@@ -119,7 +130,9 @@ async function confirmPublish(draft: ForumPostListItem) {
   } catch {
     return
   }
+  if (!auth.isCurrentSession(version)) return
   const res = await submitPublish(draft.id)
+  if (!auth.isCurrentSession(version)) return
   if (!res.success) {
     ElMessage.error(res.message ?? '发布失败')
     return
@@ -142,6 +155,11 @@ function nextPage() {
     void fetchDrafts()
   }
 }
+
+watch(() => auth.sessionVersion, () => {
+  page.value = 1
+  if (auth.sub) void fetchDrafts()
+})
 
 onMounted(() => {
   void loadForumBoards()

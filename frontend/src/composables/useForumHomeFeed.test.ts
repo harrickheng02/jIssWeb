@@ -8,7 +8,7 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ query: { tag: 'vue' } }),
   useRouter: () => ({}),
 }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ sub: 'member' }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ sub: 'member', sessionVersion: 0, isCurrentSession: () => true }) }))
 vi.mock('@/utils/authRedirect', () => ({ redirectToLogin: vi.fn() }))
 
 const items = [

@@ -53,6 +53,7 @@ export function useForumHomeFeed(
   }
 
   async function fetchPosts() {
+    const version = auth.sessionVersion
     const request = ++lastRequest
     listLoading.value = true
     listError.value = null
@@ -77,6 +78,7 @@ export function useForumHomeFeed(
           sort: sortParam,
           featured: featuredParam,
         })
+        if (!auth.isCurrentSession(version)) return
         // 即使用户已切换排序，也保留首屏独有的板块和公告。
         if (res.success && res.data) {
           initBundle.value = res.data
@@ -92,7 +94,7 @@ export function useForumHomeFeed(
           page.value, pageSize.value, listBoardIdParam(), q,
           tagFilterValue.value, sortParam, featuredParam,
         )
-        if (request !== lastRequest) return
+        if (request !== lastRequest || !auth.isCurrentSession(version)) return
         if (!res.success || !res.data) throw new Error(res.message ?? '加载失败')
         items = res.data.items
         total = res.data.totalCount
@@ -107,7 +109,7 @@ export function useForumHomeFeed(
       postList.value = items
       totalCount.value = total
     } catch (e) {
-      if (request !== lastRequest) return
+      if (request !== lastRequest || !auth.isCurrentSession(version)) return
       if (axios.isAxiosError(e) && e.response?.status === 429) {
         listError.value = '请求过于频繁，请稍后再试'
       } else {
@@ -157,8 +159,17 @@ export function useForumHomeFeed(
     page.value = 1
   })
 
+  // 先清除旧作者数据，等令牌更新完成后再通过下方 watcher 取新列表。
+  watch(() => auth.sessionVersion, () => {
+    lastRequest++
+    postList.value = []
+    totalCount.value = 0
+    listError.value = null
+    _firstLoad = !initBundle.value
+  }, { flush: 'sync' })
+
   watch(
-    [page, activeSidebar, searchQuery, tagFilterValue, feedSort],
+    [page, activeSidebar, searchQuery, tagFilterValue, feedSort, () => auth.sessionVersion],
     () => {
       void fetchPosts()
     },
