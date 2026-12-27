@@ -21,6 +21,12 @@
 - **WHEN** 前往首页的动作被取消，或用户在搜索防抖完成前离开当前页
 - **THEN** 失效操作 MUST NOT 在以后重新导航或打开表单，首页提交搜索时 SHALL 保留现有标签
 
+#### Scenario: A different navigation wins the race
+
+- **WHEN** a slow header navigation is superseded by a regular home visit, or the author session changes during a pending compose action
+- **THEN** the superseded action MUST NOT open an editor, expand boards or change the feed sort
+- **AND** a token renewal within the same session SHALL keep a valid pending compose action
+
 ### Requirement: Account entry supports keyboard and touch
 
 访客和登录用户 SHALL 可以用键盘、触屏或鼠标进入账号功能。登录菜单 SHALL 保留鼠标悬停并可通过点击或键盘激活保持展开。

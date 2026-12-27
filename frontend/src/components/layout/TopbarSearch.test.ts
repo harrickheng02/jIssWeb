@@ -75,3 +75,16 @@ it('空白输入不会从详情跳走，带名称的搜索按钮可立即提交'
   await vi.advanceTimersByTimeAsync(0)
   expect(router.currentRoute.value.fullPath).toBe('/?q=keyword')
 })
+
+it('进入慢加载路由后，旧搜索计时器不能取消新导航', async () => {
+  const { type, router } = await mount('/posts/A')
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  router.beforeResolve(to => to.path === '/posts/B' ? gate : undefined)
+  await type('即将过期')
+  const navigation = router.push('/posts/B')
+  await vi.advanceTimersByTimeAsync(500)
+  release()
+  await navigation
+  expect(router.currentRoute.value.fullPath).toBe('/posts/B')
+})

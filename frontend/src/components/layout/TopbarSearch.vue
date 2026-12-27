@@ -20,6 +20,8 @@ watch(() => route.fullPath, () => {
   keyword.value = route.name === 'home' ? firstQueryString(route.query.q) : ''
 }, { immediate: true })
 onScopeDispose(cancelSearch)
+// 懒加载路由可能比防抖更慢，导航开始时就取消尚未发出的搜索。
+onScopeDispose(router.beforeEach(cancelSearch))
 
 function submitImmediate() {
   cancelSearch()

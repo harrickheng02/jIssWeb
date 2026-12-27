@@ -174,3 +174,46 @@ it.each(['保存草稿', '发布'])('%s 进行中禁止连点和交叉写入', a
   }))
   expect(publishing ? api.createDraft : api.createForumPost).not.toHaveBeenCalled()
 })
+
+function holdFirstHome(router: Awaited<ReturnType<typeof mount>>['router']) {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const started = vi.fn()
+  const off = router.beforeResolve(to => {
+    if (to.name !== 'home') return
+    off()
+    started()
+    return gate
+  })
+  return { started, release }
+}
+
+it.each(['发帖', '热门', '板块'])('慢导航中的%s不能被后来主动返回首页的导航误用', async action => {
+  const { click, router, root } = await mount(detail)
+  const { started, release } = holdFirstHome(router)
+  click(action)
+  await vi.waitFor(() => expect(started).toHaveBeenCalledOnce())
+  await router.push('/')
+  release()
+  await nextTick()
+  expect(api.getForumTagSuggest).not.toHaveBeenCalled()
+  expect(hot(root)).toBe('最新')
+  expect(root.querySelector('.left-panel--open')).toBeNull()
+})
+
+it.each(['退出', '换号', '续期'])('跨页发帖期间%s，只允许原会话打开编辑器', async event => {
+  const { click, router } = await mount(detail)
+  const { started, release } = holdFirstHome(router)
+  const auth = useAuthStore()
+  const settled = vi.fn()
+  router.afterEach(settled)
+  click('发帖')
+  await vi.waitFor(() => expect(started).toHaveBeenCalledOnce())
+  if (event === '退出') auth.clearAuth()
+  else if (event === '换号') auth.applyAuthSession('header.' + btoa('{"sub":"new"}') + '.sig')
+  else auth.applyAuthSession(auth.token! + '2', true)
+  release()
+  await vi.waitFor(() => expect(settled).toHaveBeenCalled())
+  expect(router.currentRoute.value.name).toBe('home')
+  expect(api.getForumTagSuggest).toHaveBeenCalledTimes(event === '续期' ? 1 : 0)
+})
