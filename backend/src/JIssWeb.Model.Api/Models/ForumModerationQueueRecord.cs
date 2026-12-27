@@ -64,6 +64,19 @@ public class ForumModerationQueueRecord
     public DateTime CreatedAtUtc { get; set; }
     public string? HandledBySub { get; set; }
     public DateTime? HandledAtUtc { get; set; }
+
+    [BsonIgnoreIfNull]
+    public ForumReviewDecision? InProgress { get; set; }
+}
+
+/// <summary>持久化本次已接受的裁决。中断重试沿用原始操作人、时间、结论和审计编号。</summary>
+public sealed record ForumReviewDecision
+{
+    public string AuditId { get; init; } = "";
+    public string ActorSub { get; init; } = "";
+    public bool Approve { get; init; }
+    public DateTime DecidedAtUtc { get; init; }
+    public DateTime RetryAfterUtc { get; init; }
 }
 
 /// <summary>

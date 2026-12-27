@@ -21,6 +21,12 @@
   - 举报与治理：[forum-report-api](../../../openspec/specs/forum-report-api/spec.md)、[forum-report-moderation-ui](../../../openspec/specs/forum-report-moderation-ui/spec.md)、[forum-report-evidence-export](../../../openspec/specs/forum-report-evidence-export/spec.md)、[forum-user-sanctions](../../../openspec/specs/forum-user-sanctions/spec.md)、[forum-soft-delete](../../../openspec/specs/forum-soft-delete/spec.md)、[forum-moderation-post-ops](../../../openspec/specs/forum-moderation-post-ops/spec.md)、[forum-moderation-sticky-ui](../../../openspec/specs/forum-moderation-sticky-ui/spec.md)、[forum-moderation-featured-ops](../../../openspec/specs/forum-moderation-featured-ops/spec.md)、[forum-moderation-delete-content](../../../openspec/specs/forum-moderation-delete-content/spec.md)、[forum-moderation-audit-feed](../../../openspec/specs/forum-moderation-audit-feed/spec.md)、[report-acknowledged-notification](../../../openspec/specs/report-acknowledged-notification/spec.md)、[report-resolved-notification](../../../openspec/specs/report-resolved-notification/spec.md)。
   - 标签与反垃圾：[forum-tag-registry](../../../openspec/specs/forum-tag-registry/spec.md)、[forum-tag-admin-api](../../../openspec/specs/forum-tag-admin-api/spec.md)、[forum-tag-admin-ui](../../../openspec/specs/forum-tag-admin-ui/spec.md)、[forum-anti-spam-placeholder](../../../openspec/specs/forum-anti-spam-placeholder/spec.md)、[forum-blocked-word-local-only](../../../openspec/specs/forum-blocked-word-local-only/spec.md)、[forum-distributed-ratelimit](../../../openspec/specs/forum-distributed-ratelimit/spec.md)、[forum-ai-moderator](../../../openspec/specs/forum-ai-moderator/spec.md)、[forum-behavior-signals](../../../openspec/specs/forum-behavior-signals/spec.md)、[forum-blocked-words-registry](../../../openspec/specs/forum-blocked-words-registry/spec.md)。
 
+## 复审与恢复
+
+- 列表和处置共用板块筛选。旧队列的编号和标题重名时，版主必须覆盖所有可能的板块。先判定范围，再返回处理状态。仅在映射唯一时向审计写入标准板块 ID 和标题，其他值保留为原始标签。
+- [复审决定服务](../../../backend/src/JIssWeb.Model.Api/Services/ForumReviewDecisionService.cs)以单条队列记录条件写入确定操作人、结论、审计 ID 和时间。已接受决定的单次尝试上限为一分钟。服务中断后，两分钟后可从复审页重试原结论。重试沿用原始操作人，不会恢复已删除或私有内容。若内容已更新且无法确认旧决定已生效，服务释放旧决定并要求重新核对。
+- 公开状态改变才影响所属帖评论数。回复与父帖分别随原子更新记录临时裁决 ID，重试不会二次增减。结算期间，同一回复的其他复审来源收到 409 `TARGET_BUSY`。审计写入后清理标记再完成队列。独立 MongoDB 部署中多集合不保证同时可见。回退旧版本前应先处理未完成的裁决。
+
 ## 数据与一致性
 
 - 帖子只有 `published` 对外可见，`draft` / `deleted` 从公开读与搜索排除；软删除、版主操作、举报状态迁移、审计与证据导出遵循各自 spec。

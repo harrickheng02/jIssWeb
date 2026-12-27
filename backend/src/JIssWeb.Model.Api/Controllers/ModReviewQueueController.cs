@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using JIssWeb.Common;
 using JIssWeb.Common.Helpers;
 using JIssWeb.Common.Options;
@@ -10,6 +11,7 @@ using JIssWeb.Model.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace JIssWeb.Model.Api.Controllers;
@@ -22,12 +24,10 @@ namespace JIssWeb.Model.Api.Controllers;
 [Route("api/mod/review-queue")]
 public class ModReviewQueueController : ControllerBase
 {
-    private const string SystemActorSub = "system:ai-moderator";
-
     private readonly IMongoCollection<ForumModerationQueueRecord> _queue;
     private readonly IMongoCollection<ForumPostRecord> _posts;
     private readonly IMongoCollection<ForumReplyRecord> _replies;
-    private readonly IMongoCollection<ForumModerationAuditRecord> _audit;
+    private readonly ForumReviewDecisionService _decisions;
     private readonly ForumModerationAccessService _access;
     private readonly IOptions<ForumBoardsOptions> _boards;
 
@@ -35,13 +35,14 @@ public class ModReviewQueueController : ControllerBase
         IMongoClient mongoClient,
         IOptions<MongoSettings> mongoOptions,
         IOptions<ForumBoardsOptions> boardOptions,
-        ForumModerationAccessService access)
+        ForumModerationAccessService access,
+        ForumReviewDecisionService decisions)
     {
         var db = mongoClient.GetDatabase(mongoOptions.Value.DatabaseName);
         _queue = db.GetCollection<ForumModerationQueueRecord>(ForumMongoSetup.ModerationQueueCollectionName);
         _posts = db.GetCollection<ForumPostRecord>(ForumMongoSetup.PostsCollectionName);
         _replies = db.GetCollection<ForumReplyRecord>(ForumMongoSetup.RepliesCollectionName);
-        _audit = db.GetCollection<ForumModerationAuditRecord>(ForumMongoSetup.ModerationAuditCollectionName);
+        _decisions = decisions;
         _access = access;
         _boards = boardOptions;
     }
@@ -55,7 +56,7 @@ public class ModReviewQueueController : ControllerBase
         [FromQuery] int pageSize = 20,
         CancellationToken ct = default)
     {
-        if (page < 1 || pageSize < 1 || pageSize > 50)
+        if (page < 1 || pageSize < 1 || pageSize > 50 || ((long)page - 1) * pageSize > int.MaxValue)
             return BadRequest(ApiResult<PagedReviewQueueDto>.Fail("分页参数无效", "INVALID_PAGINATION"));
 
         var sub = TryGetSub();
@@ -70,22 +71,15 @@ public class ModReviewQueueController : ControllerBase
             filter &= Builders<ForumModerationQueueRecord>.Filter.Eq(x => x.Status, normalizedStatus);
         }
 
-        if (User.GetForumPrincipalRole() == ForumPrincipalRole.Moderator)
-        {
-            var scope = _access.GetModeratorBoardIdScope(User, sub);
-            if (scope is null || scope.Count == 0)
-                return StatusCode(StatusCodes.Status403Forbidden, ApiResult<PagedReviewQueueDto>.Fail("无权访问", "FORBIDDEN"));
-            // 队列行的 BoardId 可能是板块 id，也可能是板块标题（回复直写时只有标题）。
-            var tokens = scope
-                .Concat(scope.Select(id => ForumBoardIdLookup.ResolveConfiguredBoardTitle(_boards.Value, id) ?? id))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            filter &= Builders<ForumModerationQueueRecord>.Filter.In(x => x.BoardId, tokens);
-        }
+        var boardFilter = QueueBoardFilter(sub);
+        if (boardFilter is null)
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResult<PagedReviewQueueDto>.Fail("无权访问", "FORBIDDEN"));
+        filter &= boardFilter;
 
         var total = await _queue.CountDocumentsAsync(filter, cancellationToken: ct);
         var rows = await _queue.Find(filter)
             .SortByDescending(x => x.CreatedAtUtc)
+            .ThenByDescending(x => x.Id)
             .Skip((page - 1) * pageSize)
             .Limit(pageSize)
             .ToListAsync(ct);
@@ -117,80 +111,55 @@ public class ModReviewQueueController : ControllerBase
         var sub = TryGetSub();
         if (sub is null) return Unauthorized(ApiResult<ReviewQueueItemDto>.Fail("未授权", "UNAUTHORIZED"));
 
-        var row = await _queue.Find(x => x.Id == id).FirstOrDefaultAsync(ct);
-        if (row is null) return NotFound(ApiResult<ReviewQueueItemDto>.Fail("队列项不存在", "NOT_FOUND"));
-
-        if (row.Status is ForumModerationQueueStatuses.Approved or ForumModerationQueueStatuses.Rejected)
-            return Conflict(ApiResult<ReviewQueueItemDto>.Fail("该项已处置", "ALREADY_HANDLED"));
-
-        if (User.GetForumPrincipalRole() == ForumPrincipalRole.Moderator
-            && !_access.CanModerateBoardIdAsModerator(User, sub, row.BoardId)
-            && !_access.CanModerateBoardTitleAsModerator(User, sub, row.BoardId))
-            return StatusCode(StatusCodes.Status403Forbidden, ApiResult<ReviewQueueItemDto>.Fail("无权处置该内容", "FORBIDDEN"));
-
-        var now = DateTime.UtcNow;
-        var isPost = string.Equals(row.TargetType, "post", StringComparison.OrdinalIgnoreCase);
-
-        if (isPost)
+        if (!ObjectId.TryParse(id, out _))
+            return NotFound(ApiResult<ReviewQueueItemDto>.Fail("队列项不存在", "NOT_FOUND"));
+        var byId = Builders<ForumModerationQueueRecord>.Filter.Eq(x => x.Id, id);
+        var boardFilter = QueueBoardFilter(sub);
+        var row = boardFilter is null ? null : await _queue.Find(byId & boardFilter).FirstOrDefaultAsync(ct);
+        if (row is null)
         {
-            var update = approve
-                ? Builders<ForumPostRecord>.Update.Set(x => x.State, ForumContentStates.Published)
-                : Builders<ForumPostRecord>.Update
-                    .Set(x => x.State, ForumContentStates.Deleted)
-                    .Set(x => x.DeletedAtUtc, now)
-                    .Set(x => x.DeletedBySub, SystemActorSub);
-            await _posts.UpdateOneAsync(x => x.Id == row.TargetId, update, cancellationToken: ct);
-        }
-        else
-        {
-            var update = approve
-                ? Builders<ForumReplyRecord>.Update.Set(x => x.State, ForumContentStates.Published)
-                : Builders<ForumReplyRecord>.Update
-                    .Set(x => x.State, ForumContentStates.Deleted)
-                    .Set(x => x.DeletedAtUtc, now)
-                    .Set(x => x.DeletedBySub, SystemActorSub);
-            await _replies.UpdateOneAsync(x => x.Id == row.TargetId, update, cancellationToken: ct);
-
-            // 通过待审回复后它才进入公开面，评论数同步补回。
-            if (approve && !string.IsNullOrWhiteSpace(row.PostId))
-                await _posts.UpdateOneAsync(x => x.Id == row.PostId,
-                    Builders<ForumPostRecord>.Update.Inc(x => x.CommentCount, 1), cancellationToken: ct);
+            if (User.GetForumPrincipalRole() == ForumPrincipalRole.Moderator && await _queue.Find(byId).AnyAsync(ct))
+                return StatusCode(StatusCodes.Status403Forbidden, ApiResult<ReviewQueueItemDto>.Fail("无权处置该内容", "FORBIDDEN"));
+            return NotFound(ApiResult<ReviewQueueItemDto>.Fail("队列项不存在", "NOT_FOUND"));
         }
 
-        await _queue.UpdateOneAsync(x => x.Id == id,
-            Builders<ForumModerationQueueRecord>.Update
-                .Set(x => x.Status, approve ? ForumModerationQueueStatuses.Approved : ForumModerationQueueStatuses.Rejected)
-                .Set(x => x.HandledBySub, sub)
-                .Set(x => x.HandledAtUtc, now),
-            cancellationToken: ct);
+        var result = await _decisions.DecideAsync(row, approve, sub, ct);
+        if (result == ReviewDecisionResult.Conflict)
+            return Conflict(ApiResult<ReviewQueueItemDto>.Fail("该项已处置或正在处置", "ALREADY_HANDLED"));
+        if (result == ReviewDecisionResult.TargetBusy)
+            return Conflict(ApiResult<ReviewQueueItemDto>.Fail("同一内容的另一项复审尚未完成，请稍后重试", "TARGET_BUSY"));
+        if (result == ReviewDecisionResult.TargetUnavailable)
+            return Conflict(ApiResult<ReviewQueueItemDto>.Fail("目标内容已变更或不可处置，请刷新后核对", "TARGET_UNAVAILABLE"));
 
-        var meta = new Dictionary<string, object>
-        {
-            ["source"] = row.Source,
-            ["status"] = row.Status,
-        };
-        if (!string.IsNullOrWhiteSpace(row.Verdict)) meta["verdict"] = row.Verdict;
-        if (row.Confidence is double confidence) meta["confidence"] = confidence;
-        if (!string.IsNullOrWhiteSpace(row.Reason)) meta["reason"] = row.Reason;
-        if (!string.IsNullOrWhiteSpace(row.BoardId)) meta["boardId"] = row.BoardId;
-        if (!string.IsNullOrWhiteSpace(row.PostId)) meta["postId"] = row.PostId;
-
-        await _audit.InsertOneAsync(new ForumModerationAuditRecord
-        {
-            Id = MongoDB.Bson.ObjectId.GenerateNewId().ToString(),
-            TargetType = row.TargetType,
-            TargetId = row.TargetId,
-            Action = approve ? ModerationAuditActions.ContentApprove : ModerationAuditActions.ContentReject,
-            OperatorSub = sub,
-            OccurredAtUtc = now,
-            Metadata = meta,
-        }, cancellationToken: ct);
-
-        row.Status = approve ? ForumModerationQueueStatuses.Approved : ForumModerationQueueStatuses.Rejected;
-        row.HandledBySub = sub;
-        row.HandledAtUtc = now;
         var dtos = await ToDtosAsync(new[] { row }, ct);
         return Ok(ApiResult<ReviewQueueItemDto>.Ok(dtos[0]));
+    }
+
+    private FilterDefinition<ForumModerationQueueRecord>? QueueBoardFilter(string sub)
+    {
+        var builder = Builders<ForumModerationQueueRecord>.Filter;
+        if (User.GetForumPrincipalRole() == ForumPrincipalRole.Admin) return builder.Empty;
+
+        var scope = _access.GetModeratorBoardIdScope(User, sub);
+        if (scope is null || scope.Count == 0) return null;
+
+        // 老记录混存板块 ID、标题。只要任一匹配板块不在范围内，就不能按另一种解释放行。
+        var allowed = scope.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var board in _boards.Value.Boards)
+        {
+            var id = board.Id?.Trim();
+            var tokens = scope.Contains(id, StringComparer.OrdinalIgnoreCase) ? allowed : excluded;
+            if (!string.IsNullOrEmpty(id)) tokens.Add(id);
+            if (!string.IsNullOrWhiteSpace(board.Title)) tokens.Add(board.Title.Trim());
+        }
+
+        static IEnumerable<StringOrRegularExpression> Matches(IEnumerable<string> tokens) =>
+            tokens.Select(token => new StringOrRegularExpression(
+                new BsonRegularExpression($@"\A\s*{Regex.Escape(token)}\s*\z", "i")));
+
+        return builder.StringIn(x => x.BoardId, Matches(allowed))
+            & builder.StringNin(x => x.BoardId, Matches(excluded));
     }
 
     private async Task<List<ReviewQueueItemDto>> ToDtosAsync(IReadOnlyList<ForumModerationQueueRecord> rows, CancellationToken ct)
@@ -221,6 +190,8 @@ public class ModReviewQueueController : ControllerBase
                 AuthorSubId = row.AuthorSubId,
                 Source = row.Source,
                 Status = row.Status,
+                PendingDecision = row.InProgress is null ? null : row.InProgress.Approve ? "approve" : "reject",
+                RetryAfterUtc = row.InProgress?.RetryAfterUtc,
                 Verdict = row.Verdict,
                 Confidence = row.Confidence,
                 Reason = row.Reason,
@@ -288,6 +259,8 @@ public class ReviewQueueItemDto
     public string? ContentExcerpt { get; set; }
     public string? ContentState { get; set; }
     public DateTime CreatedAtUtc { get; set; }
+    public string? PendingDecision { get; set; }
+    public DateTime? RetryAfterUtc { get; set; }
     public string? HandledBySub { get; set; }
     public DateTime? HandledAtUtc { get; set; }
 }

@@ -1214,6 +1214,8 @@ export interface ReviewQueueItemDto {
   createdAtUtc: string
   handledBySub?: string | null
   handledAtUtc?: string | null
+  pendingDecision?: 'approve' | 'reject' | null
+  retryAfterUtc?: string | null
 }
 
 export interface PagedReviewQueueDto {
