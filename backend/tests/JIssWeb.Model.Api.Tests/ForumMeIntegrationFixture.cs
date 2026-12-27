@@ -27,6 +27,9 @@ public sealed class ForumMeIntegrationFixture : IAsyncLifetime
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseEnvironment("Development");
+            b.UseSetting("Jwt:Issuer", JwtTestTokens.Issuer);
+            b.UseSetting("Jwt:Audience", JwtTestTokens.Audience);
+            b.UseSetting("Jwt:Key", JwtTestTokens.SymmetricKey);
             b.UseSetting("Mongo:ConnectionString", _mongoRunner.ConnectionString);
             b.UseSetting("Mongo:DatabaseName", DatabaseName);
             b.UseSetting("Forum:Boards:0:Id", "general");
