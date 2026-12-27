@@ -3,7 +3,7 @@
 > 状态：生效
 > 模块标识：`platform`
 > 实现账本：[ledger.md](./ledger.md)
-> 最后校准：2026-12-20
+> 最后校准：2026-12-27
 
 ## 目标与非目标
 
@@ -30,7 +30,9 @@
 - BFF 聚合用 `Task.WhenAll` 并发调用下游，单路失败写 `warnings` 并返回 `null`，整体仍 200；`warnings` 位于 `ApiResult<T>.data` 内而非 HTTP 根。禁止让一次下游故障把整个首屏变成 5xx。
 - 前端 token 刷新单飞、鉴权 Cookie 的 CSRF/限流等属 `frontend`/BFF 当前 spec；平台侧不得绕开约定。网关只做路由转发，不并入业务逻辑。
 - 当前没有独立 p95/吞吐 SLO；CI 完整运行时间与各服务启动性能未定指标。任何平台改造若引入全局依赖/阻塞须给出测量与回退策略。
-- 当前验证门禁以 [.github/workflows/ci.yml](../../../.github/workflows/ci.yml) 为准，覆盖 Model.Api 筛选套件、User.Api、Report.Api、前端类型检查与单测、生产构建、流程文档校验。论坛写入测试使用 Mongo2Go、测试 JWT 与内存处罚服务。依赖 Docker 的 Redis 集成用例、Accounting 和 BFF 测试项目在门禁外单独验证。
+- 当前验证门禁以 [.github/workflows/ci.yml](../../../.github/workflows/ci.yml) 为准，保留后端、前端、文档检查名。前端和流程文档使用 Node.js 24。后端和本地共用 [test-backend.sh](../../../scripts/workflow/test-backend.sh)，先检查 Docker，再无筛选依次构建和运行 Model.Api、User.Api、Report.Api、Accounting.Api、Frontend.Bff 五个测试项目。Accounting 与 Report 测试未列入解决方案，不能只运行解决方案测试。
+- 论坛写入测试使用 Mongo2Go、测试 JWT 与内存处罚服务，真实 Redis 由 Testcontainers 拉起。CI 以 HTTPS 下载 Linux x64 兼容库并校验固定的 SHA-256，仅在临时目录解包，库搜索路径只传给后端命令。依赖不可用须排查并保留失败，不降级为旧筛选。
+- [后端入口回归](../../../scripts/workflow/test-backend.test.mjs) 验证全部项目覆盖及失败传播。新增测试项目须一并更新测试入口。
 
 ## 规格与账本
 

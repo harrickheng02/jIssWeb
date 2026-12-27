@@ -8,9 +8,9 @@
 
 ### 环境要求
 
-- **Node.js** 18+（前端与 `scripts/github-sync`）
+- **Node.js** 推荐 24（与 CI 一致）
 - **.NET SDK** 8.x（`backend/src` 解决方案）
-- **Docker**（本地 MongoDB / Redis）
+- **Docker**（本地 MongoDB / Redis，以及后端全量回归的 Redis Testcontainers）
 
 ### 首次配置
 
@@ -45,7 +45,8 @@ cd backend/src && dotnet build JIssWeb.sln && dotnet run --project JIssWeb.Model
 | 前端构建（含类型检查） | `cd frontend && npm run build` |
 | 前端测试 | `cd frontend && npm test` |
 | 后端构建 | `cd backend/src && dotnet build JIssWeb.sln` |
-| 后端测试 | `cd backend && dotnet test tests/JIssWeb.Model.Api.Tests` |
+| 后端五项目回归 | `bash scripts/workflow/test-backend.sh`（Docker 必须可用，Linux 兼容库见下） |
+| Model 项目测试 | `cd backend && dotnet test tests/JIssWeb.Model.Api.Tests` |
 | 单条测试 | `dotnet test --filter "FullyQualifiedName~TestClassName"` |
 | 启动基础设施 | `docker compose up -d mongo redis` |
 | 全栈启动 | `docker compose up -d --build` |
@@ -53,6 +54,8 @@ cd backend/src && dotnet build JIssWeb.sln && dotnet run --project JIssWeb.Model
 | 拉取 GitHub Issue → 本地规划 | `npm run pm:pull` |
 | 推送本地规划 → GitHub Issue | `npm run pm:push` |
 | 预览推送变更 | `npm run pm:dry` |
+
+后端回归使用 Mongo2Go 自带的 MongoDB。Linux x64 上的 mongod 4.4.4 需要 OpenSSL 1.1；如缺少兼容库，参考 [CI 后端步骤](.github/workflows/ci.yml) 的 HTTPS 下载、SHA-256 核验、临时解包和命令级 `LD_LIBRARY_PATH` 设置。本地可将 `RUNNER_TEMP` 设为可写临时目录。无需更换系统 OpenSSL 或手动启动 MongoDB、Redis。
 
 ---
 
@@ -140,7 +143,7 @@ cd backend/src && dotnet build JIssWeb.sln && dotnet run --project JIssWeb.Model
 【交接】已合并 PR + 归档 spec + 更新后的模块账本 → 产品端验收
 ```
 
-**测试护栏口径**：每个行为变更必须新增/更新回归测试并进入回归套件；任务级跑最接近的测试，变更级跑受影响项目测试与构建；提交/合并前 `.github/workflows/ci.yml` 全部必需 job 必须通过（包括新增的 Workflow docs job）。CI 是自包含筛选门禁，**不等于仓库全部历史测试都跑过**；未入 CI 的测试项目、环境性用例与无法执行的浏览器验证必须写进账本缺口与 PR 风险，不能写成通过。
+**测试护栏口径**：每个行为变更必须新增/更新回归测试并进入回归套件；任务级跑最接近的测试，变更级跑受影响项目测试与构建；提交/合并前 `.github/workflows/ci.yml` 全部必需 job 必须通过（包括新增的 Workflow docs job）。后端 CI 无筛选运行五个测试项目。未执行、跳过的测试和未覆盖的浏览器验证须写入账本与 PR 风险。
 
 ---
 

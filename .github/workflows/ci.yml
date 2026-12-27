@@ -6,48 +6,34 @@ on:
   pull_request:
     branches: [master]
 
-# 后端门禁采用自包含套件。ForumMe、ForumNotifications 使用 Mongo2Go、
-# 测试 JWT 和 TestUserSanctionClient，处罚服务异常另由 ForumUserSanctionsTests 覆盖。
-# Model 仍按类筛选，例如需要 Docker 的 RateLimitRedisIntegrationTests 仅在本地全量执行。
-# 保持现有 job 名称，避免改变分支保护所引用的检查名。
+permissions:
+  contents: read
 
+# 保留所有检查名，避免破坏现有分支保护。
 jobs:
   backend:
     name: Backend (Arena suite)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Setup .NET 8
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: "8.0.x"
-      - name: Install libssl1.1 (Mongo2Go 4.1.0 捆绑 mongod 4.4.4 需要 OpenSSL 1.1)
+      - name: Run all backend test projects (including Docker Redis)
+        shell: bash
         run: |
-          # Mongo2Go 4.1.0 的 Linux 包捆绑 mongodb-linux-4.4.4，该 mongod 加载 libcrypto.so.1.1（OpenSSL 1.1）。
-          # GitHub-hosted Ubuntu 仅预装 OpenSSL 3.0，缺 libcrypto.so.1.1 会导致 mongod 启动即崩、测试连接超时。
-          # 从 focal-security 安装 libssl1.1（Mongo2Go 官方 CI 同款做法），由 apt 解析版本，避免 deb URL 失效。
-          set -e
-          echo 'deb [trusted=yes] http://security.ubuntu.com/ubuntu focal-security main' | sudo tee /etc/apt/sources.list.d/focal-security.list >/dev/null
-          sudo apt-get update -o Dir::Etc::sourcelist="sources.list.d/focal-security.list" -o Dir::Etc::sourceparts="-" -o APT::Get::List-Cleanup="0"
-          sudo apt-get install -y --no-install-recommends libssl1.1
-          sudo ldconfig
-          test -e /usr/lib/x86_64-linux-gnu/libcrypto.so.1.1 && echo "libcrypto.so.1.1 OK" || { echo "libcrypto.so.1.1 MISSING"; exit 1; }
-      - name: Build test project (incl. dependencies)
-        run: dotnet build backend/tests/JIssWeb.Model.Api.Tests/JIssWeb.Model.Api.Tests.csproj -c Debug --nologo
-      - name: Test (Model.Api including forum writes and sanctions)
-        run: dotnet test backend/tests/JIssWeb.Model.Api.Tests/JIssWeb.Model.Api.Tests.csproj --no-build -c Debug --nologo --filter "FullyQualifiedName~Arena|FullyQualifiedName~Agent|FullyQualifiedName~ContentModeration|FullyQualifiedName~DuplicateContentDetector|FullyQualifiedName~ModReviewQueue|FullyQualifiedName~LlmContentModerator|FullyQualifiedName~ForumVisibility|FullyQualifiedName~LlmChatRequestOptions|FullyQualifiedName~ForumBehaviorSignal|FullyQualifiedName~ForumBlockedWordsAdmin|FullyQualifiedName~ForumPostsTrendingTests|FullyQualifiedName~ForumModerationAuditFeedTests|FullyQualifiedName~ForumModerationAuditFilterTests|FullyQualifiedName~ForumDraftTests|FullyQualifiedName~ForumDraftPublishTests|FullyQualifiedName~ForumMeEndpointsTests|FullyQualifiedName~ForumModerationReplyLockTests|FullyQualifiedName~ForumPostSelfEditTests|FullyQualifiedName~ForumReplySelfEditTests|FullyQualifiedName~ForumNotificationsTests|FullyQualifiedName~ModerationDeleteTests|FullyQualifiedName~ForumUserSanctionsTests"
-
-      # V0.3 注册护栏：User.Api 自包含套件（Mongo2Go + Moq，零外部依赖）。
-      - name: Build User.Api test project
-        run: dotnet build backend/tests/JIssWeb.User.Api.Tests/JIssWeb.User.Api.Tests.csproj -c Debug --nologo
-      - name: Test (User.Api suite, Mongo2Go self-contained)
-        run: dotnet test backend/tests/JIssWeb.User.Api.Tests/JIssWeb.User.Api.Tests.csproj --no-build -c Debug --nologo
-
-      # #36 运营仪表盘：Report.Api 只读聚合套件（Mongo2Go 内存实例，零外部依赖，自包含）。
-      - name: Build Report.Api test project
-        run: dotnet build backend/tests/JIssWeb.Report.Api.Tests/JIssWeb.Report.Api.Tests.csproj -c Debug --nologo
-      - name: Test (Report.Api suite, Mongo2Go self-contained)
-        run: dotnet test backend/tests/JIssWeb.Report.Api.Tests/JIssWeb.Report.Api.Tests.csproj --no-build -c Debug --nologo
+          # Mongo2Go 4.1.0 的 Linux mongod 4.4.4 依赖 OpenSSL 1.1。
+          # 摘要来自 Debian bullseye 已签名的 main/binary-amd64 包索引。
+          set -euo pipefail
+          compat=$(mktemp -d "$RUNNER_TEMP/mongo2go.XXXXXXXX")
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            https://deb.debian.org/debian/pool/main/o/openssl/libssl1.1_1.1.1w-0+deb11u1_amd64.deb \
+            -o "$compat/libssl.deb"
+          echo "aadf8b4b197335645b230c2839b4517aa444fd2e8f434e5438c48a18857988f7  $compat/libssl.deb" | sha256sum --check -
+          dpkg-deb --extract "$compat/libssl.deb" "$compat"
+          LD_LIBRARY_PATH="$compat/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            bash scripts/workflow/test-backend.sh
 
   frontend:
     name: Frontend (typecheck + vitest + build)
@@ -56,11 +42,11 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - name: Setup Node 20
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Setup Node 24
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: "20"
+          node-version: "24"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
       - name: Install
@@ -91,13 +77,15 @@ jobs:
     name: Workflow docs (ledger + links)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Setup Node 20
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Setup Node 24
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: "20"
+          node-version: "24"
       # 文档驱动流程：模块 design/ledger 双文件、必需章节、相对链接与 active change 登记。
       - name: Check workflow docs consistency
         run: npm run workflow:check
       - name: Test workflow checker
         run: npm run workflow:test
+      - name: Test backend gate coverage and failure handling
+        run: node --test scripts/workflow/test-backend.test.mjs
