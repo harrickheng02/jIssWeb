@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { chromium, expect as assertion } from 'playwright/test'
 import { withStack } from './stack.mjs'
+import { prepareReview, reviewReplies } from './review.mjs'
 
 const expect = assertion.configure({ timeout: 15_000 })
 const email = 'journey@example.test'
@@ -346,6 +347,7 @@ await withStack(async stack => {
     await register(page, stack, 'reader@example.test')
     await verifyDraftIsolation(page, editor, stack.base)
     await report(page)
+    await prepareReview(page, stack)
     await checkLogout(page, stack, true)
     // Assign the fixture role only in the throwaway database. Log in via the normal UI.
     expect(stack.query('db.users.updateOne({Email:"journey@example.test",EmailVerifiedAtUtc:{$ne:null}},{$set:{ForumRole:"admin"}}).matchedCount')).toBe('1')
@@ -359,7 +361,15 @@ await withStack(async stack => {
       await route.continue()
     }, { times: 1 })
     await moderate(page, stack.base, postId)
+    const detail = await reviewReplies(page, stack, postId)
     await checkLogout(page, stack, false)
+    await expect(detail.getByTitle('登录 / 注册')).toBeVisible()
+    await expect(detail).toHaveURL(stack.base + '/posts/' + postId)
+    await expect(detail.locator('h1.post-title')).toHaveText(title)
+    await expect(button(detail, '取消置顶')).toHaveCount(0)
+    await expect(detail.locator('.reply-row')).toHaveCount(1)
+    await detail.close()
+    console.log('PASS public post retained without moderator controls after logout')
     expect(errors).toEqual([])
   } finally {
     await browser.close()

@@ -1,0 +1,86 @@
+import { expect as assertion } from 'playwright/test'
+
+const expect = assertion.configure({ timeout: 15_000 })
+const button = (root, name) => root.getByRole('button', { name, exact: true })
+const keep = '读者提交的第一条回复'
+const remove = '读者提交的第二条回复'
+
+// The isolated stack has no external classifier. Publish real replies from the reader
+// account, then simulate only the classifier's two outcomes in the throwaway database.
+export async function prepareReview(page, { query }) {
+  const form = page.locator('.reply-form')
+  for (const body of [keep, remove]) {
+    await form.locator('textarea').fill(body)
+    await button(form, '发表回复').click()
+    await expect(page.locator('.reply-row').filter({ hasText: body })).toHaveCount(1)
+  }
+  expect(query(`
+    const model = db.getSiblingDB('jissweb_model')
+    const post = model.forum_posts.findOne({State:'published'})
+    if (post.CommentCount !== 2) throw new Error('Expected two public replies')
+    const bodies = ${JSON.stringify([keep, remove])}
+    const rows = bodies.map((body, index) => {
+      const reply = model.forum_replies.findOne({PostId:post._id, Body:body, State:'published'})
+      if (index === 0) {
+        model.forum_replies.updateOne({_id:reply._id}, {$set:{State:'pending_review'}})
+        model.forum_posts.updateOne({_id:post._id}, {$inc:{CommentCount:-1}})
+      }
+      return {TargetType:'reply', TargetId:reply._id, PostId:post._id, BoardId:post.Board,
+        AuthorSubId:reply.AuthorSubId, Source:'llm', CreatedAtUtc:new Date(), Verdict:'other',
+        Status:index === 0 ? 'pending' : 'flagged', Reason:'合成复审样本'}
+    })
+    model.forum_moderation_queue.insertMany(rows)
+    model.forum_moderation_queue.countDocuments({})
+  `)).toBe('2')
+  console.log('PASS reader submitted two replies and isolated review fixtures are ready')
+}
+
+export async function reviewReplies(page, { base, query }, postId) {
+  const original = page.viewportSize()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(base + '/moderation/review-queue')
+  const queue = page.locator('.review-queue')
+  const row = queue.locator('.review-queue__row')
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText(keep)
+  await row.locator('.review-queue__toggle').press('Enter')
+  await expect(row).toContainText('合成复审样本')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+  await button(row, '通过').tap()
+  await expect(queue.locator('.review-queue__empty')).toBeVisible()
+  await queue.locator('.review-queue__filter').click()
+  await page.getByRole('option', { name: '已标记', exact: true }).click()
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText(remove)
+  await button(row, '驳回').click()
+  await button(page, '驳回并删除').click()
+  await expect(queue.locator('.review-queue__empty')).toBeVisible()
+
+  const result = query(`
+    const model = db.getSiblingDB('jissweb_model')
+    const post = model.forum_posts.findOne({State:'published'})
+    JSON.stringify({
+      count:post.CommentCount,
+      states:model.forum_moderation_queue.distinct('Status').sort(),
+      audits:model.forum_moderation_audit.countDocuments({TargetType:'reply',
+        Action:{$in:['content.approve','content.reject']}, 'Metadata.boardId':'general'}),
+      unfinished:model.forum_moderation_queue.countDocuments({InProgress:{$exists:true}}),
+      receipts:model.forum_replies.countDocuments({PendingReviewCounts:{$exists:true}}) +
+        model.forum_posts.countDocuments({PendingReviewCounts:{$exists:true}})
+    })
+  `)
+  expect(JSON.parse(result)).toEqual({
+    count: 1, states: ['approved', 'rejected'], audits: 2, unfinished: 0, receipts: 0,
+  })
+  await page.setViewportSize(original)
+  // Keep the queue on the protected tab. The public detail must remain usable
+  // after sign-out, but lose its moderator controls.
+  const detail = await page.context().newPage()
+  await detail.goto(base + '/posts/' + postId)
+  await expect(button(detail, '取消置顶')).toBeVisible()
+  await expect(detail.locator('.reply-row')).toHaveCount(1)
+  await expect(detail.locator('.reply-row')).toContainText(keep)
+  await expect(detail.locator('.stat-text').filter({ hasText: '评 1' })).toHaveCount(1)
+  console.log('PASS approve and reject, audit boards, reply count and decision cleanup')
+  return detail
+}
