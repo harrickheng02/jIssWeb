@@ -16,6 +16,12 @@
 - **THEN** 页面 SHALL 展示可操作的板块分类或选中热门筛选，窄屏也可直接操作
 - **AND** 在首页内点击热门时 SHALL 保留已有筛选，搜索排序继续优先
 
+#### Scenario: Boards are still loading
+
+- **WHEN** the user opens the composer before the first valid board list arrives
+- **THEN** the form SHALL keep typed input and allow board loading to be retried
+- **AND** the UI MUST NOT send a guessed board identifier or let late popular tag results replace newer results
+
 #### Scenario: Canceled navigation or superseded search
 
 - **WHEN** 前往首页的动作被取消，或用户在搜索防抖完成前离开当前页

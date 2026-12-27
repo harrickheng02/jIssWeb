@@ -32,13 +32,24 @@ const filters = [
   { id: 'featured', label: '精华' },
 ] as const
 
-const { forumBoards, sidebarItems } = useForumBoards()
+const { forumBoards, sidebarItems, loadForumBoards } = useForumBoards()
+const boardsRetrying = ref(false)
+
+async function retryBoards() {
+  if (boardsRetrying.value || forumBoards.value.length) return
+  boardsRetrying.value = true
+  try {
+    await loadForumBoards()
+  } finally {
+    boardsRetrying.value = false
+  }
+}
 
 function boardIdQueryParam() {
   return activeSidebar.value === 'all' ? undefined : activeSidebar.value
 }
 
-const { popularTags, popularTagsLoading, popularTagsError, loadPopularTags } =
+const { popularTags, popularTagsLoading, popularTagsError, initPopularTags, loadPopularTags } =
   useForumPopularTags(boardIdQueryParam)
 
 function resolveBoardTitle(boardId?: string) {
@@ -70,12 +81,15 @@ const {
 // 消费 BFF bundle：boards / announcements / popularTags 由首次加载的 forum-init 填充
 watch(initBundle, (bundle) => {
   if (!bundle) return
-  forumBoards.value = bundle.boards
-  if (composeOpen.value && !bundle.boards.some(b => b.id === composeBoardId.value)) {
+  if (!forumBoards.value.length) forumBoards.value = bundle.boards
+  announcements.value = bundle.announcements
+  initPopularTags(bundle.popularTags)
+})
+
+watch(forumBoards, boards => {
+  if (composeOpen.value && !boards.some(b => b.id === composeBoardId.value)) {
     composeBoardId.value = getDefaultComposeBoardId()
   }
-  announcements.value = bundle.announcements
-  popularTags.value = bundle.popularTags
 })
 
 // warnings 双层：用户提示 + 开发/运维日志
@@ -204,6 +218,9 @@ onMounted(() => {
         <el-card shadow="never">
           <template #header>分类</template>
           <div class="sidebar-list">
+            <el-button v-if="boardsOpen && !forumBoards.length" :loading="boardsRetrying" @click="retryBoards">
+              重试加载板块
+            </el-button>
             <el-button
               v-for="item in sidebarItems"
               :key="item.id"
@@ -293,7 +310,10 @@ onMounted(() => {
               <el-input v-model="composeBody" type="textarea" :rows="8" maxlength="20000" show-word-limit />
             </el-form-item>
             <el-form-item label="板块">
-              <el-select v-model="composeBoardId" class="compose-board-select">
+              <el-button v-if="!forumBoards.length" :loading="boardsRetrying" @click="retryBoards">
+                重试加载板块
+              </el-button>
+              <el-select v-else v-model="composeBoardId" class="compose-board-select">
                 <el-option v-for="b in forumBoards" :key="b.id" :label="b.title" :value="b.id" />
               </el-select>
             </el-form-item>
@@ -318,8 +338,8 @@ onMounted(() => {
           </el-form>
           <template #footer>
             <el-button @click="composeOpen = false">取消</el-button>
-            <el-button :disabled="composeSubmitting" :loading="composeSavingDraft" @click="saveDraft">保存草稿</el-button>
-            <el-button type="primary" :disabled="composeSavingDraft" :loading="composeSubmitting" @click="submitCompose">发布</el-button>
+            <el-button :disabled="!forumBoards.length || composeSubmitting" :loading="composeSavingDraft" @click="saveDraft">保存草稿</el-button>
+            <el-button type="primary" :disabled="!forumBoards.length || composeSavingDraft" :loading="composeSubmitting" @click="submitCompose">发布</el-button>
           </template>
         </el-dialog>
       </section>

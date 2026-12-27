@@ -9,6 +9,8 @@ import HomeView from './HomeView.vue'
 
 const api = vi.hoisted(() => ({
   getForumInit: vi.fn(),
+  getForumBoards: vi.fn(),
+  getForumPopularTags: vi.fn(),
   listForumPosts: vi.fn(),
   getForumTagSuggest: vi.fn(),
   createForumPost: vi.fn(),
@@ -17,7 +19,6 @@ const api = vi.hoisted(() => ({
 vi.mock('@/api/clients', () => ({
   ...api,
   getMe: async () => ({ success: false }),
-  getForumPopularTags: async () => ({ success: true, data: [] }),
 }))
 vi.mock('@/components/layout/HeaderUserMenu.vue', () => ({ default: () => null }))
 vi.mock('@/components/layout/TopbarSearch.vue', () => ({ default: () => null }))
@@ -48,6 +49,8 @@ async function mount(path: string, signedIn = true) {
     success: true,
     data: { boards: [{ id: 'tech', title: '技术' }], announcements: [], popularTags: [], posts },
   })
+  api.getForumBoards.mockResolvedValue({ success: true, data: [{ id: 'tech', title: '技术' }] })
+  api.getForumPopularTags.mockResolvedValue({ success: true, data: ['新标签'] })
   api.listForumPosts.mockResolvedValue({ success: true, data: posts })
   api.getForumTagSuggest.mockResolvedValue({ success: true, data: [] })
   const root = document.createElement('div')
@@ -216,4 +219,70 @@ it.each(['退出', '换号', '续期'])('跨页发帖期间%s，只允许原会�
   await vi.waitFor(() => expect(settled).toHaveBeenCalled())
   expect(router.currentRoute.value.name).toBe('home')
   expect(api.getForumTagSuggest).toHaveBeenCalledTimes(event === '续期' ? 1 : 0)
+})
+
+const techBundle = {
+  success: true,
+  data: {
+    boards: [{ id: 'tech', title: '技术' }], announcements: [], popularTags: ['首屏'],
+    posts: { items: [], totalCount: 0 },
+  },
+}
+
+it.each(['延迟', '失败'])('首屏%s时先保留输入，板块就绪后才允许发帖和保存', async state => {
+  const { click } = await mount(detail)
+  let finish!: (value: unknown) => void
+  api.getForumInit.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  click('发帖')
+  await vi.waitFor(() => expect(dialog()?.querySelector('textarea')).toBeTruthy())
+  for (const field of dialog()!.querySelectorAll<HTMLInputElement>('input[maxlength="200"],textarea')) {
+    field.value = '输入保留'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  click('发布', '[role=dialog]')
+  click('保存草稿', '[role=dialog]')
+  expect(api.createDraft).not.toHaveBeenCalled()
+  expect(api.createForumPost).not.toHaveBeenCalled()
+  if (state === '失败') {
+    finish({ success: false })
+    await nextTick()
+    await nextTick()
+    click('重试加载板块', '[role=dialog]')
+  } else finish(techBundle)
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain('技术'))
+  api.createForumPost.mockImplementation(() => new Promise(() => {}))
+  click('发布', '[role=dialog]')
+  expect(api.createForumPost).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    title: '输入保留', body: '输入保留', boardId: 'tech',
+  }))
+})
+
+it('快速切换板块时旧热门标签错误不清空新结果', async () => {
+  const { click, root } = await mount('/')
+  let reject!: (e: Error) => void
+  api.getForumPopularTags.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+  click('技术', '.left-panel')
+  await nextTick()
+  click('全部', '.left-panel')
+  await vi.waitFor(() => expect(root.querySelector('.right-tags')?.textContent).toContain('新标签'))
+  reject(new Error('旧板块请求失败'))
+  await nextTick()
+  await nextTick()
+  expect(root.querySelector('.right-tags')?.textContent).toContain('新标签')
+})
+
+it('手动加载板块后迟到的首屏不覆盖当前板块的标签', async () => {
+  const { click, root } = await mount(detail)
+  let finish!: (value: unknown) => void
+  api.getForumInit.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  click('板块')
+  await vi.waitFor(() => expect(root.querySelector('.left-panel--open')).toBeTruthy())
+  click('重试加载板块', '.left-panel')
+  await vi.waitFor(() => expect(root.querySelector('.left-panel')?.textContent).toContain('技术'))
+  click('技术', '.left-panel')
+  await vi.waitFor(() => expect(root.querySelector('.right-tags')?.textContent).toContain('新标签'))
+  finish(techBundle)
+  await nextTick()
+  await nextTick()
+  expect(root.querySelector('.right-tags')?.textContent).toContain('新标签')
 })
