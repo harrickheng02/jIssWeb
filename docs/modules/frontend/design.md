@@ -3,7 +3,7 @@
 > 状态：生效
 > 模块标识：`frontend`
 > 实现账本：[ledger.md](./ledger.md)
-> 最后校准：2026-12-20
+> 最后校准：2026-12-27
 
 ## 目标与非目标
 
@@ -19,6 +19,7 @@
 
 ## 数据与一致性
 
+- [report-raw-response-client](../../../openspec/specs/report-raw-response-client/spec.md) 约定四个只读 Report 接口在 `clients.ts` 的 `normalizeReportResponse` 统一转换。原始对象或数组作为成功结果的 `data`，带布尔 `success` 的响应原样保留，公开档案的 404 仍返回 `NOT_FOUND`。
 - 所有鉴权业务 HTTP 必须复用 `createClient(prefix)`：附带 Bearer Token，遇到 401（`/auth/*` 自身除外）按 base prefix 做 **single-flight 刷新**后重试一次；不得开新 axios 实例复制逻辑。
 - 认证状态由 Pinia `auth` store 持久化并派生 `canModerate`；路由守卫消费它，但服务端仍是最终权限边界。Token watch 必须写成 `(t, prevT)` 双参数，只在 `null→token` 与 `token→null` 触发副作用，跳过非空到非空的轮换。
 - 服务端数据不复制为多份全局状态；首屏 BFF 数据按约定缓存/去重，用户状态只由 `useCurrentUser` 单例读取，避免重复请求和状态漂移。
