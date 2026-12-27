@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useForumBoards } from '@/composables/useForumBoards'
 import { useForumComposeForm } from '@/composables/useForumComposeForm'
-import { useForumHomeFeed } from '@/composables/useForumHomeFeed'
+import { useForumHomeFeed, type ForumFeedSort } from '@/composables/useForumHomeFeed'
 import { useForumPopularTags } from '@/composables/useForumPopularTags'
 import { useForumSidebar } from '@/composables/useForumSidebar'
 import { useCurrentUser } from '@/composables/useCurrentUser'
@@ -17,12 +17,13 @@ const hotSidebarPageSize = 8
 
 const router = useRouter()
 const { isLoggedIn } = useCurrentUser()
-const activeFilter = ref<'latest' | 'hot' | 'featured'>('latest')
+const activeFilter = ref<ForumFeedSort>('latest')
 const activeSidebar = ref('all')
 
 const filters = [
   { id: 'latest', label: '最新' },
   { id: 'hot', label: '热门' },
+  { id: 'trending', label: '趋势' },
   { id: 'featured', label: '精华' },
 ] as const
 
@@ -183,7 +184,9 @@ onMounted(() => {
         <div class="feed-head">
           <div class="feed-title">
             <h1>社区首页</h1>
-            <p>先看内容，再决定互动。</p>
+            <p v-if="searchQuery">搜索结果按发布时间排序</p>
+            <p v-else-if="activeFilter === 'trending'">综合近期互动和发布时间排序</p>
+            <p v-else>先看内容，再决定互动。</p>
           </div>
           <div class="feed-head-actions">
             <div class="filter-list">
@@ -192,6 +195,7 @@ onMounted(() => {
                 :key="item.id"
                 :type="activeFilter === item.id ? 'primary' : 'default'"
                 plain
+                :aria-pressed="activeFilter === item.id"
                 @click="activeFilter = item.id"
               >
                 {{ item.label }}
@@ -402,6 +406,7 @@ onMounted(() => {
 
 .feed-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-end;
   gap: var(--space-md);
@@ -432,6 +437,10 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-12);
+}
+
+.filter-list .el-button {
+  margin-inline-start: 0;
 }
 
 .composer-card {

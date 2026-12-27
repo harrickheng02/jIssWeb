@@ -247,6 +247,22 @@ function normalizeReportResponse<T>(payload: T | ApiResult<T>): ApiResult<T> {
   return { success: true, data: payload as T }
 }
 
+export interface CommunityPeriodSummary {
+  fromUtc: string
+  toUtc: string
+  postsTotal: number
+  postsAi: number
+  postsHuman: number
+}
+
+export async function getCommunityPosts(fromUtc: string, toUtc: string) {
+  const { data } = await reportApi.get<CommunityPeriodSummary[]>('/report/community/posts', {
+    params: { fromUtc, toUtc },
+  })
+  if (!Array.isArray(data)) throw new Error('区间统计响应格式错误')
+  return data[0] ?? null
+}
+
 export async function getArenaDashboard(): Promise<ApiResult<ArenaDashboardDto>> {
   const { data } = await reportApi.get<ArenaDashboardDto | ApiResult<ArenaDashboardDto>>('/report/arena-dashboard')
   return normalizeReportResponse(data)
@@ -955,20 +971,22 @@ export async function getForumAnnouncements(limit = 5) {
   return data
 }
 
+export type ForumPostSort = 'latest' | 'hot' | 'trending'
+
 export async function listForumPosts(
   page = 1,
   pageSize = 20,
   boardId?: string,
   q?: string,
   tag?: string,
-  sort?: 'latest' | 'hot',
+  sort?: ForumPostSort,
   featured?: boolean,
 ) {
   const params: Record<string, string | number | boolean> = { page, pageSize }
   if (boardId) params.boardId = boardId
   if (q !== undefined && q !== '') params.q = q
   if (tag !== undefined && tag !== '') params.tag = tag
-  if (sort === 'hot') params.sort = 'hot'
+  if (sort === 'hot' || sort === 'trending') params.sort = sort
   if (featured === true) params.featured = true
   const { data } = await modelApi.get<ApiResult<PagedForumPosts>>('/forum/posts', {
     params,

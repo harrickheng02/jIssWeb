@@ -7,11 +7,14 @@ import {
   type ForumInitBundle,
   type ForumPostListItem,
   type ForumPostListPatch,
+  type ForumPostSort,
 } from '@/api/clients'
 import { applyForumPostListPatch } from '@/utils/applyForumPostListPatch'
 import { mergeLocalPostsIntoFeed } from '@/utils/forumLocalContent'
 import { firstQueryString } from '@/utils/routeQuery'
 import { useAuthStore } from '@/stores/auth'
+
+export type ForumFeedSort = ForumPostSort | 'featured'
 
 export type ForumHomeFeedOptions = {
   onActiveSidebarChange?: () => void
@@ -20,7 +23,7 @@ export type ForumHomeFeedOptions = {
 
 export function useForumHomeFeed(
   activeSidebar: Ref<string>,
-  feedSort: Ref<'latest' | 'hot' | 'featured'>,
+  feedSort: Ref<ForumFeedSort>,
   options?: ForumHomeFeedOptions,
 ) {
   const router = useRouter()
@@ -35,6 +38,7 @@ export function useForumHomeFeed(
   const initBundle = ref<ForumInitBundle | null>(null)
   const initWarnings = ref<string[]>([])
   let _firstLoad = true
+  let lastRequest = 0
 
   const searchQuery = computed(() => firstQueryString(route.query.q))
   const tagFilterValue = computed(() => {
@@ -49,12 +53,13 @@ export function useForumHomeFeed(
   }
 
   async function fetchPosts() {
+    const request = ++lastRequest
     listLoading.value = true
     listError.value = null
     try {
       const qResolved = firstQueryString(route.query.q)
       const q = qResolved || undefined
-      const sortParam: 'hot' | undefined = feedSort.value === 'hot' ? 'hot' : undefined
+      const sortParam = feedSort.value === 'hot' || feedSort.value === 'trending' ? feedSort.value : undefined
       const featuredParam: boolean | undefined = feedSort.value === 'featured' ? true : undefined
 
       let items: ForumPostListItem[]
@@ -72,13 +77,13 @@ export function useForumHomeFeed(
           sort: sortParam,
           featured: featuredParam,
         })
-        if (!res.success || !res.data) {
-          listError.value = res.message ?? '加载失败'
-          postList.value = []
-          return
+        // 即使用户已切换排序，也保留首屏独有的板块和公告。
+        if (res.success && res.data) {
+          initBundle.value = res.data
+          initWarnings.value = res.data.warnings ?? []
         }
-        initBundle.value = res.data
-        initWarnings.value = res.data.warnings ?? []
+        if (request !== lastRequest) return
+        if (!res.success || !res.data?.posts) throw new Error(res.message ?? '加载失败')
         items = res.data.posts.items
         total = res.data.posts.totalCount
       } else {
@@ -87,16 +92,13 @@ export function useForumHomeFeed(
           page.value, pageSize.value, listBoardIdParam(), q,
           tagFilterValue.value, sortParam, featuredParam,
         )
-        if (!res.success || !res.data) {
-          listError.value = res.message ?? '加载失败'
-          postList.value = []
-          return
-        }
+        if (request !== lastRequest) return
+        if (!res.success || !res.data) throw new Error(res.message ?? '加载失败')
         items = res.data.items
         total = res.data.totalCount
       }
 
-      if (auth.sub && !qResolved) {
+      if (auth.sub && !qResolved && feedSort.value === 'latest') {
         items = mergeLocalPostsIntoFeed(auth.sub, items, {
           boardTitle: options?.resolveBoardTitle?.(listBoardIdParam()),
           tag: tagFilterValue.value,
@@ -105,6 +107,7 @@ export function useForumHomeFeed(
       postList.value = items
       totalCount.value = total
     } catch (e) {
+      if (request !== lastRequest) return
       if (axios.isAxiosError(e) && e.response?.status === 429) {
         listError.value = '请求过于频繁，请稍后再试'
       } else {
@@ -113,7 +116,7 @@ export function useForumHomeFeed(
       postList.value = []
       totalCount.value = 0
     } finally {
-      listLoading.value = false
+      if (request === lastRequest) listLoading.value = false
     }
   }
 
@@ -150,11 +153,7 @@ export function useForumHomeFeed(
     options?.onActiveSidebarChange?.()
   })
 
-  watch(searchQuery, () => {
-    page.value = 1
-  })
-
-  watch(tagFilterValue, () => {
+  watch([searchQuery, tagFilterValue, feedSort], () => {
     page.value = 1
   })
 
