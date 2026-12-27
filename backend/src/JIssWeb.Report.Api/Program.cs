@@ -1,7 +1,10 @@
 using JIssWeb.Application;
+using JIssWeb.Common.Helpers;
 using JIssWeb.Common.Hosting;
 using JIssWeb.Common.Middleware;
+using JIssWeb.Common.Security;
 using JIssWeb.Infrastructure;
+using JIssWeb.Report.Api.Controllers;
 using JIssWeb.Report.Api.Models;
 using JIssWeb.Report.Api.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +18,10 @@ builder.UseJIssWebHttpPort(5101);
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddJIssWebCoreApi(builder.Configuration);
+// Report 不掌握全站版区名册，不能从版主的局部权限推断全站访问权。
+builder.Services.AddAuthorizationBuilder().AddPolicy(CommunityPeriodReportController.AdminPolicy, policy =>
+    policy.RequireAuthenticatedUser().RequireAssertion(ctx => ctx.User.GetForumPrincipalRole() == ForumPrincipalRole.Admin));
+builder.Services.AddScoped<CommunityPeriodReportService>();
 
 // 运营仪表盘：只读聚合层。连共享 Mongo 库（jissweb_model）聚合各集合，不得写入。
 var mongoConn = builder.Configuration["Mongo:ConnectionString"];
