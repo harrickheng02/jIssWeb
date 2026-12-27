@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { UserFilled, ArrowRight, SwitchButton } from '@element-plus/icons-vue'
 import { logout } from '@/composables/logout'
@@ -11,6 +11,40 @@ const theme = useThemeStore()
 const { nickname: rawNickname, isLoggedIn, canModerate } = useCurrentUser()
 
 const isAuthed = computed(() => isLoggedIn.value)
+
+const account = ref<HTMLElement>()
+const trigger = ref<HTMLButtonElement>()
+const menu = ref<'closed' | 'hover' | 'pinned'>('closed')
+
+// Hover is transient. A click, tap or native keyboard activation keeps the menu open.
+function onHover(visible: boolean) {
+  if (menu.value !== 'pinned') menu.value = visible ? 'hover' : 'closed'
+}
+
+function closeMenu() {
+  menu.value = 'closed'
+}
+
+watch(isAuthed, closeMenu)
+watch(() => menu.value !== 'closed', (open, _, onCleanup) => {
+  if (!open) return
+  function dismissOutside(event: Event) {
+    if (!account.value?.contains(event.target as Node)) closeMenu()
+  }
+  function escape(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return
+    closeMenu()
+    if (account.value?.contains(document.activeElement)) trigger.value?.focus()
+  }
+  document.addEventListener('click', dismissOutside, true)
+  document.addEventListener('focusin', dismissOutside)
+  document.addEventListener('keydown', escape)
+  onCleanup(() => {
+    document.removeEventListener('click', dismissOutside, true)
+    document.removeEventListener('focusin', dismissOutside)
+    document.removeEventListener('keydown', escape)
+  })
+})
 
 const displayName = computed(() => rawNickname.value?.trim() || '用户')
 
@@ -28,10 +62,12 @@ function onThemeDarkSwitch(value: string | number | boolean) {
 }
 
 function goModeration() {
+  closeMenu()
   void router.push({ name: 'moderation-audit' })
 }
 
 function goArenaDashboard() {
+  closeMenu()
   void router.push({ name: 'admin-arena-dashboard' })
 }
 </script>
@@ -39,36 +75,49 @@ function goArenaDashboard() {
 <template>
   <div v-if="!isAuthed" class="avatar-slot avatar-slot--guest">
     <div class="theme-switch-guest" title="深色模式">
-      <el-switch :model-value="theme.mode === 'dark'" size="small" @change="onThemeDarkSwitch" />
+      <el-switch aria-label="深色模式" :model-value="theme.mode === 'dark'" size="small" @change="onThemeDarkSwitch" />
     </div>
-    <div
+    <button
+      type="button"
       class="avatar-trigger avatar-trigger--guest"
-      role="button"
-      tabindex="0"
+      aria-label="登录 / 注册"
       title="登录 / 注册"
       @click="goAuth"
-      @keydown.enter.prevent="goAuth"
     >
       <el-avatar :size="40" :icon="UserFilled" />
-    </div>
+    </button>
   </div>
 
-  <div v-else class="avatar-slot">
+  <div v-else ref="account" class="avatar-slot">
     <el-popover
       placement="bottom-end"
       :width="280"
+      role="dialog"
+      title="账号菜单"
       trigger="hover"
+      :trigger-keys="[]"
+      :teleported="false"
+      :tabindex="-1"
+      :visible="menu !== 'closed'"
+      @update:visible="onHover"
       :show-arrow="false"
       popper-class="topbar-user-popover"
       :offset="8"
       :hide-after="200"
     >
       <template #reference>
-        <div class="avatar-trigger avatar-trigger--user" title="账号菜单">
+        <button
+          ref="trigger"
+          type="button"
+          class="avatar-trigger avatar-trigger--user"
+          title="账号菜单"
+          aria-label="账号菜单"
+          @click="menu = menu === 'pinned' ? 'closed' : 'pinned'"
+        >
           <el-avatar :size="40">{{ avatarText }}</el-avatar>
-        </div>
+        </button>
       </template>
-      <div class="user-pop">
+      <div class="user-pop" @focusin="menu = 'pinned'">
         <div class="user-pop-head">
           <el-avatar :size="48">{{ avatarText }}</el-avatar>
           <div class="user-pop-meta">
@@ -77,7 +126,7 @@ function goArenaDashboard() {
           </div>
         </div>
         <el-divider class="user-pop-divider" />
-        <router-link class="user-pop-row" to="/me">
+        <router-link class="user-pop-row" to="/me" @click="closeMenu">
           <span>个人中心</span>
           <el-icon class="user-pop-row-icon"><ArrowRight /></el-icon>
         </router-link>
@@ -91,7 +140,7 @@ function goArenaDashboard() {
         </button>
         <div class="user-pop-theme">
           <span class="user-pop-theme-label">深色模式</span>
-          <el-switch :model-value="theme.mode === 'dark'" size="small" @change="onThemeDarkSwitch" />
+          <el-switch aria-label="深色模式" :model-value="theme.mode === 'dark'" size="small" @change="onThemeDarkSwitch" />
         </div>
         <el-divider class="user-pop-divider" />
         <button type="button" class="user-pop-row user-pop-row--logout" @click="logout">
@@ -120,6 +169,10 @@ function goArenaDashboard() {
 }
 
 .avatar-trigger {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -231,6 +284,11 @@ function goArenaDashboard() {
 </style>
 
 <style>
+/* Element Plus also uses the popover title as the dialog's accessible name. */
+.topbar-user-popover .el-popover__title {
+  display: none;
+}
+
 .topbar-user-popover.el-popper {
   padding: var(--space-md);
   border-radius: var(--radius-lg);

@@ -2,13 +2,14 @@
 import { Bell } from '@element-plus/icons-vue'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { useHomeActions } from '@/stores/homeActions'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useNotificationBadge } from '@/composables/useNotificationBadge'
 import TopbarSearch from '@/components/layout/TopbarSearch.vue'
 import HeaderUserMenu from '@/components/layout/HeaderUserMenu.vue'
 
 const router = useRouter()
+const homeActions = useHomeActions()
 const { isLoggedIn } = useCurrentUser()
 const { unreadCount, unreadBadgeValue } = useNotificationBadge({
   onRouteChange: (handler) => router.afterEach(handler),
@@ -18,7 +19,7 @@ const navItems = [
   { id: 'home', label: '首页' },
   { id: 'boards', label: '板块' },
   { id: 'hot', label: '热门' },
-]
+] as const
 
 const isAuthed = computed(() => isLoggedIn.value)
 
@@ -27,19 +28,12 @@ function handleCreatePost() {
     void router.push('/auth')
     return
   }
-  ElMessage.info('发帖功能开发中')
+  void homeActions.open('compose')
 }
 
-function handleOpenPlaceholder(name: string) {
-  ElMessage.info(`${name}页面开发中`)
-}
-
-function handleNavClick(id: string, label: string) {
-  if (id === 'home') {
-    void router.push('/')
-    return
-  }
-  handleOpenPlaceholder(label)
+function handleNavClick(id: typeof navItems[number]['id']) {
+  if (id === 'home') void router.push('/')
+  else void homeActions.open(id)
 }
 </script>
 
@@ -54,7 +48,7 @@ function handleNavClick(id: string, label: string) {
             :key="item.id"
             link
             class="nav-btn"
-            @click="handleNavClick(item.id, item.label)"
+            @click="handleNavClick(item.id)"
           >
             {{ item.label }}
           </el-button>
