@@ -14,11 +14,11 @@
 ## 集成与交付
 
 - [x] 2.1 提交本地变更。
-- [ ] 2.2 推送并创建 PR。
-- [ ] 2.3 确认必需 CI 与评审通过。
-- [ ] 2.4 合并 master。
-- [ ] 2.5 归档增量规范并同步模块账本。
-- [ ] 2.6 核对 pm-plan 与 Issue 同步范围，#18 保持开放。
+- [x] 2.2 推送并创建 PR。
+- [x] 2.3 确认必需 CI 与评审通过。
+- [x] 2.4 合并 master。
+- [x] 2.5 归档增量规范并同步模块账本。
+- [x] 2.6 核对 pm-plan 与 Issue 同步范围，#18 保持开放。
 
 ## 验证记录
 
@@ -33,3 +33,8 @@
 - `openspec validate fix-moderation-audit-stale-results --strict`、`npm run workflow:check`、`npm run workflow:test` 通过，6 个模块、1 个进行中变更、354 条链接，文档测试 7/7。
 
 - 整合复核发现切换筛选时旧分页器仍可点击。先补两条分页断言，均失败。加载期间隐藏两处分页器后，审计组件 14/14 通过，Chromium 两条路径复验通过。
+
+## 交付复核
+
+- 2026-12-27 [PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并至 master（`38c692c`）。[三项 CI](https://github.com/harrickheng02/jIssWeb/actions/runs/52049691354) 全部成功。整合后本地 Model 筛选 313、User 48、Report 55、Vitest 120、工作流 7 项通过。
+- 归档后检查现行规范 72/72 通过。产品规划与远端核对完成，#6 和 #9 已关闭，#18 已登记审计修复并保持开放。

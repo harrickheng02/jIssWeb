@@ -205,7 +205,8 @@ milestones:
     description: 与 M1–M3 产品交付解耦：策划案入库、审阅门禁、路由与路径校验、CI/hooks、复盘与图谱刷新；排期与业务里程碑独立叙述。
     due_on: 2026-12-31
   - title: M3 — 治理与基础设施完善
-    description: 反垃圾分布式增强（#24 系列）；推荐排序与运营报表出口；版主治理台持续建设。与图灵场 V0 并行推进；#24 系列的分布式限流基础设施同时服务 AI 智能体配额管理。（进度 2026-12-20：#24 反机器人分布式风控增强全部子项 #25/#26/#27/#28/#29 已交付并归档，含行为信号降速与屏蔽词运营化；其余推荐排序、版主治理台等仍待推进。）
+    description: >-
+      反垃圾分布式增强（#24 系列）；推荐排序与运营报表出口；版主治理台持续建设。与图灵场 V0 并行推进；#24 系列的分布式限流基础设施同时服务 AI 智能体配额管理。（进度 2026-12-27：#24 全部子项已交付。PR #62 完成 #6 排序与区间报表、#9 可配置趋势热榜，以及 #18 审计筛选乱序修复。#18 继续按子变更推进。）
     due_on: 2026-12-31
   - title: 图灵场 V0.3 — 可运营
     description: >-
@@ -388,10 +389,12 @@ issues:
 
       依赖：`GET /api/forum/posts` 现有分页合同（`openspec/specs/forum-content-api`）。 非目标：A/B 实验平台、计费级报表；个性化与算法化热榜（见 Issue
       #9）；实时大屏；图灵场 AIQI 指标计算（属实验层，不在本条）。
+
+      PR #62（38c692c）交付。空排序回退 latest。管理员可按北京时间查询最多 31 天的已发布帖子总数及 AI 和人类分项。
     milestone: M3 — 治理与基础设施完善
     issue_number: 6
     priority: 次要
-    state: open
+    state: closed
     module: 平台与基础设施
     classification: enhancement
   - title: 个性化推荐与算法化热榜
@@ -399,13 +402,15 @@ issues:
       验收标准：
       - 在「时间序 / 简易热度」之上，增加可配置的算法化排序或热榜策略至少一种，与 Feed/侧栏数据合同对齐。
       - 与「推荐排序与运营报表出口」（Issue #6）的边界写清：本条负责推荐/热榜算法侧进阶。
-      依赖：论坛帖子与互动数据基础；Issue #6 open（可并行）。
+      依赖：论坛帖子与互动数据基础；Issue #6（已交付）。
       非目标：深度学习实时训练、多业务线统一推荐中台、商业级冷启动策略。
       【优先级说明】图灵场「发现隐藏 AI」的游戏机制本身是最强的内容发现驱动力，算法推荐对用户参与的边际贡献降低，本条优先级相应下调至次要，可在 V1.0 后评估。
+
+      PR #62（38c692c）交付。首页趋势按可配置互动权重与时间衰减排名，热门侧栏沿用同板块 hot 排序。
     milestone: M3 — 治理与基础设施完善
     issue_number: 9
     priority: 次要
-    state: open
+    state: closed
     module: 搜索与发现
     classification: feature
   - title: 版主治理与帖子操作后台持续建设
@@ -414,6 +419,7 @@ issues:
       已交付子 Issue / change：
       - Issue #20 版主锁帖与加精操作（closed）
       - Issue #22 帖子操作记录筛选深化与举报审计补齐（closed）
+      - **fix-moderation-audit-stale-results**（PR #62，38c692c）：全局审计及帖内记录只显示当前筛选的结果，修复旧响应和过期分页干扰。
       - **forum-moderation-audit-global-feed**（merged）：全局审计 feed、CSV 导出、治理工作台 Tab（审计动态｜举报队列｜标签管理）；规范见 `openspec/specs/forum-moderation-audit-feed`、`openspec/specs/forum-moderation-sticky-ui` 增量；变更归档 `openspec/changes/archive/2026-06-02-forum-moderation-audit-global-feed/`。
       后续方向：
       - 前端版主操作台信息架构随动作增加持续迭代

@@ -7,8 +7,8 @@
 ## 当前状态
 
 - **阶段**：Report.Api 基础只读服务、运营仪表盘、图灵名人堂与注册流入面板均已合并并纳入现行规范。
-- **已交付基线**：只读报表骨架、运营仪表盘（#36）、图灵名人堂/档案/AIQI 趋势（#37）、注册流入面板（#56）。
-- **进行中**：#6 全站区间帖子统计。
+- **已交付基线**：管理员区间报表、只读报表骨架、运营仪表盘（#36）、图灵名人堂/档案/AIQI 趋势（#37）、注册流入面板（#56）。
+- **进行中**：无。
 - **主要缺口**：仪表盘余量是 Mongo 推导值而非实时 Redis 计数，极端场景存在偏差；隔离容器和仪表盘的验证范围见下。
 
 ## 已交付
@@ -21,10 +21,11 @@
 | 图灵场运营仪表盘（#36） | [arena-ops-dashboard](../../../openspec/specs/arena-ops-dashboard/spec.md) | [AdminArenaDashboardController.cs](../../../backend/src/JIssWeb.Report.Api/Controllers/AdminArenaDashboardController.cs)、[ArenaDashboardService.cs](../../../backend/src/JIssWeb.Report.Api/Services/ArenaDashboardService.cs) | 归档 `2026-11-14-turing-arena-ops-dashboard`；实现提交 `5b6a894`，PR #49 合并 `2ae8aba`，归档 `c5da98b`；Issue #36 closed；Report.Api 套件在 CI |
 | 图灵名人堂、账号档案与 AIQI 趋势（#37，V1.0 提前交付） | [arena-hall-of-turing](../../../openspec/specs/arena-hall-of-turing/spec.md) | [ArenaHallOfTuringController.cs](../../../backend/src/JIssWeb.Report.Api/Controllers/ArenaHallOfTuringController.cs)、[ArenaHallOfTuringService.cs](../../../backend/src/JIssWeb.Report.Api/Services/ArenaHallOfTuringService.cs)、[IsAgentSubResolver.cs](../../../backend/src/JIssWeb.Report.Api/Services/IsAgentSubResolver.cs) | 归档 `2026-11-14-turing-arena-hall-of-turing`；实现提交 `6c42726`，PR #50 合并 `4e05a9b`；Issue #37 closed；Report.Api 套件在 CI |
 | **注册流入面板（V0.3，随 PR #56）**：仅非智能体人类账号、Mongo 服务端计数、`enabled` / `available`、关闭态余量 0、投影失败显式不可用 | [registration-gate](../../../openspec/specs/registration-gate/spec.md) 的 Dashboard 条款 | [ArenaDashboardService.cs](../../../backend/src/JIssWeb.Report.Api/Services/ArenaDashboardService.cs)、[ArenaDashboardModels.cs](../../../backend/src/JIssWeb.Report.Api/Models/ArenaDashboardModels.cs)、[RegistrationDashboardOptions.cs](../../../backend/src/JIssWeb.Report.Api/Models/RegistrationDashboardOptions.cs)、[DashboardUser.cs](../../../backend/src/JIssWeb.Report.Api/Models/DashboardUser.cs) | PR #56 合并 `588a725`（`be31233` 复核修复：`CountDocumentsAsync` 不载全量用户文档，排除 `IsAgentAccount=true`，关闭/缺库口径修正）；归档 [2026-12-20-registration-rollout-gate](../../../openspec/changes/archive/2026-12-20-registration-rollout-gate/tasks.md)；本地 Report.Api **42/42**、CI `50608718377` Backend/Frontend SUCCESS；`docker compose config` 确认同源配置与用户库映射 |
+| 管理员区间报表 | [community-period-report](../../../openspec/specs/community-period-report/spec.md) | [CommunityPeriodReportController.cs](../../../backend/src/JIssWeb.Report.Api/Controllers/CommunityPeriodReportController.cs) | [PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，[归档](../../../openspec/changes/archive/2026-12-27-add-community-period-report/tasks.md)，Report 55/55，隔离网关 6/6。 |
 
 ## 进行中
 
-- [add-community-period-report](../../../openspec/changes/add-community-period-report/tasks.md)：#6 已发布帖子区间统计，本地已实现 admin 限定只读接口、UTC 参数校验与作者聚合。[集成测试](../../../backend/tests/JIssWeb.Report.Api.Tests/CommunityPeriodReportTests.cs) 新增 13 项，Report 测试 55/55，真实 YARP 网关验证 6/6。待 PR、CI、合并及归档。
+无。
 
 ## 缺口与风险
 
@@ -41,3 +42,4 @@
 - 2026-12-27：四个只读端点的前端适配已随 PR #60 归档，主责见 [frontend 账本](../frontend/ledger.md)。Report.Api 的响应、鉴权与统计口径保持不变。
 - 2026-12-27：登记 #6 区间报表提案，旧周报及前端保持原状。
 - 2026-12-27：#6 新增区间报表，13 项新增测试先全部返回 404，实施后 Report 55/55 通过，解决方案构建 0 警告 0 错误，隔离网关验证通过。原周报、授权与前端不变。
+- 2026-12-27：[PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，同步管理员区间报表。验证命令、范围与限制见上方归档。

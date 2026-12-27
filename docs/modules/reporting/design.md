@@ -15,7 +15,7 @@
 - **所有权**：`backend/src/JIssWeb.Report.Api` 的 [AdminArenaDashboardController.cs](../../../backend/src/JIssWeb.Report.Api/Controllers/AdminArenaDashboardController.cs)、[ArenaHallOfTuringController.cs](../../../backend/src/JIssWeb.Report.Api/Controllers/ArenaHallOfTuringController.cs)、[ArenaDashboardService.cs](../../../backend/src/JIssWeb.Report.Api/Services/ArenaDashboardService.cs)、[ArenaHallOfTuringService.cs](../../../backend/src/JIssWeb.Report.Api/Services/ArenaHallOfTuringService.cs)、`Models/`。
 - **依赖边界**：项目只引用 `JIssWeb.Common` / `Application` / `Infrastructure`，不得引用 `JIssWeb.User.Api` 或 `JIssWeb.Model.Api` 程序集，也不得为这些投影引入服务间 HTTP 客户端。
 - **公共接口**：
-  - #6 区间报表（施工中）：[CommunityPeriodReportController](../../../backend/src/JIssWeb.Report.Api/Controllers/CommunityPeriodReportController.cs) 提供 `GET /api/report/community/posts?fromUtc=…&toUtc=…`。只认管理员，因 Report.Api 无法核实版主是否具有全部板块授权。时间必须为 UTC Z，支持秒与 1–3 位小数秒，区间左闭右开、最长 31 天。
+  - #6 区间报表（[community-period-report](../../../openspec/specs/community-period-report/spec.md)）：[CommunityPeriodReportController](../../../backend/src/JIssWeb.Report.Api/Controllers/CommunityPeriodReportController.cs) 提供 `GET /api/report/community/posts?fromUtc=…&toUtc=…`。只认管理员，因 Report.Api 无法核实版主是否具有全部板块授权。时间必须为 UTC Z，支持秒与 1–3 位小数秒，区间左闭右开、最长 31 天。
   - `GET /api/report/arena-dashboard`：需 `moderator/admin` 的运营聚合（现行 [arena-ops-dashboard](../../../openspec/specs/arena-ops-dashboard/spec.md)）。
   - `GET /api/report/arena/hall-of-turing` 及档案/AIQI 趋势匿名只读接口（现行 [arena-hall-of-turing](../../../openspec/specs/arena-hall-of-turing/spec.md)）。
   - 基础报表服务边界见 [report-service](../../../openspec/specs/report-service/spec.md)。
@@ -23,7 +23,7 @@
 
 ## 数据与一致性
 
-- 只读投影可配置地读取各业务库的集合（如 `jissweb_model`、待生效的 `Mongo:UserDatabaseName` 默认 `jissweb_user`）；以 DTO 字段投影，不把其他服务的完整领域模型当依赖。
+- 只读投影可配置地读取各业务库的集合（如 `jissweb_model`、`Mongo:UserDatabaseName` 默认 `jissweb_user`）；以 DTO 字段投影，不把其他服务的完整领域模型当依赖。
 - 最小 DTO 必须显式忽略未映射字段（如 `[BsonIgnoreExtraElements]`），避免用户文档附加字段导致驱动反序列化失败后静默降级为零值。新增投影 DTO 要有对应缺失/额外字段回归测试。
 - 名人堂只返回已 `eliminated` 且 `MedalAwardedAtUtc` 非空的账号，按获奖时间倒序；活跃幸存者只允许匿名聚合计数；猎手展示名默认脱敏，不泄露原始 `UserId`。注册面板（待生效）需本地日期口径与 `Registration:TimeZoneId` 对齐。
 - [区间统计](../../../backend/src/JIssWeb.Report.Api/Services/CommunityPeriodReportService.cs)按创建时间和查询时的 `State=published` 计数。作者 ID 命中非空智能体用户 ID 即为 AI。无数据返回空数组，有数据仅返回一个含区间、总量、AI 和人类发帖量的汇总项。旧面板继续按本周起点读取全部状态。

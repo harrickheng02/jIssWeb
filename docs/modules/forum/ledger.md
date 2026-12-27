@@ -8,8 +8,8 @@
 
 - **阶段**：论坛主链路、治理与反垃圾基线已在主线；AI 版主阶段一（V0.3）与 #24 的全部 change-A/B/C/D/E（含 #28 行为信号降速、#29 屏蔽词运营化）均已合并归档。
 - **已交付基线**：内容/互动、举报与治理、标签、CAPTCHA 接入、分布式限流与 AI 版主阶段一在现行规范中。
-- **进行中**：#6 既有排序回退与 #9 可配置热榜。
-- **主要缺口**：CI 的 Model 门禁是自包含筛选套件，不等于全部历史测试通过；#24 已完成，治理/推荐增强（#18/#6/#9）仍是 open Issue。
+- **进行中**：无。
+- **主要缺口**：CI 的 Model 门禁是自包含筛选套件，不等于全部历史测试通过；#24 已完成，可配置趋势与报表已交付，#18 继续按子变更推进。
 
 ## 已交付
 
@@ -25,17 +25,18 @@
 | **行为信号降速（V0.3 后 M3，#24 change-D / Issue #28）**：新人类账号更严 per-sub 发帖/回复配额、同 sub/IP 重复正文拒绝、两独立开关默认关闭、agent 豁免、可信代理来源 IP | [forum-behavior-signals](../../../openspec/specs/forum-behavior-signals/spec.md) | [ForumBehaviorSignalService.cs](../../../backend/src/JIssWeb.Model.Api/Services/ForumBehaviorSignalService.cs)、[ForumBehaviorSignalsOptions.cs](../../../backend/src/JIssWeb.Model.Api/Options/ForumBehaviorSignalsOptions.cs)、[ForumPostRateLimitService.cs](../../../backend/src/JIssWeb.Model.Api/Services/ForumPostRateLimitService.cs)、[ForumRateLimitHttpHelpers.cs](../../../backend/src/JIssWeb.Model.Api/Middleware/ForumRateLimitHttpHelpers.cs)、[ForumPostsController.cs](../../../backend/src/JIssWeb.Model.Api/Controllers/ForumPostsController.cs)、[ForumDraftsController.cs](../../../backend/src/JIssWeb.Model.Api/Controllers/ForumDraftsController.cs)、[UserSanctionService.cs](../../../backend/src/JIssWeb.User.Api/Services/UserSanctionService.cs)、[clients.ts](../../../frontend/src/api/clients.ts) | PR [#58](https://github.com/harrickheng02/jIssWeb/pull/58) 合并 `fc21252`（实现 `575f97a`、文档 `5dd7518`）；CI run `50618796795` 的 Backend、Frontend、**Workflow docs (ledger + links)** 全绿（2026-12-20）；归档 [2026-12-20-forum-anti-spam-behavior-signals](../../../openspec/changes/archive/2026-12-20-forum-anti-spam-behavior-signals/tasks.md)，现行 spec 已同步；本地 `ForumBehaviorSignalTests` **17/17**、自包含反垃圾/限流相关 **53/53**、CI 等效 Model **266/266**、User.Api **48/48**、Report.Api **42/42**、前端 **82/82** + `vue-tsc` + build、解决方案构建 0 警告 0 错误、Compose 配置校验通过；Issue #28 已 closed，父 #24 仍 open（待 #29） |
 
 | **屏蔽词运营化（#24 change-E / Issue #29）**：Mongo `forum_blocked_words` 注册表、admin/全局 moderator CRUD、启用词 TTL 快照热刷新、启动静态词迁移、治理台管理页 | [forum-blocked-words-registry](../../../openspec/specs/forum-blocked-words-registry/spec.md) | [AdminBlockedWordsController.cs](../../../backend/src/JIssWeb.Model.Api/Controllers/AdminBlockedWordsController.cs)、[RequireForumGlobalModeratorAttribute.cs](../../../backend/src/JIssWeb.Model.Api/Authorization/RequireForumGlobalModeratorAttribute.cs)、[ForumBlockedWordFilter.cs](../../../backend/src/JIssWeb.Model.Api/Services/ForumBlockedWordFilter.cs)、[ForumMongoSetup.cs](../../../backend/src/JIssWeb.Model.Api/Mongo/ForumMongoSetup.cs)、[ForumBlockedWordRecord.cs](../../../backend/src/JIssWeb.Model.Api/Models/ForumBlockedWordRecord.cs)、[AdminBlockedWordsView.vue](../../../frontend/src/views/AdminBlockedWordsView.vue)、[useAdminBlockedWords.ts](../../../frontend/src/composables/useAdminBlockedWords.ts)、[clients.ts](../../../frontend/src/api/clients.ts) | PR [#59](https://github.com/harrickheng02/jIssWeb/pull/59) 合并 `4316cd5`（实现 `955309e`、文档 `3de26cb`）；CI run `50620627078` 的 Backend、Frontend、Workflow docs 全绿（2026-12-20）；归档 [2026-12-20-forum-blocked-words-operational](../../../openspec/changes/archive/2026-12-20-forum-blocked-words-operational/tasks.md)，现行 spec 已同步。本地 `ForumBlockedWordsAdminTests` **10/10**、相关屏蔽词/限流 **63/63**、CI 等效 Model **276/276**、User.Api **48/48**、Report.Api **42/42**、前端 **20 files / 88 tests** + `vue-tsc` + build、解决方案构建 0 警告 0 错误；`docker compose config` exit0；Issue #29 与父 #24 均 closed，pm-plan 与里程碑已同步。安全复核后权限为 admin 或 scope 覆盖全部板块的全局 moderator；迁移 marker 防删除复活 |
+| 普通排序回退与趋势热榜 | [forum-content-api](../../../openspec/specs/forum-content-api/spec.md) | [ForumTrendingQuery.cs](../../../backend/src/JIssWeb.Model.Api/Mongo/ForumTrendingQuery.cs) | [PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，[归档](../../../openspec/changes/archive/2026-12-27-add-forum-trending-ranking/tasks.md)，关联测试 55/55，隔离 HTTP 22/22。 |
 
 ## 进行中
 
-- [add-forum-trending-ranking](../../../openspec/changes/add-forum-trending-ranking/tasks.md)：已实现 Model.Api 普通列表时效热榜、配置校验与排序回退。定向及关联测试 55/55、Model 门禁加新增测试 294/294、HTTP 22/22，待 PR、CI、合并及归档。
+无。
 
 ## 缺口与风险
 
 - 时效热榜的排序开销取决于过滤后候选量。未进行生产规模压测及超时故障注入。
 
 - **验证覆盖边界**：`ci.yml` 对 Model.Api 仅运行自包含筛选套件（Arena/Agent/ContentModeration 等）；文件注释记录 42 条需要实时 Mongo/JWT/版主配置的环境性用例不在默认 CI 门禁，不能把该 job 绿灯表述为 Model.Api 全部测试通过。未在本轮重新运行这些测试。
-- **仍开放的产品规划项**（来自 2026-12-20 GitHub/`pm-plan.yaml`）：#24 反机器人分布式风控增强及其全部子项 #25/#26/#27/#28/#29 均已 closed；#18 版主治理与帖子操作后台持续建设；#6/#9 推荐与报表由对应模块处理。更完整的推荐不在本账本计入已交付。
+- **产品边界**：#6 和 #9 的验收范围已覆盖，#9 采用可配置趋势排名，不做个人画像。#18 为长期治理轨道，本次审计修复见 [前端账本](../frontend/ledger.md)。
 - **#28 已披露残余风险**：重复检查与记录非原子（并发相同正文可能同时通过，有界竞态）；Redis 未配置/异常时重复信号 fail-open（启用前确认 Redis 正常）；无盐 SHA-256 指纹不能抵抗猜测常见短回复；可信来源仅支持单层代理且依赖 model-api 回环绑定，拓扑变化需复审。[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)已记录真实 Redis 下的重复发帖冒烟；前端只补错误映射单测，未人工浏览器验收发帖 UI（接口冒烟已另做）。
 - **规格/归档漂移**：旧归档中部分 `tasks.md` 仍有未勾选项或缺少 `.openspec.yaml`（本轮流程校验仅对现行流程必需项硬失败，历史只登记不改写历史事实）；`github-pm-sync` 正文有旧 Gitee 措辞归 `platform` 账本处理。
 
@@ -53,3 +54,4 @@
 - 2026-12-27：补录 #28 的隔离 Redis 验证。首次发帖返回 200，空白变体返回 429 和 `DUPLICATE_CONTENT_REJECTED`，未创建重复帖子。
 - 2026-12-27：登记 #6 排序与 #9 热榜 API 提案，前端与报表分开推进。
 - 2026-12-27：Model.Api 新增 `sort=trending` 和 `Forum:Trending` 配置。新测试 [ForumPostsTrendingTests](../../../backend/tests/JIssWeb.Model.Api.Tests/ForumPostsTrendingTests.cs) 覆盖排序、筛选、分页、配置和错误，详见进行中任务。
+- 2026-12-27：[PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，同步普通排序回退与趋势热榜。验证命令、范围与限制见上方归档。
