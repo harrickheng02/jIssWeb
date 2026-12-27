@@ -31,6 +31,7 @@
 ## 并发与性能约束
 
 - BFF 聚合用 `Task.WhenAll` 并发调用下游，单路失败写 `warnings` 并返回 `null`，整体仍 200；`warnings` 位于 `ApiResult<T>.data` 内而非 HTTP 根。禁止让一次下游故障把整个首屏变成 5xx。
+- CI 先用[镜像准备脚本](../../../scripts/workflow/pull-test-images.sh)核对后端或浏览器组缓存。只对下载瞬时故障有限重试，不重复执行测试。升级 Testcontainers.Redis 时须核对 RedisBuilder 和 ResourceReaper 的默认标签，浏览器镜像需与实际栈一致。用[离线回归](../../../scripts/workflow/pull-test-images.test.mjs)核实。
 - BFF 撤销使用当前 Cookie 与 Bearer。无 Cookie 时幂等成功。有 Cookie 时须收到 User.Api 的 HTTP 成功状态及 `success: true` 才能确认撤销，其他情况统一返回 502 和 `REVOKE_UNCONFIRMED`。两种结果均清除 Cookie，不回显上游响应。
 - 前端 token 刷新单飞、鉴权 Cookie 的 CSRF/限流等属 `frontend`/BFF 当前 spec；平台侧不得绕开约定。网关只做路由转发，不并入业务逻辑。
 - 当前没有独立 p95/吞吐 SLO；CI 完整运行时间与各服务启动性能未定指标。任何平台改造若引入全局依赖/阻塞须给出测量与回退策略。

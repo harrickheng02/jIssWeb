@@ -29,6 +29,7 @@
 
 ## 进行中
 
+- [retry-transient-test-image-pulls](../../../openspec/changes/retry-transient-test-image-pulls/tasks.md) 针对主线 52053828048 首次 Ryuk 授权 502，增加镜像准备与临时拉取重试。离线回归 4 项通过，待 CI。
 - [unify-browser-logout](../../../openspec/changes/unify-browser-logout/tasks.md) 已补齐 BFF 撤销结果校验、失败响应和[隔离浏览器回归](../../../scripts/e2e/README.md)。BFF 34 项通过，浏览器栈离线测试 2 项通过，待 PR 与 CI。
 
 - [full-backend-regression](../../../openspec/changes/full-backend-regression/tasks.md) 已实现统一入口并校正本地工作树引用，保留三个检查名。基于 PR #64 合并提交 `38a8fe7` 的五项目本地回归 697/697，待 PR、远端 CI、合并及归档。

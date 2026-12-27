@@ -20,6 +20,9 @@ jobs:
         uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: "8.0.x"
+      - name: Prepare backend test images
+        timeout-minutes: 5
+        run: bash scripts/workflow/pull-test-images.sh backend
       - name: Run all backend test projects (including Docker Redis)
         shell: bash
         run: |
@@ -97,6 +100,9 @@ jobs:
           npm ci --prefix scripts/e2e
       - name: Build the services
         run: dotnet build backend/src/JIssWeb.sln -m:2 --nologo
+      - name: Prepare browser test images
+        timeout-minutes: 5
+        run: bash scripts/workflow/pull-test-images.sh browser
       - name: Run against isolated MongoDB and Redis with the runner's Chrome
         run: |
           export CHROMIUM_PATH="$(command -v google-chrome)"
@@ -117,8 +123,8 @@ jobs:
         run: npm run workflow:check
       - name: Test workflow checker
         run: npm run workflow:test
-      - name: Test backend gate coverage and failure handling
-        run: node --test scripts/workflow/test-backend.test.mjs
+      - name: Test backend gate and image pulls offline
+        run: node --test scripts/workflow/test-backend.test.mjs scripts/workflow/pull-test-images.test.mjs
       - name: Test planning sync with offline HTTP fixtures
         run: |
           npm run pm:ci
