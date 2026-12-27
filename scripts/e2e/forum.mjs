@@ -168,6 +168,62 @@ async function publish(page) {
   return postId
 }
 
+const draftTitle = '仅作者可见的草稿'
+
+async function prepareDraft(page, base) {
+  const editor = await page.context().newPage()
+  await editor.setViewportSize({ width: 390, height: 844 })
+  await editor.goto(base + '/')
+  await expect(editor.getByTitle('账号菜单')).toBeVisible()
+  await button(editor.locator('header.topbar'), '发帖').tap()
+  const dialog = editor.getByRole('dialog', { name: '发帖' })
+  await dialog.locator('input[maxlength="200"]').fill(draftTitle)
+  await dialog.locator('textarea').fill('第一位作者的未发布内容')
+  await button(dialog, '保存草稿').click()
+  await expect(editor.getByText('草稿已保存', { exact: true })).toBeVisible()
+  await editor.goto(base + '/me/drafts')
+  await editor.getByRole('link', { name: draftTitle }).click()
+  const edit = editor.getByRole('dialog', { name: '编辑草稿' })
+  await expect(edit.locator('textarea')).toHaveValue('第一位作者的未发布内容')
+  const bounds = await edit.boundingBox()
+  expect(bounds.x).toBeGreaterThanOrEqual(0)
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(390)
+  await edit.locator('textarea').fill('更新后的作者草稿')
+  await button(edit, '保存草稿').click()
+  await expect(editor.getByText('草稿已更新', { exact: true })).toBeVisible()
+  await editor.goto(base + '/')
+  await expect(editor.getByTitle('账号菜单')).toBeVisible()
+  await button(editor.locator('header.topbar'), '发帖').tap()
+  await dialog.locator('input[maxlength="200"]').fill('换号时应清空')
+  await dialog.locator('textarea').fill('未提交的编辑内容')
+  await expect(editor.getByText(draftTitle, { exact: true })).toHaveCount(0)
+  console.log('PASS author saved and edited a private draft on mobile')
+  return editor
+}
+
+async function verifyDraftIsolation(page, editor, base) {
+  await expect(editor.getByTitle('账号菜单')).toBeVisible()
+  await button(editor.locator('header.topbar'), '发帖').tap()
+  const dialog = editor.getByRole('dialog', { name: '发帖' })
+  await expect(dialog.locator('input[maxlength="200"]')).toHaveValue('')
+  await expect(dialog.locator('textarea')).toHaveValue('')
+  await editor.close()
+  const [response] = await Promise.all([
+    page.waitForResponse(res => {
+      const url = new URL(res.url())
+      return url.pathname === '/api/forum/me/drafts' && url.searchParams.get('pageSize') === '10'
+    }),
+    page.goto(base + '/me/drafts'),
+  ])
+  expect(response.status()).toBe(200)
+  expect((await response.json()).data.totalCount).toBe(0)
+  await expect(page.getByText('暂无草稿', { exact: true })).toBeVisible()
+  await expect(page.getByText(draftTitle, { exact: true })).toHaveCount(0)
+  await page.goto(base + '/')
+  await expect(page.locator('.post-title')).toHaveText(title)
+  console.log('PASS cross-tab editor reset and reader has no author drafts')
+}
+
 async function report(page) {
   await page.locator('.post-title').click()
   await button(page, '举报帖子').click()
@@ -279,11 +335,16 @@ await withStack(async stack => {
     await checkHeader(page, true)
     const postId = await publish(page)
     await exerciseHeader(page, stack.base)
+    const editor = await prepareDraft(page, stack.base)
     await checkLogout(page, stack, true)
+    await expect(editor.getByTitle('登录 / 注册')).toBeVisible()
+    await expect(editor.getByRole('dialog', { name: '发帖' })).toBeHidden()
+    await expect(editor.locator('textarea')).toHaveCount(0)
     await checkHeader(page, false)
     await button(page.locator('header.topbar'), '发帖').click()
     await expect(page).toHaveURL(stack.base + '/auth')
     await register(page, stack, 'reader@example.test')
+    await verifyDraftIsolation(page, editor, stack.base)
     await report(page)
     await checkLogout(page, stack, true)
     // Assign the fixture role only in the throwaway database. Log in via the normal UI.
