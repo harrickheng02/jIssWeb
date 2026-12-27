@@ -89,3 +89,7 @@ jobs:
         run: npm run workflow:test
       - name: Test backend gate coverage and failure handling
         run: node --test scripts/workflow/test-backend.test.mjs
+      - name: Test planning sync with offline HTTP fixtures
+        run: |
+          npm run pm:ci
+          node --test scripts/github-sync/milestones.test.mjs
