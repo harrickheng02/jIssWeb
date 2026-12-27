@@ -10,4 +10,12 @@ internal static class ForumPostFilters
 
     internal static FilterDefinition<ForumReplyRecord> ReplyPublished() =>
         Builders<ForumReplyRecord>.Filter.Eq(x => x.State, ForumContentStates.Published);
+
+    // A visibility-changing decision must settle its parent counter before
+    // another writer can hide, show, edit or delete this same reply.
+    internal static FilterDefinition<ForumReplyRecord> ReplyCountSettled()
+    {
+        var filter = Builders<ForumReplyRecord>.Filter;
+        return filter.Eq(x => x.PendingReviewCounts, null) | filter.Size(x => x.PendingReviewCounts!, 0);
+    }
 }

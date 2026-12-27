@@ -23,14 +23,30 @@ public sealed record ModerationDecision(string State, bool Enqueued, ModerationV
     public static readonly ModerationDecision Pass = new(ForumContentStates.Published, false);
 }
 
+/// <summary>已判定的编辑。仅在内容条件写入成功后提交队列，失败由调用方处理。</summary>
+public sealed class PreparedModeration(ModerationDecision decision, Func<CancellationToken, Task>? enqueue = null)
+{
+    public ModerationDecision Decision { get; private set; } = decision;
+
+    public async Task EnqueueAsync(CancellationToken ct = default)
+    {
+        if (enqueue is null || Decision.Enqueued) return;
+        await enqueue(ct);
+        Decision = Decision with { Enqueued = true };
+    }
+}
+
 public interface IContentModerationGate
 {
     Task<ModerationDecision> EvaluateAsync(ModerationRequest request, CancellationToken ct = default);
+
+    async Task<PreparedModeration> PrepareEditAsync(ModerationRequest request, CancellationToken ct = default)
+        => new(await EvaluateAsync(request, ct));
 }
 
 /// <summary>
 /// AI 版主阶段一内容门禁：开关 → 日上限 → 分类（带超时）→ 三档处置 → 入队。
-/// 任何异常或超时一律 fail-open，返回 Pass。
+/// 判定异常和超时按 Pass 放行。直接发布保留原有的入队失败放行策略。
 /// </summary>
 public sealed class ContentModerationGate : IContentModerationGate
 {
@@ -59,18 +75,36 @@ public sealed class ContentModerationGate : IContentModerationGate
 
     public async Task<ModerationDecision> EvaluateAsync(ModerationRequest request, CancellationToken ct = default)
     {
-        if (!_options.Enabled) return ModerationDecision.Pass;
+        var prepared = await PrepareEditAsync(request, ct);
+        try
+        {
+            await prepared.EnqueueAsync(ct);
+            return prepared.Decision;
+        }
+        catch (Exception ex)
+        {
+            return FailOpen(request, ex);
+        }
+    }
+
+    public async Task<PreparedModeration> PrepareEditAsync(ModerationRequest request, CancellationToken ct = default)
+    {
+        if (!_options.Enabled) return new(ModerationDecision.Pass);
 
         try
         {
             if (!await TryConsumeQuotaAsync(ct))
             {
                 _logger.LogWarning("Content moderation daily cap {Cap} reached; degrading to pass.", _options.DailyLlmCallCap);
-                return ModerationDecision.Pass;
+                return new(ModerationDecision.Pass);
             }
 
             var verdict = await ClassifyWithTimeoutAsync(request, ct);
-            if (verdict is null) return ModerationDecision.Pass;
+            if (verdict is null) return new(ModerationDecision.Pass);
+
+            PreparedModeration Deferred(string state, string status, string source = ForumModerationSources.Llm) =>
+                new(new ModerationDecision(state, false, verdict),
+                    token => EnqueueAsync(request, verdict, status, token, source));
 
             if (verdict.IsViolation)
             {
@@ -78,32 +112,28 @@ public sealed class ContentModerationGate : IContentModerationGate
                                && _options.AutoHideVerdicts.Contains(verdict.Verdict, StringComparer.OrdinalIgnoreCase);
 
                 if (autoHide)
-                {
-                    await EnqueueAsync(request, verdict, ForumModerationQueueStatuses.Pending, ct);
-                    return new ModerationDecision(ForumContentStates.PendingReview, true, verdict);
-                }
+                    return Deferred(ForumContentStates.PendingReview, ForumModerationQueueStatuses.Pending);
 
                 if (verdict.Confidence >= _options.FlagConfidence)
-                {
-                    await EnqueueAsync(request, verdict, ForumModerationQueueStatuses.Flagged, ct);
-                    return new ModerationDecision(ForumContentStates.Published, true, verdict);
-                }
+                    return Deferred(ForumContentStates.Published, ForumModerationQueueStatuses.Flagged);
             }
 
             // LLM 未命中时用零成本哈希兜底：同作者窗口内重复内容只标记、不隐藏。
             if (_duplicates is not null && await _duplicates.DetectAndRecordAsync(request, ct))
-            {
-                await EnqueueAsync(request, verdict, ForumModerationQueueStatuses.Flagged, ct, ForumModerationSources.Duplicate);
-                return new ModerationDecision(ForumContentStates.Published, true, verdict);
-            }
+                return Deferred(ForumContentStates.Published, ForumModerationQueueStatuses.Flagged, ForumModerationSources.Duplicate);
 
-            return new ModerationDecision(ForumContentStates.Published, false, verdict);
+            return new(new ModerationDecision(ForumContentStates.Published, false, verdict));
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Content moderation gate failed for {TargetType}/{TargetId}; fail-open.", request.TargetType, request.TargetId);
-            return ModerationDecision.Pass;
+            return new(FailOpen(request, ex));
         }
+    }
+
+    private ModerationDecision FailOpen(ModerationRequest request, Exception ex)
+    {
+        _logger.LogWarning(ex, "Content moderation gate failed for {TargetType}/{TargetId}; fail-open.", request.TargetType, request.TargetId);
+        return ModerationDecision.Pass;
     }
 
     private async Task<ModerationVerdict?> ClassifyWithTimeoutAsync(ModerationRequest request, CancellationToken ct)
@@ -123,7 +153,7 @@ public sealed class ContentModerationGate : IContentModerationGate
 
     private async Task EnqueueAsync(
         ModerationRequest request, ModerationVerdict verdict, string status, CancellationToken ct,
-        string source = ForumModerationSources.Llm)
+        string source)
     {
         var record = new ForumModerationQueueRecord
         {

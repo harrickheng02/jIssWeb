@@ -137,7 +137,7 @@ public sealed class ForumReviewDecisionService
         {
             // Different classifiers can enqueue the same reply. Never allow a
             // second source to reverse visibility before the first delta lands.
-            target &= (filter.Eq(x => x.PendingReviewCounts, null) | filter.Size(x => x.PendingReviewCounts!, 0))
+            target &= ForumPostFilters.ReplyCountSettled()
                 & (filter.Eq(x => x.UpdatedAtUtc, null) | filter.Lte(x => x.UpdatedAtUtc, decided));
             var change = approve
                 ? Builders<ForumReplyRecord>.Update.Set(x => x.State, ForumContentStates.Published)
