@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { getCurrentScope, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
@@ -30,6 +30,9 @@ export function useForumComposeForm(opts: {
   const route = useRoute()
   const draftUi = useDraftUiStore()
   const auth = useAuthStore()
+  const scope = getCurrentScope()
+  // 换页后不再由已销毁的编辑器发起下一次写入或导航。
+  const current = (version: number) => scope?.active !== false && auth.isCurrentSession(version)
   const composeOpen = ref(false)
   const composeTitle = ref('')
   const composeBody = ref('')
@@ -43,6 +46,7 @@ export function useForumComposeForm(opts: {
 
   const tagSuggestions = ref<string[]>([])
   const tagSuggestionsLoading = ref(false)
+  let tagRequest = 0
 
   watch(() => auth.sessionVersion, () => {
     composeOpen.value = false
@@ -54,17 +58,18 @@ export function useForumComposeForm(opts: {
 
   async function onTagSearch(q: string) {
     const version = auth.sessionVersion
-    if (!auth.isCurrentSession(version)) return
+    if (!current(version)) return
+    const request = ++tagRequest
     tagSuggestionsLoading.value = true
     try {
       const res = await getForumTagSuggest(q || undefined, 50)
-      if (auth.isCurrentSession(version) && res.success && res.data) {
+      if (request === tagRequest && current(version) && res.success && res.data) {
         tagSuggestions.value = res.data
       }
     } catch {
       // ignore
     } finally {
-      if (auth.isCurrentSession(version)) tagSuggestionsLoading.value = false
+      if (request === tagRequest && current(version)) tagSuggestionsLoading.value = false
     }
   }
 
@@ -134,7 +139,7 @@ export function useForumComposeForm(opts: {
   async function submitCompose() {
     if (composeSubmitting.value || composeSavingDraft.value) return
     const version = auth.sessionVersion
-    if (!auth.isCurrentSession(version)) return
+    if (!current(version)) return
     const title = composeTitle.value.trim()
     const body = composeBody.value.trim()
 
@@ -173,7 +178,7 @@ export function useForumComposeForm(opts: {
           return
         }
         const res = await updateForumPost(targetId, { title, body, tags })
-        if (!auth.isCurrentSession(version)) return
+        if (!current(version)) return
         if (!res.success || !res.data) {
           ElMessage.error(res.message ?? '编辑失败')
           return
@@ -182,9 +187,9 @@ export function useForumComposeForm(opts: {
         ElMessage.success('帖子已更新')
         opts.onEditSuccess?.(res.data)
       } catch (e) {
-        if (auth.isCurrentSession(version)) ElMessage.error(e instanceof Error ? e.message : '编辑失败')
+        if (current(version)) ElMessage.error(e instanceof Error ? e.message : '编辑失败')
       } finally {
-        if (auth.isCurrentSession(version)) composeSubmitting.value = false
+        if (current(version)) composeSubmitting.value = false
       }
       return
     }
@@ -204,13 +209,13 @@ export function useForumComposeForm(opts: {
       try {
         const tags = composeTags.value.length ? [...composeTags.value] : undefined
         const updateRes = await updateDraft(targetId, { title, body, boardId: composeBoardId.value, tags })
-        if (!auth.isCurrentSession(version)) return
+        if (!current(version)) return
         if (!updateRes.success) {
           ElMessage.error(updateRes.message ?? '保存草稿失败')
           return
         }
         const pubRes = await publishDraft(targetId)
-        if (!auth.isCurrentSession(version)) return
+        if (!current(version)) return
         if (!pubRes.success) {
           ElMessage.error(pubRes.message ?? '发布失败')
           return
@@ -220,9 +225,9 @@ export function useForumComposeForm(opts: {
         opts.onDraftSaved?.(targetId)
         void router.push({ name: 'post-detail', params: { id: targetId } })
       } catch (e) {
-        if (auth.isCurrentSession(version)) ElMessage.error(e instanceof Error ? e.message : '发布失败')
+        if (current(version)) ElMessage.error(e instanceof Error ? e.message : '发布失败')
       } finally {
-        if (auth.isCurrentSession(version)) composeSubmitting.value = false
+        if (current(version)) composeSubmitting.value = false
       }
       return
     }
@@ -238,7 +243,7 @@ export function useForumComposeForm(opts: {
       const sub = auth.sub
       const boardId = composeBoardId.value
       const res = await createForumPost({ title, body, boardId, tags })
-      if (!auth.isCurrentSession(version)) return
+      if (!current(version)) return
       if (!res.success || !res.data?.id) {
         ElMessage.error(res.code === 'FORUM_MUTED' ? formatForumMutedMessage(res) : (res.message ?? '发帖失败'))
         return
@@ -262,19 +267,19 @@ export function useForumComposeForm(opts: {
       composeOpen.value = false
       ElMessage.success('已发布')
       await opts.fetchPosts?.()
-      if (!auth.isCurrentSession(version)) return
+      if (!current(version)) return
       void router.push({ name: 'post-detail', params: { id: res.data.id } })
     } catch (e) {
-      if (auth.isCurrentSession(version)) ElMessage.error(e instanceof Error ? e.message : '发帖失败')
+      if (current(version)) ElMessage.error(e instanceof Error ? e.message : '发帖失败')
     } finally {
-      if (auth.isCurrentSession(version)) composeSubmitting.value = false
+      if (current(version)) composeSubmitting.value = false
     }
   }
 
   async function saveDraft() {
     if (composeSubmitting.value || composeSavingDraft.value) return
     const version = auth.sessionVersion
-    if (!auth.isCurrentSession(version)) return
+    if (!current(version)) return
     const title = composeTitle.value.trim()
     const body = composeBody.value.trim()
     if (!title) {
@@ -286,7 +291,7 @@ export function useForumComposeForm(opts: {
     try {
       if (mode.value === 'draft-edit' && editTargetId.value) {
         const res = await updateDraft(editTargetId.value, { title, body, boardId: composeBoardId.value, tags })
-        if (!auth.isCurrentSession(version)) return
+        if (!current(version)) return
         if (!res.success) {
           ElMessage.error(res.message ?? '保存草稿失败')
           return
@@ -296,7 +301,7 @@ export function useForumComposeForm(opts: {
         if (!route.path.startsWith('/me/drafts')) void draftUi.refreshBadgeFromServer()
       } else {
         const res = await createDraft({ title, body, boardId: composeBoardId.value, tags })
-        if (!auth.isCurrentSession(version)) return
+        if (!current(version)) return
         if (!res.success || !res.data?.id) {
           ElMessage.error(res.message ?? '保存草稿失败')
           return
@@ -308,9 +313,9 @@ export function useForumComposeForm(opts: {
         if (!route.path.startsWith('/me/drafts')) void draftUi.refreshBadgeFromServer()
       }
     } catch (e) {
-      if (auth.isCurrentSession(version)) ElMessage.error(e instanceof Error ? e.message : '保存草稿失败')
+      if (current(version)) ElMessage.error(e instanceof Error ? e.message : '保存草稿失败')
     } finally {
-      if (auth.isCurrentSession(version)) composeSavingDraft.value = false
+      if (current(version)) composeSavingDraft.value = false
     }
   }
 

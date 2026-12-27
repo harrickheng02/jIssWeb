@@ -319,3 +319,18 @@ describe('我的草稿页面', () => {
     expect(api.getMyDrafts).toHaveBeenCalledTimes(2)
   })
 })
+
+it('同一作者连续搜索标签只展示最后一次结果，旧请求不提前结束加载', async () => {
+  const first = delay(api.getForumTagSuggest)
+  const { tagSuggestions, tagSuggestionsLoading, onTagSearch } = compose()
+  const second = delay(api.getForumTagSuggest)
+  const pending = onTagSearch('最新')
+  first(ok(['过期']))
+  await nextTick()
+  expect(tagSuggestionsLoading.value).toBe(true)
+  expect(tagSuggestions.value).toEqual([])
+  second(ok(['当前']))
+  await pending
+  expect(tagSuggestions.value).toEqual(['当前'])
+  expect(tagSuggestionsLoading.value).toBe(false)
+})
