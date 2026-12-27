@@ -36,6 +36,7 @@
 - 当前验证门禁以 [.github/workflows/ci.yml](../../../.github/workflows/ci.yml) 为准，保留后端、前端、文档检查名。前端和流程文档使用 Node.js 24。后端和本地共用 [test-backend.sh](../../../scripts/workflow/test-backend.sh)，先检查 Docker，再无筛选依次构建和运行 Model.Api、User.Api、Report.Api、Accounting.Api、Frontend.Bff 五个测试项目。Accounting 与 Report 测试未列入解决方案，不能只运行解决方案测试。
 - 论坛写入测试使用 Mongo2Go、测试 JWT 与内存处罚服务，真实 Redis 由 Testcontainers 拉起。CI 以 HTTPS 下载 Linux x64 兼容库并校验固定的 SHA-256，仅在临时目录解包，库搜索路径只传给后端命令。依赖不可用须排查并保留失败，不降级为旧筛选。
 - [后端入口回归](../../../scripts/workflow/test-backend.test.mjs) 验证全部项目覆盖及失败传播。新增测试项目须一并更新测试入口。
+- 文档检查在仓库根目录执行 `npm run pm:ci` 安装规划工具锁定依赖，再运行[规划同步 CLI 回归](../../../scripts/github-sync/milestones.test.mjs)。测试使用临时计划和进程内模拟 HTTP，无需托管平台令牌。
 
 ## 规格与账本
 

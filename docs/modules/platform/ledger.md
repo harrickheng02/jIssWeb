@@ -30,7 +30,7 @@
 ## 进行中
 
 - [full-backend-regression](../../../openspec/changes/full-backend-regression/tasks.md) 已实现统一入口并校正本地工作树引用，保留三个检查名。基于 PR #64 合并提交 `38a8fe7` 的五项目本地回归 697/697，待 PR、远端 CI、合并及归档。
-- [sync-github-milestone-descriptions](../../../openspec/changes/sync-github-milestone-descriptions/tasks.md) 校准双后端契约，补齐已有 GitHub 里程碑描述同步。[离线 CLI 回归](../../../scripts/github-sync/milestones.test.mjs) 通过 15/15，待 PR、CI、合并与归档。
+- [sync-github-milestone-descriptions](../../../openspec/changes/sync-github-milestone-descriptions/tasks.md) 校准双后端契约，补齐已有 GitHub 里程碑描述同步。[离线 CLI 回归](../../../scripts/github-sync/milestones.test.mjs) 通过 15/15，已接入 workflow-docs，待 PR、CI、合并与归档。
 
 ## 缺口与风险
 
@@ -60,4 +60,4 @@
 - 2026-12-27：后端入口回归先失败 3 项，新增统一脚本后 3/3 通过。三个 Actions 固定至 Node 24 版本，开源依赖经摘要核验，actionlint 1.7.9 检查通过。
 - 2026-12-27：本地运行与 Actions 相同的后端步骤，Model 542、User 48、Report 55、Accounting 28、BFF 24，共 697/697，0 跳过。Redis 子集 4/4 单独复核，零发现按预期失败。解决方案构建 0 警告 0 错误，前端 120/120、类型检查与构建通过，文档工具 7/7。命令和验证边界见[任务证据](../../../openspec/changes/full-backend-regression/tasks.md)。
 - 2026-12-27：提交 `6349dd6` 取消跟踪两个无映射的 `.claude/worktrees/` Git 链接，未改用户工作树文件。独立检出实测 `git submodule status` 和 `git submodule foreach --recursive true` 均从退出码 128 恢复为 0。VS Code 的 DotRush 与 .NET 配置均解析到仓库内的 `backend/src/JIssWeb.sln`。本轮未变更应用和测试，回归数量以 `38a8fe7` 基线为准。
-- 2026-12-27 GitHub 里程碑描述同步通过离线回归。基线 3/12，补齐分页失败、异常响应和关联保护后 15/15。命令及证据见进行中变更。
+- 2026-12-27 GitHub 里程碑描述同步通过离线回归。基线 3/12，补齐分页失败、异常响应和关联保护后 15/15。接入 workflow-docs 后，在清空凭据的环境使用缓存安装依赖并重跑 15/15。命令和证据见[规划同步任务](../../../openspec/changes/sync-github-milestone-descriptions/tasks.md)。
