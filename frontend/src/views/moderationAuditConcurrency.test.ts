@@ -3,6 +3,10 @@ import { createApp, h, nextTick, ref } from 'vue'
 import ModerationAuditFeedView from './ModerationAuditFeedView.vue'
 import ForumPostGovernancePanel from '@/components/forum/ForumPostGovernancePanel.vue'
 
+const { fetchPost, confirmDelete, remove, push, success } = vi.hoisted(() => ({
+  fetchPost: vi.fn(), confirmDelete: vi.fn(), remove: vi.fn(), push: vi.fn(), success: vi.fn(),
+}))
+const userId = ref('moderator')
 const request = vi.hoisted(() => vi.fn())
 const changePost = vi.hoisted(() => vi.fn())
 vi.mock('@/api/clients', () => ({
@@ -11,7 +15,9 @@ vi.mock('@/api/clients', () => ({
 }))
 vi.mock('@/composables/usePostGovernance', () => ({
   usePostGovernance: () => ({
-    fetchPost: async () => ({ success: true, data: {} }),
+    fetchPost,
+    deletePost: remove,
+    deleteReply: remove,
     fetchAuditByPost: request,
     toggleSticky: changePost,
     toggleFeatured: changePost,
@@ -19,12 +25,16 @@ vi.mock('@/composables/usePostGovernance', () => ({
   }),
 }))
 vi.mock('@/composables/useCurrentUser', () => ({
-  useCurrentUser: () => ({ canModerate: ref(true) }),
+  useCurrentUser: () => ({ canModerate: ref(true), userId }),
 }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ forumRole: 'admin' }) }))
-vi.mock('vue-router', () => ({ useRouter: () => ({}) }))
-vi.mock('element-plus', () => ({ ElMessage: { success: vi.fn(), error: vi.fn() } }))
-vi.mock('@/utils/moderationForumConfirm', () => ({}))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
+vi.mock('element-plus', () => ({ ElMessage: { success, error: vi.fn() } }))
+vi.mock('@/utils/moderationForumConfirm', () => ({
+  confirmDeleteModerationForumPost: confirmDelete,
+  confirmDeleteModerationForumReply: confirmDelete,
+  confirmDeleteAuthorForumPost: confirmDelete,
+}))
 
 function result(label: string, totalCount = 42) {
   return {
@@ -40,18 +50,28 @@ const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 let unmount: () => void
 afterEach(() => {
   unmount()
+  userId.value = 'moderator'
+  for (const mock of [fetchPost, confirmDelete, remove, push, success]) mock.mockReset()
   request.mockReset()
   changePost.mockReset()
 })
 
-async function mountAudit(view: 'feed' | 'post' | 'report') {
+async function mountAudit(view: 'feed' | 'post' | 'report' | 'panel') {
+  fetchPost.mockImplementation(async (id: string) => ({ success: true, data: { id, comments: 2 } }))
+  confirmDelete.mockResolvedValue(true)
+  remove.mockResolvedValue({ success: true })
+  const onPostDeleted = vi.fn()
+  const onReplyDeleted = vi.fn()
+  const focusReplyId = ref<string>()
   const reportContext = view === 'report' ? { reportId: 'r1', onPostUpdated: vi.fn() } : undefined
   const root = document.createElement('div')
   const postId = ref('a')
   const app = createApp({
     render: () => view === 'feed'
       ? h(ModerationAuditFeedView)
-      : h(ForumPostGovernancePanel, { postId: postId.value, reportContext }),
+      : h(ForumPostGovernancePanel, {
+        postId: postId.value, focusReplyId: focusReplyId.value, reportContext, onPostDeleted, onReplyDeleted,
+      }),
   })
   const pending: ((value: unknown) => void)[] = []
   request.mockImplementation(() => new Promise((resolve) => pending.push(resolve)))
@@ -85,7 +105,7 @@ async function mountAudit(view: 'feed' | 'post' | 'report') {
   if (view === 'post') click('操作记录')
   await nextTick()
   const filter = () => root.querySelector('input')!.click()
-  return { root, click, postId, filter, pending, reportContext }
+  return { root, click, postId, filter, pending, reportContext, focusReplyId, onPostDeleted, onReplyDeleted }
 }
 
 describe.each(['feed', 'post'] as const)('%s 审计查询', (view) => {
@@ -192,5 +212,138 @@ describe('举报工单的治理操作', () => {
     await flush()
     expect(reportContext!.onPostUpdated).not.toHaveBeenCalled()
     expect(root.textContent).not.toContain('取消置顶')
+  })
+})
+
+function delayResult(mock: ReturnType<typeof vi.fn>) {
+  let finish!: (result: unknown) => void
+  mock.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  return finish
+}
+
+describe('治理面板的操作目标', () => {
+  it.each(['切换帖子', '切换账号', '卸载面板'])('%s后确认旧弹窗不删帖', async (change) => {
+    const { click, postId } = await mountAudit('panel')
+    const finish = delayResult(confirmDelete)
+    click('删帖')
+    expect(confirmDelete).toHaveBeenCalledOnce()
+    if (change === '切换帖子') postId.value = 'b'
+    if (change === '切换账号') userId.value = 'other'
+    if (change === '卸载面板') {
+      unmount()
+      unmount = () => {}
+    }
+    await flush()
+    finish(true)
+    await flush()
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('切换举报回复后再确认，不删除任一回复', async () => {
+    const { click, focusReplyId } = await mountAudit('report')
+    focusReplyId.value = 'old'
+    await nextTick()
+    const finish = delayResult(confirmDelete)
+    click('删除该回复')
+    focusReplyId.value = 'new'
+    await nextTick()
+    finish(true)
+    await flush()
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it.each(['帖子', '账号'])('切换%s后旧帖删除成功不能提示、通知或跳转', async (target) => {
+    const { click, postId, onPostDeleted } = await mountAudit('panel')
+    const finish = delayResult(remove)
+    click('删帖')
+    await flush()
+    expect(remove).toHaveBeenCalledWith('a', false, undefined)
+    if (target === '帖子') postId.value = 'b'
+    else userId.value = 'other'
+    await flush()
+    finish({ success: true })
+    await flush()
+    expect(push).not.toHaveBeenCalled()
+    expect(success).not.toHaveBeenCalled()
+    expect(onPostDeleted).not.toHaveBeenCalled()
+  })
+
+  it('删除回复返回时已切换举报对象，不刷新新工单', async () => {
+    const { click, focusReplyId, onReplyDeleted } = await mountAudit('report')
+    focusReplyId.value = 'old'
+    await nextTick()
+    const finish = delayResult(remove)
+    click('删除该回复')
+    await flush()
+    expect(remove).toHaveBeenCalledWith('a', 'old', { reportId: 'r1' })
+    focusReplyId.value = 'new'
+    await nextTick()
+    finish({ success: true })
+    await flush()
+    expect(onReplyDeleted).not.toHaveBeenCalled()
+    expect(success).not.toHaveBeenCalled()
+  })
+
+  it('从举报队列删帖携带工单号并通知刷新，不离开队列', async () => {
+    const { click, onPostDeleted } = await mountAudit('report')
+    click('删帖')
+    await flush()
+    expect(remove).toHaveBeenCalledWith('a', false, { reportId: 'r1' })
+    expect(onPostDeleted).toHaveBeenCalledOnce()
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('从详情删帖成功照常返回首页', async () => {
+    const { click } = await mountAudit('panel')
+    click('删帖')
+    await flush()
+    expect(push).toHaveBeenCalledWith('/')
+  })
+
+  it('当前举报回复删除成功只通知原工单', async () => {
+    const { click, onReplyDeleted, focusReplyId } = await mountAudit('report')
+    focusReplyId.value = 'reply'
+    await nextTick()
+    click('删除该回复')
+    await flush()
+    expect(remove).toHaveBeenCalledWith('a', 'reply', { reportId: 'r1' })
+    expect(onReplyDeleted).toHaveBeenCalledWith('reply')
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('旧帖迟到的加载不能替换新帖的治理状态', async () => {
+    const finish = delayResult(fetchPost)
+    const { root, postId } = await mountAudit('report')
+    postId.value = 'b'
+    await flush()
+    expect(root.textContent).toContain('置顶')
+    finish({ success: true, data: { id: 'a', isSticky: true } })
+    await flush()
+    expect(root.textContent).not.toContain('取消置顶')
+  })
+
+  it('切换账号后旧置顶不回写新账号的队列', async () => {
+    const { click, reportContext } = await mountAudit('report')
+    const finish = delayResult(changePost)
+    click('置顶')
+    userId.value = 'other'
+    await flush()
+    finish({ success: true })
+    await flush()
+    expect(reportContext!.onPostUpdated).not.toHaveBeenCalled()
+    expect(success).not.toHaveBeenCalled()
+  })
+
+  it('迟到的置顶仅回写原工单，不更新新帖或弹出消息', async () => {
+    const { root, click, postId, reportContext } = await mountAudit('report')
+    const finish = delayResult(changePost)
+    click('置顶')
+    postId.value = 'b'
+    await flush()
+    finish({ success: true })
+    await flush()
+    expect(reportContext!.onPostUpdated).toHaveBeenCalledWith({ isSticky: true })
+    expect(root.textContent).not.toContain('取消置顶')
+    expect(success).not.toHaveBeenCalled()
   })
 })

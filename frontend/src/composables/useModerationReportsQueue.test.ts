@@ -178,3 +178,122 @@ describe('举报上下文', () => {
     expect(queue.governancePostSnapshotList(second)[0].isSticky).toBe(false)
   })
 })
+
+describe('举报队列末页收缩', () => {
+  const result = (current: number, totalCount: number, items: ForumReportQueueItem[], pageSize = 20) =>
+    ({ success: true, data: { items, totalCount, page: current, pageSize } })
+
+  async function openLastPage(current = 2) {
+    api.listModerationForumReports.mockResolvedValueOnce(result(current, (current - 1) * 20 + 1, [first]))
+    queue.page.value = current
+    await flush()
+    queue.toggleReportRow(first)
+    await flush()
+    api.listModerationForumReports.mockClear()
+    api.patchModerationForumReportStatus.mockResolvedValueOnce({ success: true })
+  }
+
+  it('末页唯一工单被处置后只补查一次第一页，移除已离开的预览', async () => {
+    await openLastPage()
+    const fallback = delayed()
+    api.listModerationForumReports.mockResolvedValueOnce(result(2, 20, []))
+      .mockReturnValueOnce(fallback.promise)
+    const action = queue.applyStatus(first, 'resolved')
+    await flush()
+    expect(api.listModerationForumReports.mock.calls).toEqual([[2, 20, 'pending'], [1, 20, 'pending']])
+    expect(queue.loading.value).toBe(true)
+    fallback.resolve(result(1, 20, [other]))
+    await action
+    await flush()
+    expect(queue.page.value).toBe(1)
+    expect(queue.items.value).toEqual([other])
+    expect(queue.totalCount.value).toBe(20)
+    expect(queue.expandedReportId.value).toBeNull()
+    expect(queue.loading.value).toBe(false)
+    expect(api.listModerationForumReports).toHaveBeenCalledTimes(2)
+  })
+
+  it('总数归零直接重置第一页，不再补查或循环', async () => {
+    await openLastPage()
+    api.listModerationForumReports.mockResolvedValueOnce(result(2, 0, []))
+    await queue.applyStatus(first, 'resolved')
+    await flush()
+    expect(queue.page.value).toBe(1)
+    expect(queue.items.value).toEqual([])
+    expect(queue.totalCount.value).toBe(0)
+    expect(queue.expandedReportId.value).toBeNull()
+    expect(queue.loading.value).toBe(false)
+    expect(api.listModerationForumReports.mock.calls).toEqual([[2, 20, 'pending']])
+  })
+
+  it('多页收缩按响应页宽直接补查最后有效页，保留当前筛选', async () => {
+    await openLastPage(5)
+    api.listModerationForumReports.mockResolvedValueOnce(result(5, 21, [], 10))
+      .mockResolvedValueOnce(result(3, 21, [other], 10))
+    queue.onGovernanceDeletedFromQueue()
+    await flush()
+    expect(api.listModerationForumReports.mock.calls).toEqual([[5, 20, 'pending'], [3, 10, 'pending']])
+    expect(queue.page.value).toBe(3)
+    expect(queue.pageSize.value).toBe(10)
+    expect(queue.items.value).toEqual([other])
+  })
+
+  it('服务端已返回修正页则直接采用，不重复请求', async () => {
+    await openLastPage()
+    api.listModerationForumReports.mockResolvedValueOnce(result(1, 1, [other], 10))
+    await queue.applyStatus(first, 'resolved')
+    await flush()
+    expect(queue.page.value).toBe(1)
+    expect(queue.pageSize.value).toBe(10)
+    expect(queue.items.value).toEqual([other])
+    expect(api.listModerationForumReports).toHaveBeenCalledTimes(1)
+  })
+
+  it('补查期间总数归零时停止，空列表不再请求第一页', async () => {
+    await openLastPage(4)
+    api.listModerationForumReports.mockResolvedValueOnce(result(4, 21, []))
+      .mockResolvedValueOnce(result(2, 0, []))
+    await queue.applyStatus(first, 'resolved')
+    await flush()
+    expect(queue.page.value).toBe(1)
+    expect(queue.items.value).toEqual([])
+    expect(queue.totalCount.value).toBe(0)
+    expect(api.listModerationForumReports.mock.calls).toEqual([[4, 20, 'pending'], [2, 20, 'pending']])
+  })
+
+  it('补查失败只报告一次错误，结束加载，不保留旧数据', async () => {
+    await openLastPage()
+    api.listModerationForumReports.mockResolvedValueOnce(result(2, 20, [])).mockResolvedValueOnce(fail)
+    await queue.applyStatus(first, 'resolved')
+    await flush()
+    expect(queue.loading.value).toBe(false)
+    expect(queue.expandedReportId.value).toBeNull()
+    expect(queue.items.value).toEqual([])
+    expect(queue.totalCount.value).toBe(0)
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(error).toHaveBeenCalledWith(fail.message)
+    expect(api.listModerationForumReports).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([false, true])('切换筛选后旧响应不回滚新条件（已发补查 %s）', async (correcting) => {
+    await openLastPage(4)
+    const earlier = delayed()
+    if (correcting) api.listModerationForumReports.mockResolvedValueOnce(result(4, 21, []))
+    api.listModerationForumReports.mockReturnValueOnce(earlier.promise)
+    const action = queue.applyStatus(first, 'resolved')
+    await flush()
+    const resolved = { ...other, status: 'resolved' as const }
+    api.listModerationForumReports.mockResolvedValueOnce(result(1, 1, [resolved]))
+    await filter('resolved')
+    earlier.resolve(result(correcting ? 2 : 4, 21, correcting ? [second] : []))
+    await action
+    await flush()
+    expect(queue.statusFilter.value).toBe('resolved')
+    expect(queue.page.value).toBe(1)
+    expect(queue.totalCount.value).toBe(1)
+    expect(queue.items.value).toEqual([resolved])
+    expect(api.listModerationForumReports.mock.calls).toEqual([
+      [4, 20, 'pending'], ...(correcting ? [[2, 20, 'pending']] : []), [1, 20, 'resolved'],
+    ])
+  })
+})

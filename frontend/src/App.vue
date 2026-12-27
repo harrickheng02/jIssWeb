@@ -14,6 +14,10 @@ const auth = useAuthStore()
 watch(() => auth.sub, (current, previous) => {
   if (previous && current !== previous && route.meta.requiresAuth) void router.replace({ name: 'home' })
 })
+// Keep the same editor for reply anchors. A new post or visitor owns a new view.
+const detailKey = computed(() => route.name === 'post-detail'
+  ? JSON.stringify([route.params.id, auth.sub])
+  : undefined)
 const showAppShell = computed(() => !route.meta.hideAppShell)
 </script>
 
@@ -21,7 +25,7 @@ const showAppShell = computed(() => !route.meta.hideAppShell)
   <div class="app-layout">
     <AppHeader v-if="showAppShell" />
     <main class="app-main">
-      <router-view />
+      <router-view :key="detailKey" />
     </main>
     <AppFooter v-if="showAppShell" />
     <LegalDialogs />

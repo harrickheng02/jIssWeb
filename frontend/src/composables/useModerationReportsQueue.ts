@@ -51,6 +51,7 @@ export function useModerationReportsQueue() {
   const exportBusyId = ref<string | null>(null)
 
   let listRequestId = 0
+  let syncingPagination = false
   // 同一页可能有多张工单指向同一主帖。按帖子合并已确认的变更，保留每张工单自己的上下文。
   const confirmedByPostId = ref(new Map<string, Partial<ForumPostDetail>>())
   const expandedReportId = ref<string | null>(null)
@@ -163,8 +164,9 @@ export function useModerationReportsQueue() {
     previewByReportId.value = {}
     confirmedByPostId.value.clear()
     try {
+      const requestedPage = page.value
       const res = await listModerationForumReports(
-        page.value,
+        requestedPage,
         pageSize.value,
         statusFilter.value || undefined,
       )
@@ -176,8 +178,23 @@ export function useModerationReportsQueue() {
         totalCount.value = 0
         return
       }
-      items.value = res.data.items
-      totalCount.value = res.data.totalCount
+      const data = res.data
+      const size = data.pageSize > 0 ? data.pageSize : pageSize.value
+      const current = data.page > 0 ? data.page : requestedPage
+      const last = Math.max(1, Math.ceil(data.totalCount / size))
+      const outOfRange = data.items.length === 0 && requestedPage > last
+      // 回填服务端分页时不触发翻页查询。仅空页越界且仍有工单时补查更小的有效页。
+      syncingPagination = true
+      pageSize.value = size
+      page.value = data.totalCount === 0 ? 1 : outOfRange ? last : current
+      syncingPagination = false
+      if (outOfRange && data.totalCount > 0) {
+        expandedReportId.value = null
+        return await load()
+      }
+
+      items.value = data.items
+      totalCount.value = data.totalCount
       const expanded = items.value.find(row => row.id === expandedReportId.value)
       if (expanded) void loadContextPreview(expanded)
       else expandedReportId.value = null
@@ -389,9 +406,10 @@ export function useModerationReportsQueue() {
   }
 
   watch([page, pageSize], () => {
+    if (syncingPagination) return
     expandedReportId.value = null
     void load()
-  })
+  }, { flush: 'sync' })
 
   onMounted(() => {
     void load()

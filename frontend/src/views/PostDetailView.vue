@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ForumRepliesLockedMark from '@/components/forum/ForumRepliesLockedMark.vue'
 import ForumPostGovernancePanel from '@/components/forum/ForumPostGovernancePanel.vue'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatForumMutedMessage } from '@/utils/forumMutedMessage'
@@ -81,7 +81,7 @@ const {
 } = useForumComposeForm({
   getDefaultBoardId: () => forumBoards.value[0]?.id ?? 'general',
   onEditSuccess(updated) {
-    if (!post.value) return
+    if (!isCurrent() || !post.value || updated.id !== postId) return
     post.value = {
       ...post.value,
       title: updated.title,
@@ -92,7 +92,17 @@ const {
   },
 })
 
-const postId = computed(() => String(route.params.id ?? ''))
+// App keys this view by post and visitor. A delayed confirmation must not retarget
+// an action to whichever route or account happens to be active when it resolves.
+const postId = String(route.params.id ?? '')
+const visitor = auth.sub
+let disposed = false
+let highlightTimer: number | undefined
+onScopeDispose(() => {
+  disposed = true
+  window.clearTimeout(highlightTimer)
+})
+const isCurrent = () => !disposed && route.params.id === postId && auth.sub === visitor
 const isAuthed = computed(() => Boolean(auth.token))
 const canModerate = computed(() => auth.canModerate)
 const isPostAuthor = computed(() => Boolean(auth.sub && post.value && auth.sub === post.value.authorId))
@@ -121,12 +131,14 @@ async function scrollToReplyQueryAnchor() {
     return
   }
 
+  const stillTargeted = () => isCurrent() && targetReplyId.value === tid
   function tryScrollIntoReply(): boolean {
     const el = document.getElementById(`reply-${tid}`)
     if (!el) return false
     highlightedReplyId.value = tid
     el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    window.setTimeout(() => {
+    window.clearTimeout(highlightTimer)
+    highlightTimer = window.setTimeout(() => {
       if (highlightedReplyId.value === tid) highlightedReplyId.value = null
     }, 2200)
     return true
@@ -136,11 +148,12 @@ async function scrollToReplyQueryAnchor() {
   const maxAttempts = replyLikelyOnPage ? 12 : 1
 
   for (let i = 0; i < maxAttempts; i++) {
-    if (tryScrollIntoReply()) return
+    if (!stillTargeted() || tryScrollIntoReply()) return
     await nextTick()
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
   }
 
+  if (!stillTargeted()) return
   highlightedReplyId.value = null
   const replySection = document.getElementById(REPLY_SECTION_ANCHOR_ID)
   if (replySection) {
@@ -174,54 +187,58 @@ function forumAuthorLabel(displayName: string | undefined, authorId: string) {
   return shortAuthor(authorId)
 }
 
-const isLocalPost = computed(() => isLocalPostId(postId.value))
+const isLocalPost = isLocalPostId(postId)
 
 async function load() {
   loading.value = true
   post.value = null
   replies.value = []
   try {
-    if (isLocalPostId(postId.value)) {
+    if (isLocalPost) {
       const sub = auth.sub
       if (!sub) {
         ElMessage.error('请先登录')
         return
       }
-      const local = getLocalPost(sub, postId.value)
+      const local = getLocalPost(sub, postId)
       if (!local) {
         ElMessage.error('加载失败')
         return
       }
       post.value = localPostToDetail(sub, local)
-      replies.value = listLocalRepliesForPost(sub, postId.value).map((r) => localReplyToForumReply(r))
+      replies.value = listLocalRepliesForPost(sub, postId).map((r) => localReplyToForumReply(r))
       return
     }
 
-    const res = await getForumPost(postId.value)
+    const res = await getForumPost(postId)
+    if (!isCurrent()) return
     if (!res.success || !res.data) {
       ElMessage.error(res.message ?? '加载失败')
       return
     }
     post.value = res.data
     try {
-      const rr = await listForumReplies(postId.value)
+      const rr = await listForumReplies(postId)
+      if (!isCurrent()) return
       if (rr.success && rr.data) {
         replies.value = auth.sub
-          ? mergeLocalRepliesIntoServerReplies(auth.sub, postId.value, rr.data)
+          ? mergeLocalRepliesIntoServerReplies(auth.sub, postId, rr.data)
           : rr.data
       }
     } catch {
+      if (!isCurrent()) return
       replies.value = []
       ElMessage.warning('回复列表加载失败')
     }
   } catch (e) {
+    if (!isCurrent()) return
     ElMessage.error(e instanceof Error ? e.message : '加载失败')
     post.value = null
   } finally {
     loading.value = false
   }
 
-  if (!post.value) return
+  if (!post.value || !isCurrent()) return
 
   await nextTick()
   await scrollToReplyQueryAnchor()
@@ -245,20 +262,21 @@ async function submitReply() {
       return
     }
 
-    if (isLocalPostId(postId.value)) {
+    if (isLocalPost) {
       appendLocalReply(sub, {
-        postId: postId.value,
+        postId,
         body: text,
         authorId: sub,
         authorDisplayName: post.value?.authorDisplayName,
       })
       replyBody.value = ''
-      replies.value = listLocalRepliesForPost(sub, postId.value).map((r) => localReplyToForumReply(r))
+      replies.value = listLocalRepliesForPost(sub, postId).map((r) => localReplyToForumReply(r))
       if (post.value) post.value = { ...post.value, comments: replies.value.length }
       return
     }
 
-    const res = await createForumReply(postId.value, text)
+    const res = await createForumReply(postId, text)
+    if (!isCurrent()) return
     if (!res.success) {
       ElMessage.error(res.code === 'FORUM_MUTED' ? formatForumMutedMessage(res) : (res.message ?? '回复失败'))
       return
@@ -267,24 +285,27 @@ async function submitReply() {
     if (res.data?.localOnly) {
       appendLocalReply(sub, {
         id: res.data.id,
-        postId: postId.value,
+        postId,
         body: text,
         authorId: sub,
         authorDisplayName: res.data.authorDisplayName,
       })
     }
     try {
-      const rr = await listForumReplies(postId.value)
+      const rr = await listForumReplies(postId)
+      if (!isCurrent()) return
       if (rr.success && rr.data) {
-        replies.value = mergeLocalRepliesIntoServerReplies(sub, postId.value, rr.data)
+        replies.value = mergeLocalRepliesIntoServerReplies(sub, postId, rr.data)
       }
     } catch {
+      if (!isCurrent()) return
       replies.value = []
     }
     if (post.value && !res.data?.localOnly) {
       post.value = { ...post.value, comments: post.value.comments + 1 }
     }
   } catch (e) {
+    if (!isCurrent()) return
     ElMessage.error(e instanceof Error ? e.message : '回复失败')
   } finally {
     submitting.value = false
@@ -321,6 +342,7 @@ async function submitReport() {
       targetId: tid,
       reason: reportReason.value.trim() || undefined,
     })
+    if (!isCurrent()) return
     if (!res.success) {
       ElMessage.error(res.message ?? '提交失败')
       return
@@ -340,12 +362,13 @@ function onGovernancePostUpdated(patch: Partial<ForumPostDetail>) {
 async function confirmDeleteReply(reply: ForumReply) {
   if (!canModerate.value) return
   const ok = await confirmDeleteModerationForumReply()
-  if (!ok) return
+  if (!ok || !isCurrent()) return
 
   deleteReplyBusyId.value = reply.id
   try {
     // 走 /api/forum 直连 Model API；后端对版主会委派到软删逻辑
-    const res = await deleteForumReply(postId.value, reply.id)
+    const res = await deleteForumReply(postId, reply.id)
+    if (!isCurrent()) return
     if (!res.success) {
       ElMessage.error(res.message ?? '删除失败')
       return
@@ -370,25 +393,27 @@ async function handleDeletePost() {
     cancelButtonText: '取消',
     type: 'warning',
   }).catch(() => false)
-  if (!ok) return
+  if (!ok || !isCurrent()) return
   deletingPost.value = true
   try {
-    if (isLocalPostId(postId.value)) {
+    if (isLocalPost) {
       const sub = auth.sub
       if (!sub) {
         ElMessage.error('请先登录')
         return
       }
-      deleteLocalPost(sub, postId.value)
+      deleteLocalPost(sub, postId)
       ElMessage.success('帖子已删除')
       await router.push('/')
       return
     }
-    const res = await deleteForumPost(postId.value)
+    const res = await deleteForumPost(postId)
+    if (!isCurrent()) return
     if (!res.success) { ElMessage.error(res.message ?? '删除失败'); return }
     ElMessage.success('帖子已删除')
     await router.push('/')
   } catch (e) {
+    if (!isCurrent()) return
     ElMessage.error(e instanceof Error ? e.message : '删除失败')
   } finally {
     deletingPost.value = false
@@ -401,7 +426,7 @@ async function handleDeleteReply(reply: ForumReply) {
     cancelButtonText: '取消',
     type: 'warning',
   }).catch(() => false)
-  if (!ok) return
+  if (!ok || !isCurrent()) return
   deletingReplyId.value = reply.id
   try {
     if (isLocalContentId(reply.id)) {
@@ -416,12 +441,14 @@ async function handleDeleteReply(reply: ForumReply) {
       ElMessage.success('回复已删除')
       return
     }
-    const res = await deleteForumReply(postId.value, reply.id)
+    const res = await deleteForumReply(postId, reply.id)
+    if (!isCurrent()) return
     if (!res.success) { ElMessage.error(res.message ?? '删除失败'); return }
     replies.value = replies.value.filter((r) => r.id !== reply.id)
     if (post.value) post.value = { ...post.value, comments: Math.max(0, post.value.comments - 1) }
     ElMessage.success('回复已删除')
   } catch (e) {
+    if (!isCurrent()) return
     ElMessage.error(e instanceof Error ? e.message : '删除失败')
   } finally {
     deletingReplyId.value = null
@@ -474,7 +501,8 @@ async function saveEditReply(reply: ForumReply) {
       ElMessage.success('回复已更新')
       return
     }
-    const res = await updateForumReply(postId.value, reply.id, { body: newBody })
+    const res = await updateForumReply(postId, reply.id, { body: newBody })
+    if (!isCurrent()) return
     if (!res.success || !res.data) {
       ElMessage.error(res.message ?? '编辑失败')
       return
@@ -485,6 +513,7 @@ async function saveEditReply(reply: ForumReply) {
     editReplyBody.value = ''
     ElMessage.success('回复已更新')
   } catch (e) {
+    if (!isCurrent()) return
     ElMessage.error(e instanceof Error ? e.message : '编辑失败')
   } finally {
     editReplyBusy.value = false
@@ -496,16 +525,10 @@ onMounted(() => {
   void load()
 })
 watch(
-  () => route.params.id,
-  () => {
-    void load()
-  },
-)
-watch(
   () => route.query.reply,
   async () => {
-    if (loading.value) return
-    if (!post.value || post.value.id !== postId.value) return
+    if (!isCurrent() || loading.value) return
+    if (!post.value || post.value.id !== postId) return
     await nextTick()
     if (!targetReplyId.value) {
       highlightedReplyId.value = null
