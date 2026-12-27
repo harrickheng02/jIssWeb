@@ -1,26 +1,14 @@
 <script setup lang="ts">
-import { useRoute, useRouter } from 'vue-router'
 import { SwitchButton } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { useAuthStore } from '@/stores/auth'
+import { logout } from '@/composables/logout'
 import { useThemeStore } from '@/stores/theme'
 
-const router = useRouter()
-const route = useRoute()
-const auth = useAuthStore()
 const theme = useThemeStore()
 
 function onThemeDarkSwitch(value: string | number | boolean) {
   theme.setTheme(value === true ? 'dark' : 'light')
 }
 
-function logout() {
-  auth.clearAuth()
-  ElMessage.success('已退出')
-  if (route.path.startsWith('/profile') || route.path.startsWith('/me')) {
-    void router.push('/')
-  }
-}
 </script>
 
 <template>

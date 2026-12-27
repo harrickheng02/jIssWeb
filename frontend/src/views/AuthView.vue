@@ -6,7 +6,6 @@ import VueTurnstile from 'vue-turnstile'
 import { bffLogin, getRegistrationStatus, register } from '@/api/clients'
 import type { RegistrationStatusDto } from '@/api/clients'
 import { useAuthStore } from '@/stores/auth'
-import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useLegalUiStore } from '@/stores/legalUi'
 import { isStrongPassword, PASSWORD_STRONG_HINT } from '@/utils/passwordPolicy'
 import './auth-view.css'
@@ -16,7 +15,6 @@ const turnstileEnabled = Boolean(TURNSTILE_SITE_KEY)
 const turnstileRef = ref<InstanceType<typeof VueTurnstile> | null>(null)
 
 const auth = useAuthStore()
-const { fetchMe } = useCurrentUser()
 const legalUi = useLegalUiStore()
 const router = useRouter()
 const activeTab = ref<'login' | 'register'>('login')
@@ -201,10 +199,8 @@ async function doLogin() {
   loading.value = true
   try {
     const res = await bffLogin(loginForm.email, loginForm.password)
-    if (!res.success || !res.data) throw new Error(res.message ?? '登录失败')
-    auth.applyAuthSession(res.data.accessToken)
+    if (!res.success || !res.data?.accessToken) throw new Error(res.message ?? '登录失败')
     auth.setPendingVerifyEmail(null)
-    void fetchMe()
     ElMessage.success('登录成功')
     void router.push('/')
   } catch (e: any) {

@@ -16,10 +16,12 @@ onMounted(async () => {
   if (code) {
     subtitle.value = '正在登录…'
     try {
+      const version = auth.sessionVersion
       const res = await exchangeVerifySession(code)
       if (res.success && res.data) {
-        await bffEstablish(res.data.refreshToken).catch(() => {})
-        auth.applyAuthSession(res.data.accessToken)
+        if (!await bffEstablish(res.data, version)) {
+          ElMessage.warning('邮箱已验证，自动登录未完成，请重新登录')
+        }
         await router.replace('/')
         return
       }

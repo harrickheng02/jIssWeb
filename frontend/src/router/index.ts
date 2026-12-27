@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { useAuthStore, bcSyncReady } from '@/stores/auth'
+import { useAuthStore } from '@/stores/auth'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -196,8 +196,10 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
-  await bcSyncReady
   const auth = useAuthStore()
+  if (to.meta.requiresAuth || to.meta.requiresModerate || to.meta.requiresAdmin) {
+    await auth.initializeSession()
+  }
   if (to.meta.requiresModerate && !auth.canModerate) return { name: 'home' }
   if (to.meta.requiresAdmin && !auth.canAdmin) return { name: 'home' }
   if (!to.meta.requiresAuth) return true

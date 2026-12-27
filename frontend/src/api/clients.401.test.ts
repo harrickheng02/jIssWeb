@@ -94,3 +94,42 @@ describe('401 refresh', () => {
     expect(redirectToLogin).toHaveBeenCalled()
   })
 })
+
+describe('保护身份切换中的请求', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('原请求返回 401 时已切换账号，不发刷新或以新身份重试', async () => {
+    const auth = useAuthStore()
+    auth.applyAuthSession('bad-access')
+    let requests = 0
+    server.use(
+      http.get('http://localhost:3000/api/profile', () => {
+        requests++
+        auth.applyAuthSession('another-account')
+        return HttpResponse.json({ success: false }, { status: 401 })
+      }),
+    )
+    await expect(getProfile()).rejects.toBeDefined()
+    expect(auth.token).toBe('another-account')
+    expect(requests).toBe(1)
+    expect(refreshCalls).toBe(0)
+    expect(redirectToLogin).not.toHaveBeenCalled()
+  })
+
+  it.each([200, 401])('迟到的刷新 %i 不更新后续会话', async status => {
+    const auth = useAuthStore()
+    auth.applyAuthSession('bad-access')
+    server.use(
+      http.post('http://localhost:3000/api/bff/auth/refresh', () => {
+        auth.clearAuth()
+        auth.applyAuthSession('current')
+        return HttpResponse.json({ success: status === 200, data: { accessToken: 'stale' } }, { status })
+      }),
+    )
+    await expect(getProfile()).rejects.toBeDefined()
+    expect(auth.token).toBe('current')
+    expect(redirectToLogin).not.toHaveBeenCalled()
+  })
+})

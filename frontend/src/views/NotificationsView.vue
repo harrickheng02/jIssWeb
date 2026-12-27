@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useAuthStore } from '@/stores/auth'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import {
   listForumNotifications,
@@ -9,6 +10,8 @@ import {
 } from '@/api/clients'
 
 const router = useRouter()
+const auth = useAuthStore()
+const viewSession = auth.sessionVersion
 const loading = ref(true)
 const refreshing = ref(false)
 const errorText = ref<string | null>(null)
@@ -141,7 +144,13 @@ onMounted(() => {
 })
 
 onBeforeRouteLeave(async () => {
-  await markAllReadOnLeave()
+  // A logout/account change must not mark another user's notifications or block navigation.
+  if (!auth.token || !auth.isCurrentSession(viewSession)) return
+  try {
+    await markAllReadOnLeave()
+  } catch {
+    // Keep unread status if the service is temporarily unavailable.
+  }
 })
 </script>
 

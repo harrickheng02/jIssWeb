@@ -1,9 +1,14 @@
+import { sessionRequest } from '@/utils/sessionRequest'
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 
 const pendingEmailKey = 'jissweb.pending.email'
 const pendingVerifyCooldownUntilKey = 'jissweb.pending.verify.cooldown.until'
 const sessionTokenKey = 'jissweb.session.token'
+// This shared marker contains no identity or credential. Only explicit login/logout replaces it.
+const generationKey = 'jissweb.session.generation'
+const generation = () => localStorage.getItem(generationKey) ?? ''
+
 // 非敏感标志：仅标记"曾经登录过"，供 main.ts 决定是否发起 restoreSession，避免未登录用户看到 401
 const sessionHintKey = 'jissweb.session.hint'
 
@@ -32,80 +37,148 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
   }
 }
 
-type AuthChannelMsg = { type: 'token'; value: string } | { type: 'logout' } | { type: 'request-token' }
+type AuthChannelMsg = { generation: string } & (
+  { type: 'token'; value: string } | { type: 'logout' } | { type: 'request-token' }
+)
 
 const authChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('jissweb.auth') : null
 
-// 新标签打开时无 sessionStorage token，广播 request-token 请求其他标签同步。
-// 最多等 50ms：BroadcastChannel 同进程响应通常 < 5ms；无其他标签时超时后继续（由 restoreSession 兜底）。
-let _bcSyncResolve: (() => void) | null = null
-export const bcSyncReady: Promise<void> =
-  !sessionStorage.getItem(sessionTokenKey) && typeof BroadcastChannel !== 'undefined'
-    ? new Promise<void>((resolve) => {
-        _bcSyncResolve = resolve
-        setTimeout(() => { resolve(); _bcSyncResolve = null }, 50)
-      })
-    : Promise.resolve()
-
 export const useAuthStore = defineStore('auth', () => {
-  // 从 sessionStorage 同步读取——页面刷新后立即可用，无需等待异步请求
+  let finishSync: (() => void) | undefined
+  let initialization: Promise<void> | undefined
+  // A suspended tab may have missed the broadcast for a different login.
+  let activeGeneration = generation()
+  if ((sessionStorage.getItem(generationKey) ?? '') !== activeGeneration) {
+    sessionStorage.removeItem(sessionTokenKey)
+  }
   const token = ref<string | null>(sessionStorage.getItem(sessionTokenKey))
+  const sessionVersion = ref(0)
+  const isCurrentSession = (version: number) =>
+    version === sessionVersion.value && activeGeneration === generation()
+
+  function startGeneration() {
+    activeGeneration = crypto.getRandomValues(new Uint32Array(4)).join('-')
+    localStorage.setItem(generationKey, activeGeneration)
+  }
+
+  function setToken(value: string | null, newSession: boolean) {
+    if (newSession || !value || !token.value ||
+        decodeJwtPayload(value)?.sub !== decodeJwtPayload(token.value)?.sub) sessionVersion.value++
+    token.value = value
+    if (value) {
+      sessionStorage.setItem(generationKey, activeGeneration)
+      sessionStorage.setItem(sessionTokenKey, value)
+    } else {
+      sessionStorage.removeItem(generationKey)
+      sessionStorage.removeItem(sessionTokenKey)
+    }
+  }
 
   const pendingVerifyEmail = ref<string | null>(sessionStorage.getItem(pendingEmailKey))
   const pendingVerifyCooldownUntil = ref(Number(sessionStorage.getItem(pendingVerifyCooldownUntilKey) ?? '0'))
 
+  // Browser storage and BroadcastChannel use separate event queues. If the broadcast
+  // arrived first and was ignored, invalidate the old tab and ask for the new login.
+  function syncGeneration() {
+    if (activeGeneration === generation()) return
+    activeGeneration = generation()
+    setToken(null, true)
+    authChannel?.postMessage({ type: 'request-token', generation: activeGeneration })
+  }
+  function onStorage(event: StorageEvent) {
+    if (event.key === generationKey || event.key === null) syncGeneration()
+  }
+  window.addEventListener('storage', onStorage)
+  onScopeDispose(() => window.removeEventListener('storage', onStorage))
+
   if (authChannel) {
     authChannel.onmessage = (event: MessageEvent<AuthChannelMsg>) => {
       const msg = event.data
-      if (msg.type === 'token') {
-        token.value = msg.value
-        sessionStorage.setItem(sessionTokenKey, msg.value)
-        _bcSyncResolve?.()
-        _bcSyncResolve = null
-      } else if (msg.type === 'logout') {
-        token.value = null
-        sessionStorage.removeItem(sessionTokenKey)
-      } else if (msg.type === 'request-token' && token.value) {
-        authChannel.postMessage({ type: 'token', value: token.value } as AuthChannelMsg)
+      if (msg.generation !== generation()) return // delayed messages from a prior account
+      if (msg.type === 'request-token') {
+        if (token.value && activeGeneration === msg.generation) {
+          authChannel.postMessage({ type: 'token', value: token.value, generation: activeGeneration })
+        }
+        return
       }
+      const changed = activeGeneration !== msg.generation
+      activeGeneration = msg.generation
+      setToken(msg.type === 'token' ? msg.value : null, changed)
+      finishSync?.()
     }
-    // 无 token 时广播请求，其他标签会回复当前 token
-    if (!token.value) {
-      authChannel.postMessage({ type: 'request-token' } as AuthChannelMsg)
-    }
+    if (!token.value) authChannel.postMessage({ type: 'request-token', generation: activeGeneration })
   }
 
-  function applyAuthSession(accessToken: string) {
-    token.value = accessToken
-    sessionStorage.setItem(sessionTokenKey, accessToken)
+  function applyAuthSession(accessToken: string, renewal = false) {
+    if (!renewal) startGeneration()
+    setToken(accessToken, !renewal)
     localStorage.setItem(sessionHintKey, '1')
-    authChannel?.postMessage({ type: 'token', value: accessToken } as AuthChannelMsg)
+    authChannel?.postMessage({ type: 'token', value: accessToken, generation: activeGeneration })
   }
 
   function clearAuth() {
-    token.value = null
-    sessionStorage.removeItem(sessionTokenKey)
+    // A newer account may already own the cookie before this tab sees its message.
+    if (activeGeneration !== generation()) {
+      syncGeneration()
+      return false
+    }
+    startGeneration()
+    setToken(null, true)
     localStorage.removeItem(sessionHintKey)
-    authChannel?.postMessage({ type: 'logout' } as AuthChannelMsg)
+    authChannel?.postMessage({ type: 'logout', generation: activeGeneration })
+    return true
+  }
+
+  // A deep link with only a cookie must wait for the initial identity. A cached
+  // token still permits immediate navigation and a background renewal.
+  async function initialize() {
+    if (token.value) {
+      void restoreSession()
+      return
+    }
+    if (!localStorage.getItem(sessionHintKey)) return
+    const version = sessionVersion.value
+    if (authChannel) {
+      await new Promise<void>(resolve => {
+        finishSync = resolve
+        setTimeout(resolve, 50)
+      })
+      finishSync = undefined
+    }
+    if (!token.value && isCurrentSession(version) && localStorage.getItem(sessionHintKey)) {
+      await restoreSession()
+    }
+  }
+
+  function initializeSession() {
+    return initialization ??= initialize()
   }
 
   // 后台静默刷新：用 BFF HttpOnly Cookie 换新 access token
   // sessionStorage 已保障刷新后不丢登录态，此函数作为 token 更新手段
-  async function restoreSession() {
-    try {
-      const res = await fetch('/api/bff/auth/token', { credentials: 'include' })
-      if (!res.ok) {
-        // 401 = BFF 明确说没有有效 cookie，清掉 sessionStorage 避免过期 token 继续使用
-        if (res.status === 401) clearAuth()
-        return
+  function restoreSession() {
+    const version = sessionVersion.value
+    const previous = token.value
+    const current = () => isCurrentSession(version) && previous === token.value
+    return sessionRequest(async () => {
+      if (!current()) return
+      try {
+        const res = await fetch('/api/bff/auth/token', {
+          credentials: 'include',
+          signal: AbortSignal.timeout(15000),
+        })
+        if (!res.ok) {
+          if (res.status === 401 && current()) clearAuth()
+          return
+        }
+        const body = (await res.json()) as { success: boolean; data?: { accessToken: string } }
+        if (current() && body.success && body.data?.accessToken) {
+          applyAuthSession(body.data.accessToken, true)
+        }
+      } catch {
+        // 瞬时故障保留当前会话。只有当前请求的 401 可以清除登录态。
       }
-      const body = (await res.json()) as { success: boolean; data?: { accessToken: string } }
-      if (body.success && body.data?.accessToken) {
-        applyAuthSession(body.data.accessToken)
-      }
-    } catch {
-      // 网络错误/BFF 未启动：保留 sessionStorage 中的 token，不强制注销
-    }
+    })
   }
 
   function setPendingVerifyEmail(value: string | null) {
@@ -164,6 +237,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   return {
     token,
+    sessionVersion,
+    isCurrentSession,
     pendingVerifyEmail,
     pendingVerifyCooldownUntil,
     sub,
@@ -173,6 +248,7 @@ export const useAuthStore = defineStore('auth', () => {
     forumBoardIds,
     applyAuthSession,
     clearAuth,
+    initializeSession,
     restoreSession,
     setPendingVerifyEmail,
     setPendingVerifyCooldownUntil,

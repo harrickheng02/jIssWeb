@@ -16,12 +16,7 @@ const pinia = createPinia()
 app.use(pinia)
 useThemeStore(pinia)
 
-// 仅在曾经登录过时才静默刷新（未登录用户跳过，避免无意义的 401）
-// token 非空 = 同 tab 刷新；hint = 关闭所有 tab 后重新打开（Cookie 可能还有效）
-const authStore = useAuthStore(pinia)
-if (authStore.token || localStorage.getItem('jissweb.session.hint')) {
-  void authStore.restoreSession()
-}
+void useAuthStore(pinia).initializeSession()
 
 app.use(router)
 app.use(ElementPlus, { locale: zhCn })

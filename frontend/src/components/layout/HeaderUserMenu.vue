@@ -1,16 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { UserFilled, ArrowRight, SwitchButton } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { useAuthStore } from '@/stores/auth'
+import { logout } from '@/composables/logout'
 import { useThemeStore } from '@/stores/theme'
 import { useCurrentUser } from '@/composables/useCurrentUser'
-import { bffRevoke } from '@/api/clients'
 
 const router = useRouter()
-const route = useRoute()
-const auth = useAuthStore()
 const theme = useThemeStore()
 const { nickname: rawNickname, isLoggedIn, canModerate } = useCurrentUser()
 
@@ -29,13 +25,6 @@ function goAuth() {
 
 function onThemeDarkSwitch(value: string | number | boolean) {
   theme.setTheme(value === true ? 'dark' : 'light')
-}
-
-function logout() {
-  void bffRevoke()
-  auth.clearAuth()
-  ElMessage.success('已退出')
-  if (route.path.startsWith('/profile') || route.path.startsWith('/me')) void router.push('/')
 }
 
 function goModeration() {
