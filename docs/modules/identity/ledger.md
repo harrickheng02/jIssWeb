@@ -27,7 +27,7 @@
 
 ## 进行中
 
-无。
+- [enforce-moderator-board-scope](../../../openspec/changes/enforce-moderator-board-scope/tasks.md) 对齐版主签发、验证和治理授权范围。关联持续治理工单 #18。 53 项签发和验证、67 项治理定向、后端 777 项与隔离 Chromium 通过，待 CI。
 
 ## 缺口与风险
 

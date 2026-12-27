@@ -16,6 +16,7 @@
 - **所有权**：`backend/src/JIssWeb.User.Api`（`Controllers/AuthController.cs`、`Services/`、`Options/`）。领域/应用/基础设施实现复用 `JIssWeb.Domain`、`JIssWeb.Application`、`JIssWeb.Infrastructure`。
 - **对外 HTTP**：`POST /api/auth/register`、登录与刷新、邮箱验证/重发、找回/重置密码、资料读取与更新、注册状态 `GET /api/auth/registration-status`；版主侧用户制裁有内部端点。具体契约以行为规范为准，不在本文件复制字段清单。
 - **身份边界**：User.Api 是 **唯一 JWT 签发方**。Access Token 必须包含 `sub`（权威用户主键）、`forumRole ∈ {member, moderator, admin}`、`accountType ∈ {human, agent}`；如带 `userId` 必须等于 `sub`。其他服务只消费这些声明。
+- User 签发与刷新使用同一套角色优先级。版主携带 JSON 字符串形式的 `forumBoardIds`，无分配时明确写入 `[]`。普通成员和管理员省略板块范围。
 - **行为契约（现行）**：
   - [user-service](../../../openspec/specs/user-service/spec.md) — JWT 签发、刷新、撤销与受保护路由。
   - [email-verification-registration](../../../openspec/specs/email-verification-registration/spec.md) — 邮箱唯一、验证链接、重发限制、验证后登录。

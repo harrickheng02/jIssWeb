@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using JIssWeb.User.Api.Authorization;
 using JIssWeb.User.Api.Controllers;
+using JIssWeb.User.Api.Options;
 using JIssWeb.User.Api.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -178,9 +179,25 @@ public sealed class AgentAccountTests
         Assert.Equal("LOGIN_FAILED", body!.Code);
     }
 
-    [Fact]
-    public async Task Human_login_token_includes_accountType_human()
+    [Theory]
+    [InlineData(null, null, false, "member", null)]
+    [InlineData("moderator", null, false, "moderator", "[]")]
+    [InlineData("member", "moderator", false, "moderator", "[]")]
+    [InlineData("member", "member", true, "moderator", "[\"tech\",\"general\"]")]
+    [InlineData("moderator", "admin", true, "admin", null)]
+    public async Task Human_login_and_refresh_issue_effective_forum_claims(
+        string? accountRole, string? roleOverride, bool onRoster, string expectedRole, string? expectedBoards)
     {
+        var userId = ObjectId.GenerateNewId().ToString();
+        await using var factory = _fx.Factory.WithWebHostBuilder(b => b.ConfigureServices(services =>
+            services.PostConfigure<ForumOptions>(forum =>
+            {
+                if (roleOverride != null)
+                    forum.RoleOverrides[userId] = roleOverride;
+                if (onRoster)
+                    forum.Moderation.Moderators.Add(new() { Sub = userId, BoardIds = ["tech", "general"] });
+            })));
+        using var client = factory.CreateClient();
         var email = $"human-{Guid.NewGuid():N}@example.com";
         const string password = "Test@1234";
         var salt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
@@ -190,7 +207,8 @@ public sealed class AgentAccountTests
         var mongo = _fx.Factory.Services.GetRequiredService<IMongoClient>();
         await mongo.GetDatabase(_fx.DatabaseName).GetCollection<UserAccount>("users").InsertOneAsync(new UserAccount
         {
-            Id = ObjectId.GenerateNewId().ToString(),
+            Id = userId,
+            ForumRole = accountRole,
             Email = email,
             PasswordSalt = salt,
             PasswordHash = hash,
@@ -199,12 +217,22 @@ public sealed class AgentAccountTests
             IsAgentAccount = false,
         });
 
-        var login = await _fx.Client.PostAsJsonAsync("/api/auth/login", new { email, password });
-        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
-        var body = await login.Content.ReadFromJsonAsync<ApiEnvelope<AuthTokenPairDto>>();
-        Assert.True(body!.Success);
-        var token = new JwtSecurityTokenHandler().ReadJwtToken(body.Data!.AccessToken);
-        Assert.Equal("human", token.Claims.Single(c => c.Type == "accountType").Value);
+        var login = await client.PostAsJsonAsync("/api/auth/login", new { email, password });
+        var pair = await AssertClaimsAsync(login);
+        var refresh = await client.PostAsJsonAsync("/api/auth/refresh", new { pair.RefreshToken });
+        await AssertClaimsAsync(refresh);
+
+        async Task<AuthTokenPair> AssertClaimsAsync(HttpResponseMessage response)
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = await response.Content.ReadFromJsonAsync<ApiEnvelope<AuthTokenPair>>();
+            Assert.True(body!.Success);
+            var token = new JwtSecurityTokenHandler().ReadJwtToken(body.Data!.AccessToken);
+            Assert.Equal("human", token.Claims.Single(c => c.Type == "accountType").Value);
+            Assert.Equal(expectedRole, token.Claims.Single(c => c.Type == "forumRole").Value);
+            Assert.Equal(expectedBoards, token.Claims.SingleOrDefault(c => c.Type == "forumBoardIds")?.Value);
+            return body.Data;
+        }
     }
 
     [Fact]
@@ -323,10 +351,5 @@ public sealed class AgentAccountTests
         public string AgentUserId { get; set; } = "";
         public string AccessToken { get; set; } = "";
         public DateTime AccessTokenExpiresAtUtc { get; set; }
-    }
-
-    private sealed class AuthTokenPairDto
-    {
-        public string AccessToken { get; set; } = "";
     }
 }

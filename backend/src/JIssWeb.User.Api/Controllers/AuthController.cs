@@ -647,12 +647,11 @@ public class AuthController : ControllerBase
             new(ForumRoleClaim.Name, forumRole),
             new(AccountTypeClaim.Name, user.IsAgentAccount ? AccountTypeClaim.Agent : AccountTypeClaim.Human),
         };
-        // Only embed board scope when non-empty so model-service can fall back to Forum:Moderation (e.g. Docker env) when absent.
+        // An empty array lets model-service fall back to its own moderator roster.
         if (string.Equals(forumRole, ForumRoleClaim.Moderator, StringComparison.Ordinal))
         {
             var boardIds = ResolveModeratorBoardIdsForToken(user);
-            if (boardIds.Count > 0)
-                claims.Add(new System.Security.Claims.Claim(ForumBoardIdsClaim.Name, ForumBoardIdsClaimJson.Serialize(boardIds)));
+            claims.Add(new System.Security.Claims.Claim(ForumBoardIdsClaim.Name, ForumBoardIdsClaimJson.Serialize(boardIds)));
         }
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwt.Key));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);

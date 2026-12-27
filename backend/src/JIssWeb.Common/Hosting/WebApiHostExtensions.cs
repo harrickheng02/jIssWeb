@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using JIssWeb.Common;
@@ -9,6 +10,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 
@@ -89,26 +91,17 @@ public static class WebApiHostExtensions
                             return Task.CompletedTask;
                         }
 
-                        var forumRole = context.Principal?.FindFirst(ForumRoleClaim.Name)?.Value;
-                        if (!string.IsNullOrWhiteSpace(forumRole))
+                        if (!TryReadForumRole(context, out var forumRole))
                         {
-                            var fr = forumRole.Trim().ToLowerInvariant();
-                            if (fr != ForumRoleClaim.Member && fr != ForumRoleClaim.Moderator && fr != ForumRoleClaim.Admin)
-                            {
-                                logger.LogWarning("JWT invalid forumRole claim value={Value}", forumRole);
-                                context.Fail("invalid_token_forum_role");
-                                return Task.CompletedTask;
-                            }
-
-                            if (fr == ForumRoleClaim.Moderator)
-                            {
-                                var rawBoards = context.Principal?.FindFirst(ForumBoardIdsClaim.Name)?.Value;
-                                if (rawBoards is not null && !ForumBoardIdsClaimJson.TryDeserialize(rawBoards, out _))
-                                {
-                                    // 无效 forumBoardIds 不应使整个 token 失效；Model 侧会回退到 roster / 全板块
-                                    logger.LogWarning("JWT invalid forumBoardIds claim; ignoring and falling back to server roster");
-                                }
-                            }
+                            logger.LogWarning("JWT invalid forumRole claim");
+                            context.Fail("invalid_token_forum_role");
+                            return Task.CompletedTask;
+                        }
+                        if (forumRole == ForumRoleClaim.Moderator && !ValidateModeratorScope(context))
+                        {
+                            logger.LogWarning("JWT invalid forumBoardIds claim");
+                            context.Fail("invalid_token_forum_board_ids");
+                            return Task.CompletedTask;
                         }
 
                         var accountType = context.Principal?.FindFirst(AccountTypeClaim.Name)?.Value;
@@ -137,5 +130,50 @@ public static class WebApiHostExtensions
         services.AddCors(o => o.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
 
         return services;
+    }
+
+    // JwtBearer may flatten an array into zero or multiple claims. An omitted
+    // role is valid for legacy members, but a present role must be a single string.
+    private static bool TryReadForumRole(TokenValidatedContext context, out string? role)
+    {
+        role = null;
+        if (context.SecurityToken is not JsonWebToken token || context.Principal is null)
+            return false;
+
+        var claims = context.Principal.FindAll(ForumRoleClaim.Name).Take(2).ToArray();
+        if (!token.TryGetPayloadValue<object>(ForumRoleClaim.Name, out var value))
+            return claims.Length == 0;
+
+        role = value as string;
+        return role is ForumRoleClaim.Member or ForumRoleClaim.Moderator or ForumRoleClaim.Admin
+            && claims.Length == 1 && claims[0].Value == role;
+    }
+
+    private static bool ValidateModeratorScope(TokenValidatedContext context)
+    {
+        if (context.SecurityToken is not JsonWebToken token || context.Principal?.Identity is not ClaimsIdentity identity)
+            return false;
+
+        // JWT bearer flattens native arrays into individual claims (none for []).
+        // Inspect the validated payload before distinguishing absent, empty and invalid.
+        const string name = ForumBoardIdsClaim.Name;
+        if (!token.TryGetPayloadValue<object>(name, out var value))
+            return identity.FindFirst(name) is null;
+
+        // User.Api encodes the whole JSON list in a string claim.
+        if (value is string raw)
+            return ForumBoardIdsClaimJson.TryDeserialize(raw, out _);
+
+        if (value is not JsonElement { ValueKind: JsonValueKind.Array } array)
+            return false;
+        var json = array.GetRawText();
+        if (!ForumBoardIdsClaimJson.TryDeserialize(json, out _))
+            return false;
+
+        // Downstream readers consume one JSON string, including for native arrays.
+        foreach (var claim in identity.FindAll(name).ToArray())
+            identity.RemoveClaim(claim);
+        identity.AddClaim(new Claim(name, json, ClaimValueTypes.String, token.Issuer));
+        return true;
     }
 }

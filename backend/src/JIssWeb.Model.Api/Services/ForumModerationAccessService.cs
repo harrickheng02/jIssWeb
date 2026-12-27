@@ -71,49 +71,44 @@ public sealed class ForumModerationAccessService
     }
 
     /// <summary>
-    /// Board ids: non-empty <c>forumBoardIds</c> JWT claim wins; empty array in JWT falls back to <c>Forum:Moderation:Moderators</c> on model-service; missing claim uses server roster only (legacy tokens).
+    /// Only a missing or empty JWT scope may fall back to the server roster,
+    /// then to all configured boards for an otherwise unscoped moderator.
     /// </summary>
     private IReadOnlyList<string>? ResolveModeratorBoardIds(ClaimsPrincipal? user, string moderatorSub)
     {
-        List<string>? jwtIds = null;
-        if (user?.Identity?.IsAuthenticated == true)
+        if (user?.Identity?.IsAuthenticated != true || user.GetForumPrincipalRole() != ForumPrincipalRole.Moderator)
+            return null;
+        try
         {
-            var role = user.GetForumPrincipalRole();
-            if (role == ForumPrincipalRole.Moderator)
-            {
-                var raw = user.FindFirstValue(ForumBoardIdsClaim.Name);
-                if (raw != null && ForumBoardIdsClaimJson.TryDeserialize(raw, out var parsed))
-                {
-                    jwtIds = parsed;
-                }
-            }
+            if (!string.Equals(user.GetUserId(), moderatorSub, StringComparison.Ordinal)) return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        var claims = user.FindAll(ForumBoardIdsClaim.Name).Take(2).ToArray();
+        if (claims.Length > 1) return null;
+        if (claims.Length == 1)
+        {
+            if (!ForumBoardIdsClaimJson.TryDeserialize(claims[0].Value, out var ids)) return null;
+            if (ids.Count > 0) return ids.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         var entry = _moderation.Value.Moderators
             .FirstOrDefault(x => string.Equals((x.Sub ?? "").Trim(), moderatorSub.Trim(), StringComparison.Ordinal));
-
-        var merged = new List<string>();
-        if (jwtIds is { Count: > 0 })
-            merged.AddRange(jwtIds);
         if (entry?.BoardIds is { Count: > 0 })
-            merged.AddRange(entry.BoardIds);
-        merged = merged
-            .Select(id => (id ?? "").Trim())
-            .Where(id => id.Length > 0)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (merged.Count > 0)
-            return merged;
-
-        // 版主身份已确认但未配置板块范围时，默认可治理全部已配置板块
-        if (user?.Identity?.IsAuthenticated == true && user.GetForumPrincipalRole() == ForumPrincipalRole.Moderator)
         {
-            var allBoardIds = AllConfiguredBoardIds();
-            if (allBoardIds.Count > 0)
-                return allBoardIds;
+            var roster = entry.BoardIds
+                .Select(id => (id ?? "").Trim())
+                .Where(id => id.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            return roster.Count > 0 ? roster : null;
         }
 
-        return null;
+        var allBoardIds = AllConfiguredBoardIds();
+        return allBoardIds.Count > 0 ? allBoardIds : null;
     }
 
     private List<string> AllConfiguredBoardIds() =>
@@ -141,8 +136,8 @@ public sealed class ForumModerationAccessService
             var title = ForumBoardIdLookup.ResolveConfiguredBoardTitle(_boards.Value, token);
             if (!string.IsNullOrWhiteSpace(title))
                 allowedTitles.Add(title.Trim());
-            else
-                allowedTitles.Add(token);
+            else if (postBoardId is null)
+                allowedTitles.Add(token); // Historical labels must not alias another configured board's title.
         }
 
         if (allowedTitles.Contains(postBoard)) return true;

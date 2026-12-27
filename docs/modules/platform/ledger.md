@@ -29,6 +29,7 @@
 
 ## 进行中
 
+- [enforce-moderator-board-scope](../../../openspec/changes/enforce-moderator-board-scope/tasks.md) 共享认证管道验证单一角色、版主范围和兼容编码。 53 项签发和验证、67 项治理定向、后端 777 项与隔离 Chromium 通过，待 CI。
 - [retry-transient-test-image-pulls](../../../openspec/changes/retry-transient-test-image-pulls/tasks.md) 针对主线 52053828048 首次 Ryuk 授权 502，增加镜像准备与临时拉取重试。离线回归 4 项通过，待 CI。
 - [unify-browser-logout](../../../openspec/changes/unify-browser-logout/tasks.md) 已补齐 BFF 撤销结果校验、失败响应和[隔离浏览器回归](../../../scripts/e2e/README.md)。BFF 34 项通过，浏览器栈离线测试 2 项通过，待 PR 与 CI。
 

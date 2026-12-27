@@ -4,8 +4,6 @@ namespace JIssWeb.Common.Security;
 
 public static class ForumBoardIdsClaimJson
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
-
     /// <summary>
     /// Serializes board ids for the <see cref="ForumBoardIdsClaim"/> value (JSON array of strings).
     /// </summary>
@@ -22,18 +20,15 @@ public static class ForumBoardIdsClaimJson
             return false;
         try
         {
-            var arr = JsonSerializer.Deserialize<List<string>>(raw.Trim(), JsonOptions);
-            if (arr is null)
+            var arr = JsonSerializer.Deserialize<List<string?>>(raw.Trim());
+            // Only an actual empty list may request roster fallback. Reject the whole
+            // scope if any id is invalid, even when a preceding id was valid.
+            if (arr is null || arr.Any(string.IsNullOrWhiteSpace))
                 return false;
-            foreach (var x in arr)
-            {
-                var t = (x ?? "").Trim();
-                if (t.Length > 0)
-                    boardIds.Add(t);
-            }
+            boardIds = arr.Select(id => id!.Trim()).ToList();
             return true;
         }
-        catch
+        catch (JsonException)
         {
             return false;
         }
