@@ -9,6 +9,7 @@ import {
   moderationAuditActionQueryValue,
   type ModerationAuditActionFilterValue,
 } from '@/constants/moderationAuditActions'
+import { useAuthStore } from '@/stores/auth'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { usePostGovernance } from '@/composables/usePostGovernance'
 import { confirmDeleteAuthorForumPost, confirmDeleteModerationForumPost, confirmDeleteModerationForumReply } from '@/utils/moderationForumConfirm'
@@ -24,7 +25,7 @@ const props = withDefaults(
     /** 举报对象为回复时在队列中仅展示删除该回复（隐藏置顶、锁帖、删帖、操作记录）。 */
     replyDeleteOnly?: boolean
     /** 举报队列上下文：删内容时传 reportId 写入审计，不向作者通知或披露原因。 */
-    reportContext?: { reportId: string; onPostUpdated: (patch: Partial<ForumPostDetail>) => void }
+    reportContext?: { reportId: string; replyState?: string; onPostUpdated: (patch: Partial<ForumPostDetail>) => void }
   }>(),
   { postSnapshot: undefined, variant: 'default', replyDeleteOnly: false, reportContext: undefined },
 )
@@ -37,6 +38,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const auth = useAuthStore()
 const { canModerate: canModerateUser, userId } = useCurrentUser()
 const canModerate = computed(() => canModerateUser.value)
 const governance = usePostGovernance()
@@ -254,11 +256,12 @@ async function toggle(field: keyof typeof flags, value: boolean) {
 async function onDeletePost() {
   if (!canModerate.value || !localPost.value) return
   const current = visit
+  const version = auth.sessionVersion
   const isAuthor = Boolean(userId.value && userId.value === localPost.value.authorId)
   const ok = isAuthor
     ? await confirmDeleteAuthorForumPost()
     : await confirmDeleteModerationForumPost()
-  if (!ok || current !== visit || !localPost.value) return
+  if (!ok || current !== visit || !auth.isCurrentSession(version) || !localPost.value) return
 
   let reportPayload: { reportId: string } | undefined
   if (props.reportContext?.reportId) {
@@ -268,7 +271,7 @@ async function onDeletePost() {
   deletePostBusy.value = true
   try {
     const res = await governance.deletePost(props.postId, isAuthor, reportPayload)
-    if (current !== visit) return
+    if (current !== visit || !auth.isCurrentSession(version)) return
     if (!res.success) {
       ElMessage.error(res.message ?? '删除失败')
       return
@@ -284,9 +287,10 @@ async function onDeletePost() {
 async function onDeleteFocusedReply() {
   if (!canModerate.value || !props.focusReplyId?.trim() || !localPost.value) return
   const current = visit
+  const version = auth.sessionVersion
   const rid = props.focusReplyId.trim()
   const ok = await confirmDeleteModerationForumReply()
-  if (!ok || current !== visit || !localPost.value) return
+  if (!ok || current !== visit || !auth.isCurrentSession(version) || !localPost.value) return
 
   let reportPayload: { reportId: string; reason?: string } | undefined
   if (props.reportContext?.reportId) {
@@ -296,17 +300,20 @@ async function onDeleteFocusedReply() {
   deleteFocusReplyBusy.value = true
   try {
     const res = await governance.deleteReply(props.postId, rid, reportPayload)
-    if (current !== visit || !localPost.value) return
+    if (current !== visit || !auth.isCurrentSession(version) || !localPost.value) return
     if (!res.success) {
       ElMessage.error(res.message ?? '删除失败')
       return
     }
 
     ElMessage.success('回复已删除')
-    const nextComments = Math.max(0, localPost.value.comments - 1)
-    localPost.value = { ...localPost.value, comments: nextComments }
+    // 待审回复没有计入公开数。缺少快照时由工单刷新读回服务端计数。
+    if (props.reportContext?.replyState === 'published') {
+      const nextComments = Math.max(0, localPost.value.comments - 1)
+      localPost.value = { ...localPost.value, comments: nextComments }
+      emit('postUpdated', { comments: nextComments })
+    }
     emit('replyDeleted', rid)
-    emit('postUpdated', { comments: nextComments })
     refreshAuditIfOpen()
   } finally {
     if (current === visit) deleteFocusReplyBusy.value = false

@@ -3,6 +3,7 @@ import { createPinia, disposePinia } from 'pinia'
 import { createApp, h, nextTick } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { saveLocalPost } from '@/utils/forumLocalContent'
 import App from '@/App.vue'
 import PostDetailView from './PostDetailView.vue'
 
@@ -12,17 +13,20 @@ vi.mock('@/components/legal/LegalDialogs.vue', () => ({ default: () => null }))
 vi.mock('@/components/forum/ForumPostGovernancePanel.vue', () => ({
   default: {
     props: ['postId'],
+    methods: { refreshAuditIfOpen: vi.fn() },
     setup: (props: { postId: string }) => () => h('span', { class: 'target' }, props.postId),
   },
 }))
-const { ElMessage, ElMessageBox, getForumPost, listForumReplies, createForumReply, deleteForumPost } = vi.hoisted(() => ({
+const { ElMessage, ElMessageBox, getForumPost, listForumReplies, createForumReply, updateForumPost, updateForumReply, deleteForumReply, deleteForumPost } = vi.hoisted(() => ({
   ElMessageBox: { confirm: vi.fn() },
   ElMessage: { error: vi.fn(), warning: vi.fn(), success: vi.fn(), info: vi.fn() },
   getForumPost: vi.fn(), listForumReplies: vi.fn(), createForumReply: vi.fn(), deleteForumPost: vi.fn(),
+  updateForumPost: vi.fn(), updateForumReply: vi.fn(), deleteForumReply: vi.fn(),
 }))
 vi.mock('element-plus', () => ({ ElMessageBox, ElMessage }))
 vi.mock('@/api/clients', () => ({
-  getForumPost, listForumReplies, createForumReply, deleteForumPost,
+  getForumPost, listForumReplies, createForumReply, updateForumPost, updateForumReply, deleteForumReply, deleteForumPost,
+  getForumTagSuggest: async () => ({ success: true, data: [] }),
   getForumBoards: async () => ({ success: true, data: [{ id: 'general' }] }),
 }))
 
@@ -31,9 +35,9 @@ const post = (id: string) => ({
   data: { id, title: '帖子' + id, authorId: 'author', board: 'general', body: id, tags: [], comments: 1 },
 })
 const replies = (id: string) => ({
-  success: true, data: [{ id, authorId: 'author', body: '回复' + id }],
+  success: true, data: [{ id, authorId: 'author', body: '回复' + id, createdAtUtc: '2026-01-01T00:00:00Z' }],
 })
-const token = (sub: string) => 'header.' + btoa(JSON.stringify({ sub })) + '.sig'
+const token = (sub: string, forumRole = 'member') => 'header.' + btoa(JSON.stringify({ sub, forumRole })) + '.sig'
 const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0))
 
 function deferred() {
@@ -55,14 +59,14 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-async function visit() {
+async function visit(moderator = false) {
   sessionStorage.clear()
   localStorage.clear()
   const app = createApp(App)
   const pinia = createPinia()
   app.use(pinia)
   const auth = useAuthStore()
-  auth.applyAuthSession(token('author'))
+  auth.applyAuthSession(moderator ? token('mod', 'moderator') : token('author'))
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -72,13 +76,16 @@ async function visit() {
   })
   await router.push('/posts/A')
   app.use(router)
-  for (const name of ['el-skeleton', 'el-dialog', 'el-option', 'el-select', 'el-form', 'el-form-item']) {
+  for (const name of ['el-skeleton', 'el-option', 'el-select']) {
     app.component(name, () => null)
   }
-  for (const name of ['el-tag', 'el-button', 'el-card']) {
+  app.component('el-dialog', ({ modelValue }, { slots }) => modelValue
+    ? h('section', { role: 'dialog' }, [slots.default?.(), slots.footer?.()])
+    : null)
+  for (const name of ['el-tag', 'el-button', 'el-card', 'el-form', 'el-form-item']) {
     app.component(name, (_, { slots }) => h(name === 'el-button' ? 'button' : 'div', slots.default?.()))
   }
-  app.component('el-input', ({ modelValue }, { emit }) => h('input', {
+  app.component('el-input', ({ modelValue, maxlength }, { emit }) => h('input', { maxlength,
     value: modelValue, onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLInputElement).value),
   }))
   const root = document.createElement('div')
@@ -170,5 +177,237 @@ describe('详情和治理目标跟随当前访问', () => {
     check('B')
     expect(root.querySelector('input')?.value).toBe('原帖草稿')
     expect(listForumReplies).toHaveBeenCalledTimes(2)
+  })
+})
+
+const conflict = { success: false, code: 'CONTENT_CHANGED', message: '内容已发生变化，请刷新后重试' }
+function click(root: HTMLElement, selector: string) {
+  root.querySelector<HTMLButtonElement>(selector)!.click()
+}
+
+async function typeInto(root: HTMLElement, selector: string, text: string) {
+  const input = root.querySelector<HTMLInputElement>(selector)!
+  input.value = text
+  input.dispatchEvent(new Event('input'))
+  await nextTick()
+}
+
+describe('详情页的编辑与删除冲突', () => {
+  it('帖子保存冲突保留标题、正文和原帖', async () => {
+    updateForumPost.mockResolvedValueOnce(conflict)
+    const { root, check } = await visit()
+    click(root, '.post-topline-right button')
+    await nextTick()
+    await typeInto(root, '[role=dialog] input', '新标题')
+    await typeInto(root, '[role=dialog] [maxlength="20000"]', '新正文')
+    click(root, '[role=dialog] button:last-child')
+    await flush()
+    expect(ElMessage.error).toHaveBeenCalledWith(conflict.message)
+    expect(ElMessage.success).not.toHaveBeenCalled()
+    expect([...root.querySelectorAll<HTMLInputElement>('[role=dialog] input')].map(x => x.value))
+      .toEqual(['新标题', '新正文'])
+    check('A')
+  })
+
+  it('关闭保存中的帖子弹窗后不能重开另一份编辑让迟到回包覆盖输入', async () => {
+    const pending = deferred()
+    updateForumPost.mockReturnValueOnce(pending.promise)
+    const { root } = await visit()
+    click(root, '.post-topline-right button')
+    await nextTick()
+    click(root, '[role=dialog] button:last-child')
+    await nextTick()
+    click(root, '[role=dialog] button')
+    await nextTick()
+    click(root, '.post-topline-right button')
+    await nextTick()
+    expect(root.querySelector('[role=dialog]')).toBeNull()
+    pending.resolve(conflict)
+    await flush()
+    click(root, '.post-topline-right button')
+    await nextTick()
+    expect(root.querySelector('[role=dialog]')).not.toBeNull()
+  })
+
+  it('保存中的回复不能被另一条编辑或取消替换，续期后的冲突保留原输入并允许重试', async () => {
+    listForumReplies.mockReturnValueOnce({ success: true, data: [...replies('A').data, ...replies('B').data] })
+    const pending = deferred()
+    updateForumReply.mockReturnValueOnce(pending.promise)
+    const { root, auth } = await visit()
+    click(root, '#reply-A .reply-self-actions button')
+    await nextTick()
+    await typeInto(root, '.reply-edit-input', '回复修订')
+    click(root, '.reply-edit-actions button')
+    await nextTick()
+    click(root, '.reply-edit-actions button:last-child')
+    click(root, '#reply-B .reply-self-actions button')
+    auth.applyAuthSession(token('author'), true)
+    pending.resolve(conflict)
+    await flush()
+    expect(ElMessage.error).toHaveBeenCalledWith(conflict.message)
+    expect(ElMessage.success).not.toHaveBeenCalled()
+    expect(root.querySelector<HTMLInputElement>('#reply-A .reply-edit-input')?.value).toBe('回复修订')
+    expect(root.querySelector('#reply-B .reply-body')?.textContent).toBe('回复B')
+    updateForumReply.mockResolvedValueOnce({ success: true, data: { ...replies('A').data[0], body: '回复修订' } })
+    click(root, '.reply-edit-actions button')
+    await flush()
+    expect(updateForumReply).toHaveBeenCalledTimes(2)
+    expect(root.querySelector('#reply-A .reply-body')?.textContent).toBe('回复修订')
+  })
+
+  it.each([
+    ['作者删帖', '.post-topline-right button:last-child', deleteForumPost],
+    ['作者删回复', '.reply-self-actions button:last-child', deleteForumReply],
+    ['版主删回复', '.reply-mod button', deleteForumReply],
+  ] as const)('%s遇到冲突保留帖子、回复和评论数，过期响应不提示', async (label, selector, remove) => {
+    const busy = { success: false, code: 'TARGET_BUSY', message: '目标正在处理中，请稍后重试' }
+    ElMessageBox.confirm.mockResolvedValue('confirm')
+    remove.mockResolvedValueOnce(busy)
+    const { root, check, router } = await visit(label === '版主删回复')
+    click(root, selector)
+    await flush()
+    expect(ElMessage.error).toHaveBeenCalledWith(busy.message)
+    expect(ElMessage.success).not.toHaveBeenCalled()
+    check('A')
+    expect(root.querySelector('.post-stats')?.textContent).toContain('评 1')
+    expect(router.currentRoute.value.path).toBe('/posts/A')
+
+    const pending = deferred()
+    remove.mockReturnValueOnce(pending.promise)
+    click(root, selector)
+    await flush()
+    expect(remove).toHaveBeenCalledTimes(2)
+    localStorage.setItem('jissweb.session.generation', 'another-tab')
+    pending.resolve(conflict)
+    await flush()
+    expect(ElMessage.error).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['换号', '同账号重新登录', '跨标签页切换'])('%s后旧回复编辑冲突不提示', async change => {
+    const pending = deferred()
+    updateForumReply.mockReturnValueOnce(pending.promise)
+    const { root, auth } = await visit()
+    click(root, '.reply-self-actions button')
+    await nextTick()
+    click(root, '.reply-edit-actions button')
+    expect(updateForumReply).toHaveBeenCalledOnce()
+    if (change === '跨标签页切换') localStorage.setItem('jissweb.session.generation', 'another-tab')
+    else auth.applyAuthSession(token(change === '换号' ? 'other' : 'author'))
+    pending.resolve(conflict)
+    await flush()
+    expect(ElMessage.error).not.toHaveBeenCalled()
+  })
+})
+
+function comments(root: HTMLElement) {
+  return root.querySelectorAll('.post-stats .stat-text')[1].textContent
+}
+
+const pendingReply = { ...replies('R').data[0], pendingReview: true }
+const publishedReply = { ...replies('R').data[0], state: 'published' }
+
+describe('公开评论数与待审回复', () => {
+  it.each([
+    [pendingReply, '评 1', true],
+    [publishedReply, '评 2', false],
+  ] as const)('提交后按公开状态计数 %#', async (reply, expected, pending) => {
+    const { root, write } = await visit()
+    createForumReply.mockResolvedValueOnce({ success: true, data: reply })
+    listForumReplies.mockResolvedValueOnce({ success: true, data: [...replies('A').data, reply] })
+    await write()
+    click(root, '.reply-submit')
+    await flush()
+    expect(comments(root)).toBe(expected)
+    expect(root.querySelector('#reply-R')?.textContent?.includes('待审')).toBe(pending)
+  })
+
+  it('提交回复后迟到的列表不能把已重新转为待审的旧回复恢复成公开', async () => {
+    const { root, write } = await visit()
+    const refresh = deferred()
+    createForumReply.mockResolvedValueOnce({ success: true, data: publishedReply })
+    listForumReplies.mockReturnValueOnce(refresh.promise)
+    await write()
+    click(root, '.reply-submit')
+    await flush()
+    click(root, '#reply-A .reply-self-actions button')
+    await nextTick()
+    updateForumReply.mockResolvedValueOnce({ success: true, data: { ...pendingReply, id: 'A' } })
+    click(root, '.reply-edit-actions button')
+    await flush()
+    refresh.resolve({ success: true, data: [...replies('A').data, publishedReply] })
+    await flush()
+    expect(comments(root)).toBe('评 1')
+    expect(root.querySelector('#reply-A')?.textContent).toContain('待审')
+    expect(root.querySelector('#reply-R')).not.toBeNull()
+  })
+
+  it('提交待审回复成功但刷新失败仍能看到原列表和新回复', async () => {
+    const { root, write, check } = await visit()
+    createForumReply.mockResolvedValueOnce({ success: true, data: pendingReply })
+    listForumReplies.mockRejectedValueOnce(new Error('列表不可用'))
+    await write()
+    click(root, '.reply-submit')
+    await flush()
+    check('A')
+    expect(root.querySelector('#reply-R')?.textContent).toContain('待审')
+    expect(comments(root)).toBe('评 1')
+  })
+
+  it.each([
+    [false, pendingReply, '评 1'],
+    [true, { ...publishedReply, state: 'pending_review' }, '评 1'],
+    [false, publishedReply, '评 0'],
+    [true, publishedReply, '评 0'],
+  ] as const)('作者或版主成功删除时只扣公开回复 %#', async (moderator, reply, expected) => {
+    ElMessageBox.confirm.mockResolvedValueOnce('confirm')
+    deleteForumReply.mockResolvedValueOnce({ success: true })
+    listForumReplies.mockResolvedValueOnce({ success: true, data: [reply] })
+    const { root } = await visit(moderator)
+    if (expected === '评 1') expect.soft(root.querySelector('#reply-R')?.textContent).toContain('待审')
+    click(root, moderator ? '.reply-mod button' : '.reply-self-actions button:last-child')
+    await flush()
+    expect(deleteForumReply).toHaveBeenCalledWith('A', 'R')
+    expect(root.querySelector('#reply-R')).toBeNull()
+    expect(comments(root)).toBe(expected)
+  })
+
+  it.each([
+    [publishedReply, pendingReply, '评 0'],
+    [pendingReply, pendingReply, '评 1'],
+    [publishedReply, publishedReply, '评 1'],
+    [pendingReply, publishedReply, '评 2'],
+  ] as const)('编辑按前后公开状态之差更新评论数和标记 %#', async (before, after, expected) => {
+    listForumReplies.mockResolvedValueOnce({ success: true, data: [before] })
+    updateForumReply.mockResolvedValueOnce({ success: true, data: after })
+    const { root } = await visit()
+    click(root, '.reply-self-actions button')
+    await nextTick()
+    click(root, '.reply-edit-actions button')
+    await flush()
+    expect(comments(root)).toBe(expected)
+    expect(root.querySelector('#reply-R')?.textContent?.includes('待审')).toBe(after === pendingReply)
+  })
+
+  it.each([true, false])('本地回复仅在纯本地帖子计数 %#', async localPost => {
+    const { root, write, go } = await visit()
+    if (localPost) {
+      saveLocalPost('author', {
+        id: 'local:p', authorId: 'author', title: '本地主帖', body: '正文', excerpt: '正文',
+        createdAtUtc: '2026-01-01T00:00:00Z', board: '默认', boardId: 'general', tags: [], state: 'local',
+      })
+      await go('local:p')
+    } else {
+      createForumReply.mockResolvedValueOnce({ success: true, data: { id: 'local:r', localOnly: true } })
+    }
+    await write()
+    click(root, '.reply-submit')
+    await flush()
+    expect(comments(root)).toBe('评 1')
+    ElMessageBox.confirm.mockResolvedValueOnce('confirm')
+    click(root, '[id^="reply-local:"] .reply-self-actions button:last-child')
+    await flush()
+    expect(root.querySelector('[id^="reply-local:"]')).toBeNull()
+    expect(comments(root)).toBe(localPost ? '评 0' : '评 1')
+    expect(deleteForumReply).not.toHaveBeenCalled()
   })
 })

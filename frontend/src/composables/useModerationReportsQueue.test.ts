@@ -109,6 +109,21 @@ describe('举报队列切换', () => {
 })
 
 describe('举报上下文', () => {
+  it.each([
+    ['pending_review', 'p1', 'pending_review'],
+    ['published', 'p1', 'published'],
+    ['published', 'p2', undefined],
+    [undefined, 'p1', undefined],
+  ] as const)('治理操作仅使用当前工单对应的回复状态 %#', async (state, postId, expected) => {
+    const reply = { ...first, targetType: 'reply', targetId: 'reply1' }
+    api.getModForumReply.mockResolvedValueOnce(state
+      ? { success: true, data: { id: 'reply1', postId, body: '回复', state } }
+      : fail)
+    queue.toggleReportRow(reply)
+    await flush()
+    expect(queue.reportContextForRow(reply).replyState).toBe(expected)
+  })
+
   it('受理后保留可见工单并重读上下文，旧预览不能覆盖新预览', async () => {
     const earlier = delayed()
     api.getForumPost.mockReturnValueOnce(earlier.promise)

@@ -27,9 +27,13 @@ vi.mock('@/composables/usePostGovernance', () => ({
 vi.mock('@/composables/useCurrentUser', () => ({
   useCurrentUser: () => ({ canModerate: ref(true), userId }),
 }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ forumRole: 'admin' }) }))
+const currentSession = vi.hoisted(() => vi.fn(() => true))
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({ forumRole: 'admin', sessionVersion: 1, isCurrentSession: currentSession }),
+}))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
-vi.mock('element-plus', () => ({ ElMessage: { success, error: vi.fn() } }))
+const error = vi.hoisted(() => vi.fn())
+vi.mock('element-plus', () => ({ ElMessage: { success, error } }))
 vi.mock('@/utils/moderationForumConfirm', () => ({
   confirmDeleteModerationForumPost: confirmDelete,
   confirmDeleteModerationForumReply: confirmDelete,
@@ -51,26 +55,27 @@ let unmount: () => void
 afterEach(() => {
   unmount()
   userId.value = 'moderator'
-  for (const mock of [fetchPost, confirmDelete, remove, push, success]) mock.mockReset()
+  for (const mock of [fetchPost, confirmDelete, remove, push, success, error, currentSession]) mock.mockReset()
   request.mockReset()
   changePost.mockReset()
 })
 
-async function mountAudit(view: 'feed' | 'post' | 'report' | 'panel') {
+async function mountAudit(view: 'feed' | 'post' | 'report' | 'panel', replyState?: string) {
   fetchPost.mockImplementation(async (id: string) => ({ success: true, data: { id, comments: 2 } }))
   confirmDelete.mockResolvedValue(true)
   remove.mockResolvedValue({ success: true })
+  const onPostUpdated = vi.fn()
   const onPostDeleted = vi.fn()
   const onReplyDeleted = vi.fn()
   const focusReplyId = ref<string>()
-  const reportContext = view === 'report' ? { reportId: 'r1', onPostUpdated: vi.fn() } : undefined
+  const reportContext = view === 'report' ? { reportId: 'r1', replyState, onPostUpdated: vi.fn() } : undefined
   const root = document.createElement('div')
   const postId = ref('a')
   const app = createApp({
     render: () => view === 'feed'
       ? h(ModerationAuditFeedView)
       : h(ForumPostGovernancePanel, {
-        postId: postId.value, focusReplyId: focusReplyId.value, reportContext, onPostDeleted, onReplyDeleted,
+        postId: postId.value, focusReplyId: focusReplyId.value, reportContext, onPostDeleted, onReplyDeleted, onPostUpdated,
       }),
   })
   const pending: ((value: unknown) => void)[] = []
@@ -105,7 +110,7 @@ async function mountAudit(view: 'feed' | 'post' | 'report' | 'panel') {
   if (view === 'post') click('操作记录')
   await nextTick()
   const filter = () => root.querySelector('input')!.click()
-  return { root, click, postId, filter, pending, reportContext, focusReplyId, onPostDeleted, onReplyDeleted }
+  return { root, click, postId, filter, pending, reportContext, focusReplyId, onPostDeleted, onReplyDeleted, onPostUpdated }
 }
 
 describe.each(['feed', 'post'] as const)('%s 审计查询', (view) => {
@@ -222,6 +227,29 @@ function delayResult(mock: ReturnType<typeof vi.fn>) {
 }
 
 describe('治理面板的操作目标', () => {
+  it.each(['删帖', '删除该回复'])('%s冲突不移动工单或减少评论数，换号后不提示', async label => {
+    const { click, focusReplyId, onPostDeleted, onReplyDeleted, onPostUpdated } = await mountAudit('report')
+    focusReplyId.value = 'reply'
+    await nextTick()
+    const busy = { success: false, code: 'TARGET_BUSY', message: '目标正在处理中，请稍后重试' }
+    remove.mockResolvedValueOnce(busy)
+    click(label)
+    await flush()
+    expect(error).toHaveBeenCalledWith(busy.message)
+    expect(success).not.toHaveBeenCalled()
+    expect(onPostDeleted).not.toHaveBeenCalled()
+    expect(onReplyDeleted).not.toHaveBeenCalled()
+    expect(onPostUpdated).not.toHaveBeenCalled()
+    const finish = delayResult(remove)
+    click(label)
+    await flush()
+    expect(remove).toHaveBeenCalledTimes(2)
+    currentSession.mockReturnValue(false)
+    finish(busy)
+    await flush()
+    expect(error).toHaveBeenCalledTimes(1)
+  })
+
   it.each(['切换帖子', '切换账号', '卸载面板'])('%s后确认旧弹窗不删帖', async (change) => {
     const { click, postId } = await mountAudit('panel')
     const finish = delayResult(confirmDelete)
@@ -298,6 +326,17 @@ describe('治理面板的操作目标', () => {
     click('删帖')
     await flush()
     expect(push).toHaveBeenCalledWith('/')
+  })
+
+  it.each(['published', 'pending_review', 'deleted', undefined])('删除举报回复后仅对已确认的公开回复扣评论数 %s', async state => {
+    const { click, onPostUpdated, onReplyDeleted, focusReplyId } = await mountAudit('report', state)
+    focusReplyId.value = 'reply'
+    await nextTick()
+    click('删除该回复')
+    await flush()
+    expect(onReplyDeleted).toHaveBeenCalledWith('reply')
+    if (state === 'published') expect(onPostUpdated).toHaveBeenCalledWith({ comments: 1 })
+    else expect(onPostUpdated).not.toHaveBeenCalled()
   })
 
   it('当前举报回复删除成功只通知原工单', async () => {

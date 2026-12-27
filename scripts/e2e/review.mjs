@@ -4,12 +4,14 @@ const expect = assertion.configure({ timeout: 15_000 })
 const button = (root, name) => root.getByRole('button', { name, exact: true })
 const keep = '读者提交的第一条回复'
 const remove = '读者提交的第二条回复'
+const pending = '读者稍后会撤回的第三条回复'
+const edited = '已经修改但仍然需要复审的回复'
 
 // The isolated stack has no external classifier. Publish real replies from the reader
 // account, then simulate only the classifier's two outcomes in the throwaway database.
 export async function prepareReview(page, { query }) {
   const form = page.locator('.reply-form')
-  for (const body of [keep, remove]) {
+  for (const body of [keep, remove, pending]) {
     await form.locator('textarea').fill(body)
     await button(form, '发表回复').click()
     await expect(page.locator('.reply-row').filter({ hasText: body })).toHaveCount(1)
@@ -17,7 +19,9 @@ export async function prepareReview(page, { query }) {
   expect(query(`
     const model = db.getSiblingDB('jissweb_model')
     const post = model.forum_posts.findOne({State:'published'})
-    if (post.CommentCount !== 2) throw new Error('Expected two public replies')
+    if (post.CommentCount !== 3) throw new Error('Expected three public replies')
+    model.forum_replies.updateOne({PostId:post._id, Body:${JSON.stringify(pending)}}, {$set:{State:'pending_review'}})
+    model.forum_posts.updateOne({_id:post._id}, {$inc:{CommentCount:-1}})
     const bodies = ${JSON.stringify([keep, remove])}
     const rows = bodies.map((body, index) => {
       const reply = model.forum_replies.findOne({PostId:post._id, Body:body, State:'published'})
@@ -32,7 +36,31 @@ export async function prepareReview(page, { query }) {
     model.forum_moderation_queue.insertMany(rows)
     model.forum_moderation_queue.countDocuments({})
   `)).toBe('2')
-  console.log('PASS reader submitted two replies and isolated review fixtures are ready')
+  await page.reload()
+  const count = page.locator('.stat-text').filter({ hasText: '评 1' })
+  const ownPending = page.locator('.reply-row').filter({ hasText: pending })
+  await expect(count).toBeVisible()
+  await expect(ownPending).toContainText(/待审|复审/)
+  await button(ownPending, '编辑').click()
+  const editor = page.getByPlaceholder('编辑回复内容…')
+  await editor.fill(edited)
+  await button(page.locator('.reply-edit-actions'), '保存').click()
+  const changed = page.locator('.reply-row').filter({ hasText: edited })
+  await expect(changed).toContainText(/待审|复审/)
+  await expect(count).toBeVisible()
+  await page.reload()
+  await expect(changed).toContainText(/待审|复审/)
+  await button(changed, '删除').click()
+  await button(page.locator('.el-message-box'), '删除').click()
+  await expect(changed).toHaveCount(0)
+  await expect(count).toBeVisible()
+  expect(query(`
+    const model = db.getSiblingDB('jissweb_model')
+    const post = model.forum_posts.findOne({State:'published'})
+    if (post.CommentCount !== 1) throw new Error('Deleting a pending reply changed the public count')
+    model.forum_replies.countDocuments({PostId:post._id, Body:${JSON.stringify(edited)}, State:'deleted'})
+  `)).toBe('1')
+  console.log('PASS reader edited and withdrew one pending reply without changing public count')
 }
 
 export async function reviewReplies(page, { base, query }, postId) {
