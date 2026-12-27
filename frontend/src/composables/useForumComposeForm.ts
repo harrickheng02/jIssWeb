@@ -117,6 +117,7 @@ export function useForumComposeForm(opts: {
   }
 
   async function submitCompose() {
+    if (composeSubmitting.value || composeSavingDraft.value) return
     const title = composeTitle.value.trim()
     const body = composeBody.value.trim()
 
@@ -254,6 +255,7 @@ export function useForumComposeForm(opts: {
   }
 
   async function saveDraft() {
+    if (composeSubmitting.value || composeSavingDraft.value) return
     const title = composeTitle.value.trim()
     const body = composeBody.value.trim()
     if (!title) {

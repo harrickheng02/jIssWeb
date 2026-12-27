@@ -37,6 +37,71 @@ async function checkHeader(page, signedIn) {
   }
 }
 
+async function exerciseHeader(page, base) {
+  const original = page.viewportSize()
+  const header = page.locator('header.topbar')
+  const avatar = button(header, '账号菜单')
+  const profile = header.getByRole('link', { name: '个人中心' })
+  try {
+    await page.setViewportSize({ width: 390, height: 850 })
+    await avatar.press('Enter')
+    await expect(profile).toBeVisible()
+    await page.keyboard.press('Tab')
+    await expect(profile).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(avatar).toBeFocused()
+    await expect(profile).toBeHidden()
+    await avatar.tap()
+    await expect(profile).toBeVisible()
+    await header.tap({ position: { x: 4, y: 4 } })
+    await expect(profile).toBeHidden()
+    // The header on a detail page should open the existing home editor directly.
+    await button(header, '发帖').tap()
+    const dialog = page.getByRole('dialog', { name: '发帖' })
+    await expect(dialog).toBeVisible()
+    await expect(page).toHaveURL(base + '/')
+    const box = await dialog.boundingBox()
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(390)
+    await button(dialog, '取消').click()
+    await expect(dialog).toBeHidden()
+    await button(header, '板块').tap()
+    const boards = page.getByLabel('板块分类')
+    await expect(boards).toBeVisible()
+    const [filtered] = await Promise.all([
+      page.waitForResponse(res => {
+        const url = new URL(res.url())
+        return url.pathname === '/api/forum/posts' && url.searchParams.get('pageSize') === '20' &&
+          url.searchParams.has('boardId') && !url.searchParams.has('sort')
+      }),
+      boards.getByRole('button').nth(1).tap(),
+    ])
+    expect(filtered.ok()).toBe(true)
+    const board = new URL(filtered.url()).searchParams.get('boardId')
+    await expect(boards).toBeHidden()
+    const [hot] = await Promise.all([
+      page.waitForResponse(res => {
+        const url = new URL(res.url())
+        return url.pathname === '/api/forum/posts' && url.searchParams.get('pageSize') === '20' &&
+          url.searchParams.get('sort') === 'hot'
+      }),
+      button(header, '热门').tap(),
+    ])
+    expect(hot.ok()).toBe(true)
+    expect(new URL(hot.url()).searchParams.get('boardId')).toBe(board)
+    await expect(button(page.locator('.filter-list'), '热门')).toHaveAttribute('aria-pressed', 'true')
+    const search = header.getByPlaceholder('搜索帖子')
+    await search.fill('社区')
+    await search.press('Enter')
+    await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe('社区')
+    await button(header, '首页').tap()
+    await expect(search).toHaveValue('')
+    console.log('PASS account keyboard and touch, editor, boards, hot and search')
+  } finally {
+    await page.setViewportSize(original)
+  }
+}
+
 async function register(page, { base, verification }, address = email) {
   await page.goto(base + '/auth')
   await page.getByRole('tab', { name: '注册' }).click()
@@ -195,7 +260,7 @@ await withStack(async stack => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
   const errors = []
   try {
-    const context = await browser.newContext({ viewport: { width: 1360, height: 900 } })
+    const context = await browser.newContext({ hasTouch: true, viewport: { width: 1360, height: 900 } })
     context.setDefaultTimeout(15_000)
     context.on('page', page => {
       page.on('pageerror', error => errors.push(error.name))
@@ -213,8 +278,11 @@ await withStack(async stack => {
     await register(page, stack)
     await checkHeader(page, true)
     const postId = await publish(page)
+    await exerciseHeader(page, stack.base)
     await checkLogout(page, stack, true)
     await checkHeader(page, false)
+    await button(page.locator('header.topbar'), '发帖').click()
+    await expect(page).toHaveURL(stack.base + '/auth')
     await register(page, stack, 'reader@example.test')
     await report(page)
     await checkLogout(page, stack, true)

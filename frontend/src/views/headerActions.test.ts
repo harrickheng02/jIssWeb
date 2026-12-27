@@ -1,0 +1,176 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createApp, h, nextTick } from 'vue'
+import { createPinia, disposePinia } from 'pinia'
+import { RouterView, createMemoryHistory, createRouter } from 'vue-router'
+import ElementPlus from 'element-plus'
+import { useAuthStore } from '@/stores/auth'
+import AppHeader from '@/components/layout/AppHeader.vue'
+import HomeView from './HomeView.vue'
+
+const api = vi.hoisted(() => ({
+  getForumInit: vi.fn(),
+  listForumPosts: vi.fn(),
+  getForumTagSuggest: vi.fn(),
+  createForumPost: vi.fn(),
+  createDraft: vi.fn(),
+}))
+vi.mock('@/api/clients', () => ({
+  ...api,
+  getMe: async () => ({ success: false }),
+  getForumPopularTags: async () => ({ success: true, data: [] }),
+}))
+vi.mock('@/components/layout/HeaderUserMenu.vue', () => ({ default: () => null }))
+vi.mock('@/components/layout/TopbarSearch.vue', () => ({ default: () => null }))
+vi.mock('@/composables/useNotificationBadge', () => ({ useNotificationBadge: () => ({ unreadCount: 0 }) }))
+vi.mock('@/components/forum/ForumPostListCard.vue', () => ({ default: () => null }))
+
+let teardown: () => void
+afterEach(() => {
+  teardown()
+  vi.resetAllMocks()
+})
+
+async function mount(path: string, signedIn = true) {
+  sessionStorage.clear()
+  localStorage.clear()
+  const stub = { render: () => null }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', name: 'home', component: HomeView },
+      { path: '/posts/:id', name: 'post-detail', component: stub },
+      { path: '/auth', name: 'auth', component: stub },
+      { path: '/notifications', component: stub },
+    ],
+  })
+  const posts = { items: [], totalCount: 0 }
+  api.getForumInit.mockResolvedValue({
+    success: true,
+    data: { boards: [{ id: 'tech', title: '技术' }], announcements: [], popularTags: [], posts },
+  })
+  api.listForumPosts.mockResolvedValue({ success: true, data: posts })
+  api.getForumTagSuggest.mockResolvedValue({ success: true, data: [] })
+  const root = document.createElement('div')
+  document.body.appendChild(root)
+  const pinia = createPinia()
+  const app = createApp({ render: () => [h(AppHeader), h(RouterView)] })
+  app.use(pinia).use(ElementPlus)
+  if (signedIn) useAuthStore(pinia).applyAuthSession('header.' + btoa('{"sub":"member"}') + '.sig')
+  await router.push(path)
+  app.use(router)
+  app.mount(root)
+  teardown = () => {
+    app.unmount()
+    disposePinia(pinia)
+    root.remove()
+  }
+  await nextTick()
+  const click = (name: string, selector = 'header') => {
+    const button = [...document.querySelectorAll<HTMLButtonElement>(selector + ' button')]
+      .find(el => el.textContent?.trim() === name)
+    expect(button, name).toBeDefined()
+    button!.click()
+  }
+  return { root, router, click }
+}
+
+const dialog = () => document.querySelector('[role=dialog][aria-label="发帖"]')
+const hot = (root: HTMLElement) => root.querySelector('.filter-list button[aria-pressed=true]')?.textContent
+const detail = '/posts/123'
+
+describe.each(['/', detail])('在 %s 使用页头', path => {
+  it('访客发帖跳转登录，不打开编辑器', async () => {
+    const { click, router } = await mount(path, false)
+    click('发帖')
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('auth'))
+    expect(api.getForumTagSuggest).not.toHaveBeenCalled()
+  })
+
+  it('登录后一次点击即可发帖，重复点击不清空已输入内容', async () => {
+    const { click, router } = await mount(path)
+    click('发帖')
+    await vi.waitFor(() => expect(dialog()?.querySelector('textarea')).toBeTruthy())
+    expect(router.currentRoute.value.name).toBe('home')
+    const title = dialog()!.querySelector('input[maxlength="200"]') as HTMLInputElement
+    title.value = '草稿标题'
+    title.dispatchEvent(new Event('input', { bubbles: true }))
+    click('发帖')
+    await nextTick()
+    expect(title.value).toBe('草稿标题')
+    expect(api.getForumTagSuggest).toHaveBeenCalledTimes(1)
+    expect(api.createForumPost).not.toHaveBeenCalled()
+    expect(api.createDraft).not.toHaveBeenCalled()
+  })
+
+  it('板块入口定位现有分类，选择后更新主列表', async () => {
+    const { click, root } = await mount(path)
+    click('板块')
+    await vi.waitFor(() => expect(document.activeElement?.closest('.left-panel')).toBeTruthy())
+    click('技术', '.left-panel')
+    await nextTick()
+    expect(api.listForumPosts).toHaveBeenCalledWith(1, 20, 'tech', undefined, undefined, undefined, undefined)
+    expect(root.querySelector('.sidebar-btn[aria-pressed=true]')?.textContent).toContain('技术')
+  })
+
+  it('热门复用首页筛选，重复点击不重复获取列表', async () => {
+    const { click, root } = await mount(path)
+    click('热门')
+    await vi.waitFor(() => expect(hot(root)).toBe('热门'))
+    click('热门')
+    await nextTick()
+    expect(api.getForumInit).toHaveBeenCalledTimes(1)
+    const main = api.listForumPosts.mock.calls.filter(([, size]) => size === 20)
+    if (path === detail) {
+      expect(api.getForumInit.mock.calls[0][0].sort).toBe('hot')
+      expect(main).toHaveLength(0)
+    } else {
+      expect(main).toHaveLength(1)
+      expect(main[0][5]).toBe('hot')
+    }
+  })
+})
+
+it('保留关键词、板块、标签与关键词优先提示', async () => {
+  const { click, root } = await mount('/?q=vue&tag=router')
+  click('技术', '.left-panel')
+  await nextTick()
+  click('热门')
+  await vi.waitFor(() => expect(hot(root)).toBe('热门'))
+  expect(root.textContent).toContain('搜索结果按发布时间排序')
+  expect(api.listForumPosts).toHaveBeenCalledWith(1, 20, 'tech', 'vue', 'router', 'hot', undefined)
+})
+
+it('从详情页返回时取消了导航，随后回首页不会自动打开编辑器', async () => {
+  const { click, router } = await mount(detail)
+  const abort = router.beforeEach(() => false)
+  const settled = vi.fn()
+  router.afterEach(settled)
+  click('发帖')
+  await vi.waitFor(() => expect(settled).toHaveBeenCalled())
+  abort()
+  await router.push('/')
+  await nextTick()
+  expect(api.getForumTagSuggest).not.toHaveBeenCalled()
+})
+
+it.each(['保存草稿', '发布'])('%s 进行中禁止连点和交叉写入', async action => {
+  const { click } = await mount(action === '发布' ? detail : '/')
+  if (action === '发布') click('发帖')
+  else click('立即发帖', '.composer-card')
+  await vi.waitFor(() => expect(dialog()?.querySelector('textarea')).toBeTruthy())
+  for (const field of dialog()!.querySelectorAll<HTMLInputElement>('input[maxlength="200"],textarea')) {
+    field.value = '已填写的内容'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  api.createDraft.mockImplementation(() => new Promise(() => {}))
+  api.createForumPost.mockImplementation(() => new Promise(() => {}))
+  click(action, '[role=dialog]')
+  click('保存草稿', '[role=dialog]')
+  click('发布', '[role=dialog]')
+  const publishing = action === '发布'
+  const write = publishing ? api.createForumPost : api.createDraft
+  expect(write).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    title: '已填写的内容', body: '已填写的内容', boardId: 'tech',
+  }))
+  expect(publishing ? api.createDraft : api.createForumPost).not.toHaveBeenCalled()
+})

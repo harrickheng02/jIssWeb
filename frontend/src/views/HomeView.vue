@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { useHomeActions } from '@/stores/homeActions'
 import { useForumBoards } from '@/composables/useForumBoards'
 import { useForumComposeForm } from '@/composables/useForumComposeForm'
 import { useForumHomeFeed, type ForumFeedSort } from '@/composables/useForumHomeFeed'
@@ -17,7 +18,11 @@ const hotSidebarPageSize = 8
 
 const router = useRouter()
 const { isLoggedIn } = useCurrentUser()
-const activeFilter = ref<ForumFeedSort>('latest')
+const homeActions = useHomeActions()
+const activeFilter = ref<ForumFeedSort>(homeActions.pending?.type === 'hot' ? 'hot' : 'latest')
+const boardsOpen = ref(false)
+const boardPanel = ref<HTMLElement>()
+const feedHead = ref<HTMLElement>()
 const activeSidebar = ref('all')
 
 const filters = [
@@ -66,6 +71,9 @@ const {
 watch(initBundle, (bundle) => {
   if (!bundle) return
   forumBoards.value = bundle.boards
+  if (composeOpen.value && !bundle.boards.some(b => b.id === composeBoardId.value)) {
+    composeBoardId.value = getDefaultComposeBoardId()
+  }
   announcements.value = bundle.announcements
   popularTags.value = bundle.popularTags
 })
@@ -139,8 +147,37 @@ function handleCreatePost() {
     void router.push('/auth')
     return
   }
-  openComposeDialog()
+  if (!composeOpen.value && !composeSavingDraft.value && !composeSubmitting.value) openComposeDialog()
 }
+
+async function reveal(target: HTMLElement | undefined) {
+  await nextTick()
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView({ block: 'start' })
+}
+
+function selectBoard(id: string) {
+  activeSidebar.value = id
+  if (boardsOpen.value) {
+    boardsOpen.value = false
+    void reveal(feedHead.value)
+  }
+}
+
+function applyHeaderAction() {
+  const action = homeActions.pending?.type
+  if (!action) return
+  homeActions.pending = null
+  boardsOpen.value = action === 'boards'
+  if (action === 'compose') handleCreatePost()
+  else if (action === 'boards') void reveal(boardPanel.value)
+  else {
+    activeFilter.value = 'hot'
+    void reveal(feedHead.value)
+  }
+}
+
+watch(() => homeActions.pending, applyHeaderAction, { flush: 'post' })
 
 function goPost(id: string) {
   void router.push({ name: 'post-detail', params: { id } })
@@ -155,6 +192,7 @@ watch(activeSidebar, () => {
 })
 
 onMounted(() => {
+  applyHeaderAction()
   void loadHotSidebar()
 })
 </script>
@@ -162,7 +200,7 @@ onMounted(() => {
 <template>
   <div class="forum-page">
     <main class="content-wrap">
-      <aside class="left-panel">
+      <aside ref="boardPanel" tabindex="-1" class="left-panel" :class="{ 'left-panel--open': boardsOpen }" aria-label="板块分类">
         <el-card shadow="never">
           <template #header>分类</template>
           <div class="sidebar-list">
@@ -172,7 +210,8 @@ onMounted(() => {
               :type="activeSidebar === item.id ? 'primary' : 'default'"
               plain
               class="sidebar-btn"
-              @click="activeSidebar = item.id"
+              :aria-pressed="activeSidebar === item.id"
+              @click="selectBoard(item.id)"
             >
               {{ item.label }}
             </el-button>
@@ -181,7 +220,7 @@ onMounted(() => {
       </aside>
 
       <section class="center-panel">
-        <div class="feed-head">
+        <div ref="feedHead" tabindex="-1" class="feed-head">
           <div class="feed-title">
             <h1>社区首页</h1>
             <p v-if="searchQuery">搜索结果按发布时间排序</p>
@@ -245,7 +284,7 @@ onMounted(() => {
           <el-button :disabled="page >= totalPages" @click="nextPage">下一页</el-button>
         </div>
 
-        <el-dialog v-model="composeOpen" title="发帖" width="520px" destroy-on-close>
+        <el-dialog v-model="composeOpen" title="发帖" width="min(520px, 100% - 2 * var(--space-md))" destroy-on-close>
           <el-form label-position="top">
             <el-form-item label="标题">
               <el-input v-model="composeTitle" maxlength="200" show-word-limit />
@@ -279,8 +318,8 @@ onMounted(() => {
           </el-form>
           <template #footer>
             <el-button @click="composeOpen = false">取消</el-button>
-            <el-button :loading="composeSavingDraft" @click="saveDraft">保存草稿</el-button>
-            <el-button type="primary" :loading="composeSubmitting" @click="submitCompose">发布</el-button>
+            <el-button :disabled="composeSubmitting" :loading="composeSavingDraft" @click="saveDraft">保存草稿</el-button>
+            <el-button type="primary" :disabled="composeSavingDraft" :loading="composeSubmitting" @click="submitCompose">发布</el-button>
           </template>
         </el-dialog>
       </section>
@@ -370,6 +409,11 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
+}
+
+.left-panel,
+.feed-head {
+  scroll-margin-block-start: calc(4 * var(--space-xl));
 }
 
 .sidebar-list,
@@ -566,6 +610,11 @@ onMounted(() => {
 
   .left-panel {
     order: 2;
+  }
+
+  .left-panel.left-panel--open {
+    display: flex;
+    order: -1;
   }
 
   .right-panel {

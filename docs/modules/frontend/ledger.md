@@ -31,6 +31,7 @@
 
 ## 进行中
 
+- [connect-header-actions](../../../openspec/changes/connect-header-actions/tasks.md) 页头发帖、板块和热门，账号键盘与触屏操作，导航时取消延迟搜索，保存和发布互斥。18 项定向测试、229 项全量前端测试及隔离 Chromium 通过，待 CI。
 - [compact-forum-header](../../../openspec/changes/compact-forum-header/tasks.md) 窄屏页头与组件清单。登录页头 276→97 像素，首页 JS 和 CSS 分文件 gzip 合计 414279→297970 字节，Vitest 211 项与隔离 Chromium 通过，待 CI。
 - [show-registration-quota-and-isolate-dashboard](../../../openspec/changes/show-registration-quota-and-isolate-dashboard/tasks.md) 注册余量与区间报表故障隔离。16 项组件测试、390 和 1370 像素宽 Chromium 验证通过，待 CI。
 - [keep-governance-context](../../../openspec/changes/keep-governance-context/tasks.md) 修复 #18 详情切换、删除确认与举报末页收缩。30 项新增回归，前端 194 项、受控 Chromium 与双账号真实本地服务通过，待 CI 与合并。

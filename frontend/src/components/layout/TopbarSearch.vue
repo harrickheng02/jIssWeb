@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
 import { firstQueryString } from '@/utils/routeQuery'
@@ -8,38 +8,33 @@ const route = useRoute()
 const router = useRouter()
 const keyword = ref('')
 
-function syncFromRoute() {
-  keyword.value = firstQueryString(route.query.q)
+let debounceTimer: ReturnType<typeof setTimeout> | undefined
+
+function cancelSearch() {
+  clearTimeout(debounceTimer)
+  debounceTimer = undefined
 }
 
-onMounted(() => syncFromRoute())
-watch(() => route.query.q, syncFromRoute)
+watch(() => route.fullPath, () => {
+  cancelSearch()
+  keyword.value = route.name === 'home' ? firstQueryString(route.query.q) : ''
+}, { immediate: true })
+onScopeDispose(cancelSearch)
 
-let debounceTimer: ReturnType<typeof setTimeout> | null = null
-
-function pushSearch() {
-  const t = keyword.value.trim()
+function submitImmediate() {
+  cancelSearch()
+  const q = keyword.value.trim()
   if (route.name === 'home') {
-    void router.replace({ path: '/', query: t ? { q: t } : {} })
-  } else {
-    void router.push({ name: 'home', query: t ? { q: t } : {} })
+    if (q === firstQueryString(route.query.q)) return
+    void router.replace({ name: 'home', query: { ...route.query, q: q || undefined } })
+  } else if (q) {
+    void router.push({ name: 'home', query: { q } })
   }
 }
 
 function scheduleSearch() {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => {
-    debounceTimer = null
-    pushSearch()
-  }, 300)
-}
-
-function submitImmediate() {
-  if (debounceTimer) {
-    clearTimeout(debounceTimer)
-    debounceTimer = null
-  }
-  pushSearch()
+  cancelSearch()
+  debounceTimer = setTimeout(submitImmediate, 300)
 }
 </script>
 
@@ -48,13 +43,16 @@ function submitImmediate() {
     <el-input
       v-model="keyword"
       class="search-input"
+      aria-label="搜索帖子"
       placeholder="搜索帖子"
       clearable
       @input="scheduleSearch"
       @keyup.enter="submitImmediate"
     >
       <template #suffix>
-        <el-icon class="search-suffix" @click.stop="submitImmediate"><Search /></el-icon>
+        <button type="button" class="search-suffix" aria-label="搜索" @click.stop="submitImmediate">
+          <el-icon><Search /></el-icon>
+        </button>
       </template>
     </el-input>
   </div>
@@ -74,6 +72,13 @@ function submitImmediate() {
 }
 
 .search-suffix {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
   cursor: pointer;
   color: var(--text-secondary);
 }
