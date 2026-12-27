@@ -31,6 +31,7 @@
 
 ## 进行中
 
+- [compact-forum-header](../../../openspec/changes/compact-forum-header/tasks.md) 窄屏页头与组件清单。登录页头 276→97 像素，首页 JS 和 CSS 分文件 gzip 合计 414279→297970 字节，Vitest 211 项与隔离 Chromium 通过，待 CI。
 - [show-registration-quota-and-isolate-dashboard](../../../openspec/changes/show-registration-quota-and-isolate-dashboard/tasks.md) 注册余量与区间报表故障隔离。16 项组件测试、390 和 1370 像素宽 Chromium 验证通过，待 CI。
 - [keep-governance-context](../../../openspec/changes/keep-governance-context/tasks.md) 修复 #18 详情切换、删除确认与举报末页收缩。30 项新增回归，前端 194 项、受控 Chromium 与双账号真实本地服务通过，待 CI 与合并。
 - [unify-browser-logout](../../../openspec/changes/unify-browser-logout/tasks.md) 统一个人设置与头像退出，覆盖会话切换、重开受限链接、迟到响应和通知页离开。前端 164 项与[隔离浏览器回归](../../../scripts/e2e/README.md)通过，待 PR 与 CI。

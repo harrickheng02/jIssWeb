@@ -74,7 +74,9 @@ jobs:
       - name: Unit tests
         run: npx vitest run
       - name: Build
-        run: npm run build
+        run: npm run build -- --manifest
+      - name: Report initial home JS and CSS sizes
+        run: node ../scripts/workflow/measure-home.mjs dist
 
   forum-journey:
     name: Browser (registration, forum, moderation and logout)
