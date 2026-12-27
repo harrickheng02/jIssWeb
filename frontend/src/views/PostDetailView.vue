@@ -103,6 +103,10 @@ onScopeDispose(() => {
   window.clearTimeout(highlightTimer)
 })
 const isCurrent = () => !disposed && route.params.id === postId && auth.sub === visitor
+function captureMutationSession() {
+  const version = auth.sessionVersion
+  return () => isCurrent() && auth.isCurrentSession(version)
+}
 const isAuthed = computed(() => Boolean(auth.token))
 const canModerate = computed(() => auth.canModerate)
 const isPostAuthor = computed(() => Boolean(auth.sub && post.value && auth.sub === post.value.authorId))
@@ -244,7 +248,38 @@ async function load() {
   await scrollToReplyQueryAnchor()
 }
 
+function isPendingReply(reply: ForumReply) {
+  return reply.pendingReview || reply.state === 'pending_review'
+}
+
+function isPublicReply(reply?: ForumReply) {
+  return Boolean(reply && !reply.localOnly && !isLocalContentId(reply.id) && !isPendingReply(reply)
+    && (!reply.state || reply.state === 'published'))
+}
+
+// 详情列表还包含作者本地回复和待审回复，不能用它的长度覆盖服务端公开数。
+function updateReplyCount(before?: ForumReply, after?: ForumReply) {
+  if (!post.value) return
+  const delta = Number(isPublicReply(after)) - Number(isPublicReply(before))
+  if (delta) post.value.comments = Math.max(0, post.value.comments + delta)
+}
+
+function replaceReply(updated: ForumReply) {
+  const before = replies.value.find(r => r.id === updated.id)
+  if (!before) return
+  updateReplyCount(before, updated)
+  replies.value = replies.value.map(r => r.id === updated.id ? updated : r)
+}
+
+function removeReply(reply: ForumReply) {
+  replies.value = replies.value.filter(r => r.id !== reply.id)
+  if (isLocalPost && post.value) post.value.comments = replies.value.length
+  else updateReplyCount(reply)
+}
+
 async function submitReply() {
+  const current = captureMutationSession()
+  if (submitting.value || !current()) return
   if (!isAuthed.value) {
     void router.push('/auth')
     return
@@ -276,36 +311,39 @@ async function submitReply() {
     }
 
     const res = await createForumReply(postId, text)
-    if (!isCurrent()) return
+    if (!current()) return
     if (!res.success) {
       ElMessage.error(res.code === 'FORUM_MUTED' ? formatForumMutedMessage(res) : (res.message ?? '回复失败'))
       return
     }
     replyBody.value = ''
     if (res.data?.localOnly) {
-      appendLocalReply(sub, {
+      const local = appendLocalReply(sub, {
         id: res.data.id,
         postId,
         body: text,
         authorId: sub,
         authorDisplayName: res.data.authorDisplayName,
       })
+      replies.value.push(localReplyToForumReply(local))
+    } else if (res.data) {
+      updateReplyCount(undefined, res.data)
+      replies.value.push(res.data)
     }
+    // 编辑、删除会替换列表，较早发出的刷新不能覆盖之后确认的变更。
+    const snapshot = replies.value
     try {
       const rr = await listForumReplies(postId)
-      if (!isCurrent()) return
+      if (!current() || snapshot !== replies.value) return
       if (rr.success && rr.data) {
         replies.value = mergeLocalRepliesIntoServerReplies(sub, postId, rr.data)
       }
     } catch {
-      if (!isCurrent()) return
-      replies.value = []
-    }
-    if (post.value && !res.data?.localOnly) {
-      post.value = { ...post.value, comments: post.value.comments + 1 }
+      if (!current()) return
+      ElMessage.warning('回复已提交，刷新回复列表失败')
     }
   } catch (e) {
-    if (!isCurrent()) return
+    if (!current()) return
     ElMessage.error(e instanceof Error ? e.message : '回复失败')
   } finally {
     submitting.value = false
@@ -360,21 +398,21 @@ function onGovernancePostUpdated(patch: Partial<ForumPostDetail>) {
 }
 
 async function confirmDeleteReply(reply: ForumReply) {
+  const current = captureMutationSession()
   if (!canModerate.value) return
   const ok = await confirmDeleteModerationForumReply()
-  if (!ok || !isCurrent()) return
+  if (!ok || !current()) return
 
   deleteReplyBusyId.value = reply.id
   try {
     // 走 /api/forum 直连 Model API；后端对版主会委派到软删逻辑
     const res = await deleteForumReply(postId, reply.id)
-    if (!isCurrent()) return
+    if (!current()) return
     if (!res.success) {
       ElMessage.error(res.message ?? '删除失败')
       return
     }
-    replies.value = replies.value.filter((x) => x.id !== reply.id)
-    if (post.value) post.value = { ...post.value, comments: Math.max(0, post.value.comments - 1) }
+    removeReply(reply)
     ElMessage.success('回复已删除')
     governancePanelRef.value?.refreshAuditIfOpen()
   } finally {
@@ -388,12 +426,13 @@ function resetReportDialog() {
 }
 
 async function handleDeletePost() {
+  const current = captureMutationSession()
   const ok = await ElMessageBox.confirm('确定要删除这篇帖子吗？删除后其他人将无法查看。', '删除帖子', {
     confirmButtonText: '删除',
     cancelButtonText: '取消',
     type: 'warning',
   }).catch(() => false)
-  if (!ok || !isCurrent()) return
+  if (!ok || !current()) return
   deletingPost.value = true
   try {
     if (isLocalPost) {
@@ -408,12 +447,12 @@ async function handleDeletePost() {
       return
     }
     const res = await deleteForumPost(postId)
-    if (!isCurrent()) return
+    if (!current()) return
     if (!res.success) { ElMessage.error(res.message ?? '删除失败'); return }
     ElMessage.success('帖子已删除')
     await router.push('/')
   } catch (e) {
-    if (!isCurrent()) return
+    if (!current()) return
     ElMessage.error(e instanceof Error ? e.message : '删除失败')
   } finally {
     deletingPost.value = false
@@ -421,12 +460,13 @@ async function handleDeletePost() {
 }
 
 async function handleDeleteReply(reply: ForumReply) {
+  const current = captureMutationSession()
   const ok = await ElMessageBox.confirm('确定要删除这条回复吗？', '删除回复', {
     confirmButtonText: '删除',
     cancelButtonText: '取消',
     type: 'warning',
   }).catch(() => false)
-  if (!ok || !isCurrent()) return
+  if (!ok || !current()) return
   deletingReplyId.value = reply.id
   try {
     if (isLocalContentId(reply.id)) {
@@ -436,19 +476,17 @@ async function handleDeleteReply(reply: ForumReply) {
         return
       }
       deleteLocalReply(sub, reply.id)
-      replies.value = replies.value.filter((r) => r.id !== reply.id)
-      if (post.value) post.value = { ...post.value, comments: Math.max(0, post.value.comments - 1) }
+      removeReply(reply)
       ElMessage.success('回复已删除')
       return
     }
     const res = await deleteForumReply(postId, reply.id)
-    if (!isCurrent()) return
+    if (!current()) return
     if (!res.success) { ElMessage.error(res.message ?? '删除失败'); return }
-    replies.value = replies.value.filter((r) => r.id !== reply.id)
-    if (post.value) post.value = { ...post.value, comments: Math.max(0, post.value.comments - 1) }
+    removeReply(reply)
     ElMessage.success('回复已删除')
   } catch (e) {
-    if (!isCurrent()) return
+    if (!current()) return
     ElMessage.error(e instanceof Error ? e.message : '删除失败')
   } finally {
     deletingReplyId.value = null
@@ -456,7 +494,7 @@ async function handleDeleteReply(reply: ForumReply) {
 }
 
 function handleEditPost() {
-  if (!post.value) return
+  if (composeSubmitting.value || !post.value) return
   openComposeDialogForEdit({
     id: post.value.id,
     title: post.value.title,
@@ -466,16 +504,20 @@ function handleEditPost() {
 }
 
 function startEditReply(reply: ForumReply) {
+  if (editReplyBusy.value) return
   editingReplyId.value = reply.id
   editReplyBody.value = reply.body
 }
 
 function cancelEditReply() {
+  if (editReplyBusy.value) return
   editingReplyId.value = null
   editReplyBody.value = ''
 }
 
 async function saveEditReply(reply: ForumReply) {
+  const current = captureMutationSession()
+  if (editReplyBusy.value || editingReplyId.value !== reply.id || !current()) return
   const newBody = editReplyBody.value.trim()
   if (!newBody) {
     ElMessage.warning('回复内容不能为空')
@@ -494,26 +536,24 @@ async function saveEditReply(reply: ForumReply) {
         ElMessage.error('编辑失败')
         return
       }
-      const idx = replies.value.findIndex((r) => r.id === reply.id)
-      if (idx !== -1) replies.value[idx] = localReplyToForumReply(updated)
+      replaceReply(localReplyToForumReply(updated))
       editingReplyId.value = null
       editReplyBody.value = ''
       ElMessage.success('回复已更新')
       return
     }
     const res = await updateForumReply(postId, reply.id, { body: newBody })
-    if (!isCurrent()) return
+    if (!current()) return
     if (!res.success || !res.data) {
       ElMessage.error(res.message ?? '编辑失败')
       return
     }
-    const idx = replies.value.findIndex((r) => r.id === reply.id)
-    if (idx !== -1) replies.value[idx] = res.data
+    replaceReply(res.data)
     editingReplyId.value = null
     editReplyBody.value = ''
     ElMessage.success('回复已更新')
   } catch (e) {
-    if (!isCurrent()) return
+    if (!current()) return
     ElMessage.error(e instanceof Error ? e.message : '编辑失败')
   } finally {
     editReplyBusy.value = false
@@ -558,7 +598,7 @@ watch(
             <div class="post-topline-right">
               <span class="post-time">{{ formatRelativeTime(post.publishedAtUtc) }}</span>
               <template v-if="isPostAuthor && post.state !== 'deleted'">
-                <el-button type="primary" link size="small" @click="handleEditPost">编辑</el-button>
+                <el-button type="primary" link size="small" :disabled="composeSubmitting" @click="handleEditPost">编辑</el-button>
                 <el-button
                   type="danger"
                   link
@@ -620,6 +660,7 @@ watch(
             <div class="reply-meta">
               <span class="reply-author">{{ forumAuthorLabel(r.authorDisplayName, r.authorId) }}</span>
               <div class="reply-meta-right">
+                <el-tag v-if="isPendingReply(r)" size="small" type="warning">待审</el-tag>
                 <span v-if="r.updatedAtUtc" class="reply-edited">已编辑</span>
                 <span class="reply-time">{{ formatRelativeTime(r.createdAtUtc) }}</span>
               </div>
@@ -628,6 +669,7 @@ watch(
             <template v-if="editingReplyId === r.id">
               <el-input
                 v-model="editReplyBody"
+                :readonly="editReplyBusy"
                 type="textarea"
                 :rows="4"
                 placeholder="编辑回复内容…"
@@ -635,14 +677,14 @@ watch(
               />
               <div class="reply-edit-actions">
                 <el-button type="primary" size="small" :loading="editReplyBusy" @click="saveEditReply(r)">保存</el-button>
-                <el-button size="small" @click="cancelEditReply">取消</el-button>
+                <el-button size="small" :disabled="editReplyBusy" @click="cancelEditReply">取消</el-button>
               </div>
             </template>
             <p v-else class="reply-body">{{ r.body }}</p>
 
             <div class="reply-actions" role="group" aria-label="本条回复的操作">
               <div v-if="auth.sub && auth.sub === r.authorId && editingReplyId !== r.id" class="reply-self-actions">
-                <el-button type="primary" link size="small" @click="startEditReply(r)">编辑</el-button>
+                <el-button type="primary" link size="small" :disabled="editReplyBusy" @click="startEditReply(r)">编辑</el-button>
                 <el-button type="danger" link size="small" :loading="deletingReplyId === r.id" @click="handleDeleteReply(r)">删除</el-button>
               </div>
               <div v-if="canModerate && auth.sub !== r.authorId" class="reply-mod">
@@ -681,7 +723,7 @@ watch(
 
     <!-- 帖子编辑对话框 -->
     <el-dialog v-model="composeOpen" title="编辑帖子" width="520px" destroy-on-close>
-      <el-form label-position="top">
+      <el-form label-position="top" :disabled="composeSubmitting">
         <el-form-item label="标题">
           <el-input v-model="composeTitle" maxlength="200" show-word-limit />
         </el-form-item>
@@ -912,6 +954,8 @@ watch(
 
 .reply-meta-right {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: baseline;
   gap: var(--space-sm);
 }

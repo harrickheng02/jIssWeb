@@ -448,35 +448,56 @@ public class ForumPostsController : ControllerBase
         if (!isAgent && _blockedWords.Evaluate(null, request.Body) != BlockedWordEvaluation.Pass)
             return BadRequest(ApiResult<ReplyDto>.Fail("内容含有违禁词汇", "BLOCKED_CONTENT"));
 
-        var now = DateTime.UtcNow;
-        await _replies.UpdateOneAsync(
-            x => x.Id == replyId,
-            Builders<ForumReplyRecord>.Update
-                .Set(x => x.Body, request.Body.Trim())
-                .Set(x => x.UpdatedAtUtc, now));
+        if (reply.PendingReviewCounts is { Count: > 0 })
+            return Conflict(ApiResult<ReplyDto>.Fail("该回复正在复审，请稍后重试", "TARGET_BUSY"));
 
-        // AI 版主阶段一：编辑后重新判定，只允许 published → pending_review 的单向降级；
-        // 已待审内容由运营者最终裁决，作者不能靠编辑自行「洗白」。
-        var replyModeration = await _moderation.EvaluateAsync(new ModerationRequest(
-            "reply", reply.Id, postId, post.Board, authorId, null, request.Body.Trim()));
-        if (replyModeration.Verdict is not null)
+        // Classify the proposed edit without publishing the body or enqueuing
+        // work for a version that may lose to a concurrent edit or deletion.
+        var body = request.Body.Trim();
+        var prepared = await _moderation.PrepareEditAsync(new ModerationRequest(
+            "reply", reply.Id, postId, post.Board, authorId, null, body));
+        var decision = prepared.Decision;
+        var hidden = reply.State == ForumContentStates.Published && decision.State == ForumContentStates.PendingReview;
+        var edit = Builders<ForumReplyRecord>.Update
+            .Set(x => x.Body, body)
+            .Set(x => x.UpdatedAtUtc, NextEditTime(reply.UpdatedAtUtc));
+        if (decision.Verdict is { } verdict)
+            edit = edit.Set(x => x.ModerationFlag, verdict.Verdict).Set(x => x.ModerationConfidence, verdict.Confidence);
+        // An author edit cannot release an already pending reply.
+        if (hidden) edit = edit.Set(x => x.State, ForumContentStates.PendingReview);
+
+        var original = Builders<ForumReplyRecord>.Filter.Where(x => x.Id == replyId && x.PostId == postId
+            && x.AuthorSubId == authorId && x.State == reply.State && x.UpdatedAtUtc == reply.UpdatedAtUtc);
+        var updated = await _replies.FindOneAndUpdateAsync(original & ForumPostFilters.ReplyCountSettled(), edit,
+            new FindOneAndUpdateOptions<ForumReplyRecord> { ReturnDocument = ReturnDocument.After });
+        if (updated is null)
         {
-            var replyUpdate = Builders<ForumReplyRecord>.Update
-                .Set(x => x.ModerationFlag, replyModeration.Verdict.Verdict)
-                .Set(x => x.ModerationConfidence, replyModeration.Verdict.Confidence);
-            if (reply.State == ForumContentStates.Published && replyModeration.State == ForumContentStates.PendingReview)
-            {
-                replyUpdate = replyUpdate.Set(x => x.State, ForumContentStates.PendingReview);
-                // 转入待审后不再计入公开评论数。
-                await _posts.UpdateOneAsync(
-                    x => x.Id == postId && x.CommentCount > 0,
-                    Builders<ForumPostRecord>.Update.Inc(x => x.CommentCount, -1));
-            }
-            await _replies.UpdateOneAsync(x => x.Id == replyId, replyUpdate);
+            if (await _replies.Find(original).AnyAsync())
+                return Conflict(ApiResult<ReplyDto>.Fail("该回复正在复审，请稍后重试", "TARGET_BUSY"));
+            return Conflict(ApiResult<ReplyDto>.Fail("回复已变更，请刷新后核对", "CONTENT_CHANGED"));
         }
 
-        var updated = await _replies.Find(x => x.Id == replyId).FirstOrDefaultAsync();
-        var names = await _authorNames.ResolveAsync(new[] { updated!.AuthorSubId });
+        var debited = hidden && (await _posts.UpdateOneAsync(x => x.Id == postId && x.CommentCount > 0,
+            Builders<ForumPostRecord>.Update.Inc(x => x.CommentCount, -1))).ModifiedCount == 1;
+        var queued = await TryQueueEditAsync(prepared, "reply", replyId);
+        if (!queued && hidden)
+        {
+            // Keep the gate's fail-open policy for this edit only. Never reopen
+            // content deleted, edited or reviewed after the conditional write.
+            updated = await _replies.FindOneAndUpdateAsync(x => x.Id == replyId && x.PostId == postId
+                    && x.UpdatedAtUtc == updated.UpdatedAtUtc && x.State == ForumContentStates.PendingReview,
+                Builders<ForumReplyRecord>.Update.Set(x => x.State, ForumContentStates.Published)
+                    .Set(x => x.ModerationFlag, reply.ModerationFlag).Set(x => x.ModerationConfidence, reply.ModerationConfidence),
+                new FindOneAndUpdateOptions<ForumReplyRecord> { ReturnDocument = ReturnDocument.After });
+            if (updated is null)
+                return Conflict(ApiResult<ReplyDto>.Fail("回复已变更，请刷新后核对", "CONTENT_CHANGED"));
+            if (debited) await _posts.UpdateOneAsync(x => x.Id == postId, Builders<ForumPostRecord>.Update.Inc(x => x.CommentCount, 1));
+        }
+        else if ((!queued || prepared.Decision.Enqueued) && !await _replies.Find(x => x.Id == replyId
+            && x.State == updated.State && x.UpdatedAtUtc == updated.UpdatedAtUtc).AnyAsync())
+            return Conflict(ApiResult<ReplyDto>.Fail("回复已变更，请刷新后核对", "CONTENT_CHANGED"));
+
+        var names = await _authorNames.ResolveAsync(new[] { updated.AuthorSubId });
         return Ok(ApiResult<ReplyDto>.Ok(ForumDtoMapping.ToReplyDto(updated, names)));
     }
 
@@ -539,29 +560,19 @@ public class ForumPostsController : ControllerBase
         if (reply is null || reply.State == "deleted")
             return NotFound(ApiResult<string>.Fail("未找到", "NOT_FOUND"));
 
-        if (!string.Equals(reply.AuthorSubId, sub, StringComparison.Ordinal))
-        {
-            if (IsModeratorOrAdmin())
-            {
-                var modOutcome = await _moderationDelete.TryDeleteReplyAsync(User, sub, replyId);
-                if (modOutcome == ModerationDeletionOutcome.Success)
-                    return Ok(ApiResult<string>.Ok("已删除"));
-                if (modOutcome == ModerationDeletionOutcome.NotFound)
-                    return NotFound(ApiResult<string>.Fail("未找到", "NOT_FOUND"));
-                return StatusCode(StatusCodes.Status403Forbidden, ApiResult<string>.Fail("无权删除", "FORBIDDEN"));
-            }
-            return StatusCode(StatusCodes.Status403Forbidden, ApiResult<string>.Fail("无权删除", "FORBIDDEN"));
-        }
+        var outcome = string.Equals(reply.AuthorSubId, sub, StringComparison.Ordinal)
+            ? await _moderationDelete.TryDeleteOwnReplyAsync(reply, sub)
+            : IsModeratorOrAdmin()
+                ? await _moderationDelete.TryDeleteReplyAsync(User, sub, replyId)
+                : ModerationDeletionOutcome.Forbidden;
 
-        var now = DateTime.UtcNow;
-        await _replies.UpdateOneAsync(x => x.Id == replyId, Builders<ForumReplyRecord>.Update
-            .Set(x => x.State, "deleted")
-            .Set(x => x.DeletedAtUtc, now)
-            .Set(x => x.DeletedBySub, sub));
-
-        await _posts.UpdateOneAsync(x => x.Id == postId, Builders<ForumPostRecord>.Update.Inc(x => x.CommentCount, -1));
-
-        return Ok(ApiResult<string>.Ok("已删除"));
+        if (outcome == ModerationDeletionOutcome.Success)
+            return Ok(ApiResult<string>.Ok("已删除"));
+        if (outcome == ModerationDeletionOutcome.NotFound)
+            return NotFound(ApiResult<string>.Fail("未找到", "NOT_FOUND"));
+        if (outcome == ModerationDeletionOutcome.TargetBusy)
+            return Conflict(ApiResult<string>.Fail("该回复正在复审，请稍后重试", "TARGET_BUSY"));
+        return StatusCode(StatusCodes.Status403Forbidden, ApiResult<string>.Fail("无权删除", "FORBIDDEN"));
     }
 
     [HttpDelete("{postId}/permanent")]
@@ -638,8 +649,18 @@ public class ForumPostsController : ControllerBase
             && _blockedWords.Evaluate(editTitle, editBody) != BlockedWordEvaluation.Pass)
             return BadRequest(ApiResult<PostListItemDto>.Fail("内容含有违禁词汇", "BLOCKED_CONTENT"));
 
-        var now = DateTime.UtcNow;
-        var updateDef = Builders<ForumPostRecord>.Update.Set(x => x.UpdatedAtUtc, now);
+        // AI 版主阶段一：编辑后重新判定，只允许 published → pending_review 的单向降级。
+        // 草稿不在此路径判定（草稿发布走 PublishDraft）。
+        PreparedModeration? prepared = null;
+        if (post.State is ForumContentStates.Published or ForumContentStates.PendingReview)
+        {
+            var effectiveTitle = !string.IsNullOrWhiteSpace(request.Title) ? request.Title.Trim() : post.Title;
+            var effectiveBody = !string.IsNullOrWhiteSpace(request.Body) ? request.Body.Trim() : post.Body;
+            prepared = await _moderation.PrepareEditAsync(new ModerationRequest(
+                "post", post.Id, post.Id, post.Board, authorId, effectiveTitle, effectiveBody));
+        }
+
+        var updateDef = Builders<ForumPostRecord>.Update.Set(x => x.UpdatedAtUtc, NextEditTime(post.UpdatedAtUtc));
 
         if (!string.IsNullOrWhiteSpace(request.Title))
             updateDef = updateDef.Set(x => x.Title, request.Title.Trim());
@@ -655,34 +676,62 @@ public class ForumPostsController : ControllerBase
         if (newTags is not null)
             updateDef = updateDef.Set(x => x.Tags, newTags);
 
-        // AI 版主阶段一：编辑后重新判定，只允许 published → pending_review 的单向降级。
-        // 草稿不在此路径判定（草稿发布走 PublishDraft）。
-        if (post.State == ForumContentStates.Published)
+        if (prepared?.Decision.Verdict is { } verdict)
+            updateDef = updateDef.Set(x => x.ModerationFlag, verdict.Verdict)
+                .Set(x => x.ModerationConfidence, verdict.Confidence);
+        if (prepared?.Decision.State == ForumContentStates.PendingReview)
+            updateDef = updateDef.Set(x => x.State, ForumContentStates.PendingReview);
+
+        var updated = await _posts.FindOneAndUpdateAsync(x => x.Id == postId && x.AuthorSubId == authorId
+                && x.State == post.State && x.UpdatedAtUtc == post.UpdatedAtUtc, updateDef,
+            new FindOneAndUpdateOptions<ForumPostRecord> { ReturnDocument = ReturnDocument.After });
+        if (updated is null)
+            return Conflict(ApiResult<PostListItemDto>.Fail("帖子已变更，请刷新后核对", "CONTENT_CHANGED"));
+
+        var queued = prepared is null || await TryQueueEditAsync(prepared, "post", postId);
+        if (!queued && post.State == ForumContentStates.Published && updated.State == ForumContentStates.PendingReview)
         {
-            var effectiveTitle = !string.IsNullOrWhiteSpace(request.Title) ? request.Title.Trim() : post.Title;
-            var effectiveBody = !string.IsNullOrWhiteSpace(request.Body) ? request.Body.Trim() : post.Body;
-            var postModeration = await _moderation.EvaluateAsync(new ModerationRequest(
-                "post", post.Id, post.Id, post.Board, authorId, effectiveTitle, effectiveBody));
-            if (postModeration.Verdict is not null)
-            {
-                updateDef = updateDef
-                    .Set(x => x.ModerationFlag, postModeration.Verdict.Verdict)
-                    .Set(x => x.ModerationConfidence, postModeration.Verdict.Confidence);
-                if (postModeration.State == ForumContentStates.PendingReview)
-                    updateDef = updateDef.Set(x => x.State, ForumContentStates.PendingReview);
-            }
+            updated = await _posts.FindOneAndUpdateAsync(x => x.Id == postId
+                    && x.UpdatedAtUtc == updated.UpdatedAtUtc && x.State == ForumContentStates.PendingReview,
+                Builders<ForumPostRecord>.Update.Set(x => x.State, ForumContentStates.Published)
+                    .Set(x => x.ModerationFlag, post.ModerationFlag).Set(x => x.ModerationConfidence, post.ModerationConfidence),
+                new FindOneAndUpdateOptions<ForumPostRecord> { ReturnDocument = ReturnDocument.After });
+            if (updated is null)
+                return Conflict(ApiResult<PostListItemDto>.Fail("帖子已变更，请刷新后核对", "CONTENT_CHANGED"));
         }
+        else if ((!queued || prepared?.Decision.Enqueued == true) && !await _posts.Find(x => x.Id == postId
+            && x.State == updated.State && x.UpdatedAtUtc == updated.UpdatedAtUtc).AnyAsync())
+            return Conflict(ApiResult<PostListItemDto>.Fail("帖子已变更，请刷新后核对", "CONTENT_CHANGED"));
 
-        await _posts.UpdateOneAsync(x => x.Id == postId, updateDef);
-
-        // Tags UseCount delta update
         if (newTags is not null)
             await ApplyTagsDeltaAsync(post.Tags, newTags);
 
-        // Reload for response
-        var updated = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync();
-        var names = await _authorNames.ResolveAsync(new[] { updated!.AuthorSubId });
+        var names = await _authorNames.ResolveAsync(new[] { updated.AuthorSubId });
         return Ok(ApiResult<PostListItemDto>.Ok(ForumDtoMapping.ToListItem(updated, names)));
+    }
+
+    // BSON dates have millisecond precision. A second edit in the same
+    // millisecond must still invalidate an older writer's snapshot.
+    private static DateTime NextEditTime(DateTime? previous)
+    {
+        var now = DateTime.UtcNow;
+        return previous.HasValue && previous.Value.AddMilliseconds(1) > now
+            ? previous.Value.AddMilliseconds(1)
+            : now;
+    }
+
+    private async Task<bool> TryQueueEditAsync(PreparedModeration prepared, string target, string id)
+    {
+        try
+        {
+            await prepared.EnqueueAsync();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Moderation queue failed after editing {TargetType}/{TargetId}", target, id);
+            return false;
+        }
     }
 
     private async Task ApplyTagsDeltaAsync(List<string> oldTags, List<string> newTags)

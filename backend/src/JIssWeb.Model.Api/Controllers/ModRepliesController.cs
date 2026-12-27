@@ -150,6 +150,8 @@ public sealed class ModRepliesController : ControllerBase
         var outcome = await _delete.TryDeleteReplyAsync(User, sub, replyId, ct);
         if (outcome == ModerationDeletionOutcome.NotFound)
             return NotFound(ApiResult<string>.Fail("回复不存在或已删除", "NOT_FOUND"));
+        if (outcome == ModerationDeletionOutcome.TargetBusy)
+            return Conflict(ApiResult<string>.Fail("该回复正在复审，请稍后重试", "TARGET_BUSY"));
         if (outcome == ModerationDeletionOutcome.Forbidden)
             return StatusCode(StatusCodes.Status403Forbidden, ApiResult<string>.Fail("无权操作该回复", "FORBIDDEN"));
 

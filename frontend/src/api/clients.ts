@@ -1739,13 +1739,21 @@ export interface UpdateForumReplyRequest {
 }
 
 export async function updateForumPost(postId: string, body: UpdateForumPostRequest) {
-  const { data } = await modelApi.put<ApiResult<ForumPostListItem>>(`/forum/posts/${postId}`, body)
-  return data
+  try {
+    const { data } = await modelApi.put<ApiResult<ForumPostListItem>>(`/forum/posts/${postId}`, body)
+    return data
+  } catch (e) {
+    return mapForumMutationError(e) as ApiResult<ForumPostListItem>
+  }
 }
 
 export async function updateForumReply(postId: string, replyId: string, body: UpdateForumReplyRequest) {
-  const { data } = await modelApi.put<ApiResult<ForumReply>>(`/forum/posts/${postId}/replies/${replyId}`, body)
-  return data
+  try {
+    const { data } = await modelApi.put<ApiResult<ForumReply>>(`/forum/posts/${postId}/replies/${replyId}`, body)
+    return data
+  } catch (e) {
+    return mapForumMutationError(e) as ApiResult<ForumReply>
+  }
 }
 
 export async function deleteForumPost(postId: string) {

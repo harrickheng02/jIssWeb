@@ -29,6 +29,8 @@
 
 ## 进行中
 
+- [guard-edits-and-reply-counts](../../../openspec/changes/guard-edits-and-reply-counts/tasks.md) 异步判定、条件编辑、软删除与复审计数协调。关联 #18。
+
 - [serialize-review-decisions](../../../openspec/changes/serialize-review-decisions/tasks.md) 复审范围隔离、并发裁决、回复计数与重试。关联 #18。
 
 - [enforce-moderator-board-scope](../../../openspec/changes/enforce-moderator-board-scope/tasks.md) 对齐版主签发、验证和治理授权范围。关联持续治理工单 #18。 53 项签发和验证、67 项治理定向、后端 777 项与隔离 Chromium 通过，待 CI。

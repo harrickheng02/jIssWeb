@@ -15,6 +15,7 @@ public enum ModerationDeletionOutcome
     Success,
     NotFound,
     Forbidden,
+    TargetBusy,
 }
 
 /// <summary>Soft-delete forum posts/replies under moderator/admin authorization.</summary>
@@ -113,27 +114,44 @@ public sealed class ForumModerationDeleteService
                 return ModerationDeletionOutcome.Forbidden;
         }
 
+        return await DeleteAuthorizedReplyAsync(reply, operatorSub, ct);
+    }
+
+    internal Task<ModerationDeletionOutcome> TryDeleteOwnReplyAsync(ForumReplyRecord reply, string authorSub)
+        => string.Equals(reply.AuthorSubId, authorSub, StringComparison.Ordinal)
+            ? DeleteAuthorizedReplyAsync(reply, authorSub, CancellationToken.None)
+            : Task.FromResult(ModerationDeletionOutcome.Forbidden);
+
+    private async Task<ModerationDeletionOutcome> DeleteAuthorizedReplyAsync(
+        ForumReplyRecord reply, string operatorSub, CancellationToken ct)
+    {
         try
         {
-            var now = DateTime.UtcNow;
-            var softDeleteReply = Builders<ForumReplyRecord>.Update
-                .Set(x => x.State, "deleted")
-                .Set(x => x.DeletedAtUtc, now)
+            var f = Builders<ForumReplyRecord>.Filter;
+            var target = f.Where(x => x.Id == reply.Id && x.PostId == reply.PostId && x.AuthorSubId == reply.AuthorSubId
+                && (x.State == ForumContentStates.Published || x.State == ForumContentStates.PendingReview));
+            var softDelete = Builders<ForumReplyRecord>.Update
+                .Set(x => x.State, ForumContentStates.Deleted)
+                .Set(x => x.DeletedAtUtc, DateTime.UtcNow)
                 .Set(x => x.DeletedBySub, operatorSub);
-            var ur = await _replies.UpdateOneAsync(x => x.Id == replyId, softDeleteReply, cancellationToken: ct);
-            if (ur.MatchedCount != 1)
-                return ModerationDeletionOutcome.NotFound;
+            // Use the state this write actually replaced. An old snapshot can
+            // precede another delete, a pending edit, or a moderation decision.
+            var removed = await _replies.FindOneAndUpdateAsync(target & ForumPostFilters.ReplyCountSettled(), softDelete,
+                new FindOneAndUpdateOptions<ForumReplyRecord> { ReturnDocument = ReturnDocument.Before }, ct);
+            if (removed is null)
+                return await _replies.Find(target).AnyAsync(ct)
+                    ? ModerationDeletionOutcome.TargetBusy
+                    : ModerationDeletionOutcome.NotFound;
 
-            await _posts.UpdateOneAsync(
-                x => x.Id == reply.PostId && x.CommentCount > 0,
-                Builders<ForumPostRecord>.Update.Inc(x => x.CommentCount, -1),
-                cancellationToken: ct);
+            if (removed.State == ForumContentStates.Published)
+                await _posts.UpdateOneAsync(x => x.Id == removed.PostId && x.CommentCount > 0,
+                    Builders<ForumPostRecord>.Update.Inc(x => x.CommentCount, -1));
 
             return ModerationDeletionOutcome.Success;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to moderator-delete reply {ReplyId}", replyId);
+            _logger.LogError(ex, "Failed to delete reply {ReplyId}", reply.Id);
             throw;
         }
     }

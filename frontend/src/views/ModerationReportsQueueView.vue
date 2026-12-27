@@ -163,7 +163,10 @@ const {
                         <p class="mod-reports__preview-label">主帖节选</p>
                         <p class="mod-reports__preview-snippet">{{ idle.postSnippet }}</p>
                         <template v-if="row.targetType === 'reply' && idle.replySnippet">
-                          <p class="mod-reports__preview-label">被举报回复节选</p>
+                          <p class="mod-reports__preview-label">
+                            被举报回复节选
+                            <el-tag v-if="idle.replyState === 'pending_review'" size="small" type="warning">待审</el-tag>
+                          </p>
                           <p class="mod-reports__preview-snippet mod-reports__preview-snippet--reply">
                             {{ idle.replySnippet }}
                           </p>

@@ -22,6 +22,7 @@ type ReportPreviewIdle = {
   title?: string
   postSnippet?: string
   replySnippet?: string
+  replyState?: string
   unavailable?: string
   postDetail?: ForumPostDetail
   targetAuthorSub?: string
@@ -120,6 +121,7 @@ export function useModerationReportsQueue() {
       }
 
       let replySnippet: string | undefined
+      let replyState: string | undefined
       let targetAuthorSub = row.targetAuthorSub?.trim() || postRes.data.authorId
       let targetAuthorDisplayName =
         row.targetType === 'post'
@@ -128,7 +130,8 @@ export function useModerationReportsQueue() {
       if (row.targetType === 'reply') {
         const modReply = await getModForumReply(row.targetId)
         if (requestId !== listRequestId) return
-        if (modReply.success && modReply.data) {
+        if (modReply.success && modReply.data?.id === row.targetId && modReply.data.postId === row.postId) {
+          replyState = modReply.data.state
           replySnippet = clipText(modReply.data.body, 420)
           targetAuthorSub = modReply.data.authorId
           targetAuthorDisplayName = modReply.data.authorDisplayName
@@ -144,6 +147,7 @@ export function useModerationReportsQueue() {
           title: postRes.data.title.trim(),
           postSnippet: clipText(postRes.data.body, 520),
           replySnippet,
+          replyState,
           postDetail: postRes.data,
           targetAuthorSub,
           targetAuthorDisplayName,
@@ -393,6 +397,7 @@ export function useModerationReportsQueue() {
     const { id: reportId, postId } = row
     return {
       reportId,
+      replyState: reportPreviewIdle(reportId)?.replyState,
       onPostUpdated(patch: Partial<ForumPostDetail>) {
         const updates = confirmedByPostId.value
         updates.set(postId, { ...updates.get(postId), ...patch })
