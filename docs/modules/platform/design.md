@@ -25,6 +25,7 @@
 - 规划推送按请求生效。读写之间没有事务保护，维护者应避免并发编辑同一里程碑。失败后先核对远端，再重跑以跳过已同步的描述。
 - 配置单一来源：仓库根 `.env` 管端口/密钥/JWT/代理（`vite.config.ts` 从根读取）；各 API 的 `appsettings.Local.example.json` 是本地模板，`appsettings.Local.json` 不入库；不得静默删除 `.env.example` 的必需 key。
 - 统一 API 响应信封与错误语义由 shared-foundation 规范定义；JWT 校验共享，仅 User.Api 签发；Report.Api 等只读边界不引用其他服务 API 程序集、不发服务间 HTTP。
+- JWT 验证按 [身份契约](../../../openspec/specs/token-identity-consistency/spec.md) 检查已验证的原始载荷。角色缺失沿用普通成员默认值。存在时必须是一个合法角色字符串。版主范围接受 JSON 字符串或原生数组，统一为单条列表声明。非法角色或范围在受保护路由返回 401，日志不包含字段内容。
 - **文档即事实链**：产品意图（PRD/pm-plan）→ 行为契约（OpenSpec）→ 模块设计（design.md）→ 实现账本（ledger.md）→ 代码与测试证据。一个事实只有一个权威位置；工具提示、README、CLAUDE 只导航不复制细节。更新时机与冲突处理见 [WORKFLOW.md](../../development/WORKFLOW.md)。
 - CI 与流程规则同属受版本控制的工程制品；修改流程工具必须带校验器测试。`npm run workflow:check` 检查模块双文件/必需章节/相对链接、索引一致性与 active change 在账本中的覆盖率；`npm run workflow:test` 用临时夹具验证通过/失败路径。
 

@@ -142,6 +142,33 @@ public class ForumModerationAuditFeedTests : IClassFixture<ForumMeIntegrationFix
     }
 
     [Fact]
+    public async Task Moderator_scope_precedence_is_the_same_in_feed_filter_and_export()
+    {
+        // In the test configuration user-mod belongs to general. Their current token
+        // specifies only tech, so no general rows may be returned by either reader.
+        await SeedFeedRowsAsync();
+        var boards = new[] { "tech" };
+        using var feed = await _fx.Client.SendAsync(
+            FeedGet("page=1&pageSize=20", ForumRoleClaim.Moderator, "user-mod", boards));
+        Assert.Equal(HttpStatusCode.OK, feed.StatusCode);
+        using var doc = JsonDocument.Parse(await feed.Content.ReadAsStringAsync());
+        var data = doc.RootElement.GetProperty("data");
+        Assert.Equal(1, data.GetProperty("totalCount").GetInt32());
+        Assert.Equal("tech", data.GetProperty("items")[0].GetProperty("boardId").GetString());
+
+        using var filtered = await _fx.Client.SendAsync(
+            FeedGet("boardId=general", ForumRoleClaim.Moderator, "user-mod", boards));
+        Assert.Equal(HttpStatusCode.Forbidden, filtered.StatusCode);
+        using var export = await _fx.Client.SendAsync(
+            ExportGet("", ForumRoleClaim.Moderator, "user-mod", boards));
+        Assert.Equal(HttpStatusCode.OK, export.StatusCode);
+        var csv = await export.Content.ReadAsStringAsync();
+        Assert.Contains("feed-post-tech", csv);
+        Assert.DoesNotContain("feed-post-general", csv);
+        Assert.DoesNotContain("feed-post-legacy", csv);
+    }
+
+    [Fact]
     public async Task Feed_filter_by_time_range_excludes_out_of_range_rows()
     {
         await SeedFeedRowsAsync();
