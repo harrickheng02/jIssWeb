@@ -1,0 +1,11 @@
+{
+  "name": "jissweb-browser-check",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node forum.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

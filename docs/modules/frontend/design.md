@@ -22,8 +22,9 @@
 - 首页趋势使用 `sort=trending`，切换回第 1 页并保留版块和标签，搜索优先。仅最新模式第一页合并本地内容并保留置顶次序，热门、趋势和精华直接保留服务端顺序。旧响应不得覆盖当前查询。侧栏继续查询同版块热门前 8 项。
 - 管理员可在社区数据面板选择最多 31 个北京时间自然日，按需读取 `GET /api/report/community/posts` 的已发布帖子汇总。仅客户端计算占比，最终鉴权由 Report.Api 执行。旧周报保留原统计口径。
 - [report-raw-response-client](../../../openspec/specs/report-raw-response-client/spec.md) 约定四个只读 Report 接口在 `clients.ts` 的 `normalizeReportResponse` 统一转换。原始对象或数组作为成功结果的 `data`，带布尔 `success` 的响应原样保留，公开档案的 404 仍返回 `NOT_FOUND`。
-- 所有鉴权业务 HTTP 必须复用 `createClient(prefix)`：附带 Bearer Token，遇到 401（`/auth/*` 自身除外）按 base prefix 做 **single-flight 刷新**后重试一次；不得开新 axios 实例复制逻辑。
-- 认证状态由 Pinia `auth` store 持久化并派生 `canModerate`；路由守卫消费它，但服务端仍是最终权限边界。Token watch 必须写成 `(t, prevT)` 双参数，只在 `null→token` 与 `token→null` 触发副作用，跳过非空到非空的轮换。
+- 所有鉴权业务 HTTP 必须复用 `createClient(prefix)`：附带 Bearer Token，遇到 401（BFF 鉴权接口自身除外）按会话合并并发刷新后重试一次；不得开新 axios 实例复制逻辑。
+- 认证状态由 Pinia `auth` store 持久化并派生 `canModerate`；路由守卫消费它，但服务端仍是最终权限边界。个人信息、未读数和受限路由按身份变化处理，跳过同一账号的正常续期。新标签没有令牌时优先询问其他标签。无响应且有登录提示时，受限路由等待首次 Cookie 恢复结果。
+- 两个退出入口共用 `logout()`。发起时先保存撤销所需的 Bearer，清空本地登录态并通知其他标签，再检查 BFF 撤销结果。上游未确认时提示用户。旧通知页离开不得修改新身份的已读状态。
 - 服务端数据不复制为多份全局状态；首屏 BFF 数据按约定缓存/去重，用户状态只由 `useCurrentUser` 单例读取，避免重复请求和状态漂移。
 - 注册页的开放状态/剩余名额、治理台「注册流入」卡片（含 `enabled`/`available`、注册已关闭/数据暂不可用提示）已随 PR #56 合并，并按现行 [registration-gate](../../../openspec/specs/registration-gate/spec.md) 契约生效；不再当作待生效改动。
 
@@ -31,7 +32,7 @@
 
 - 举报队列按最新列表请求隔离行、总数、错误和加载状态。切换筛选或页码时重置展开项，操作刷新则重读仍可见的展开工单。每页仅缓存本页工单预览，同帖已确认的置顶、加精、锁帖状态按帖子 ID 合并，切换工单不影响其他主帖。刷新时重新以服务器为准。
 - 治理台审计列表和每个帖内操作记录抽屉独立管理并发查询。仅当前查询可更新列表、总数、错误和加载状态。关闭抽屉或切换帖子后，旧查询不再影响后续展示。
-- 并发 401 的刷新必须单飞（按 base prefix），其余请求等待同一刷新结果而非各自刷新；登出/轮换时要避免旧请求回写新会话。
+- 并发 401 共享当前会话的刷新请求。Cookie 写操作通过 Web Locks 同源串行执行，不支持时仅在标签内排队。登录和退出更新共享的非凭据代号，检查请求所属会话，防止旧请求在新身份下重试或回写。
 - 首屏走 BFF 聚合减少往返；翻页/筛选不反复拉初始化束。未定义前端包体积/LCP 等数值 SLO；新增依赖、同步阻塞或大列表策略变更需在变更设计里说明并测量。
 - 样式硬约束：只用 `forum-tokens.css` 的 CSS 变量（无硬编码颜色/间距，8px 网格：4/8/12/16/24/32/40）；主操作使用 `el-button type="primary"`（或 `BaseButton type="primary"`）；避免 `::v-deep` / `:deep()`；标题/摘要最多 2 行；暗色由 `html.dark[data-theme='dark']` 令牌驱动。
 
