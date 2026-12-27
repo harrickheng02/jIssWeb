@@ -53,7 +53,7 @@ public class ModPostsController : ControllerBase
         if (sub is null)
             return Unauthorized(ApiResult<SetStickyResultDto>.Fail("未授权", "UNAUTHORIZED"));
 
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync();
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync();
         if (post is null)
             return NotFound(ApiResult<SetStickyResultDto>.Fail("帖子不存在或已删除", "NOT_FOUND"));
 
@@ -161,7 +161,7 @@ public class ModPostsController : ControllerBase
         if (sub is null)
             return Unauthorized(ApiResult<SetRepliesLockedResultDto>.Fail("未授权", "UNAUTHORIZED"));
 
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync(ct);
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync(ct);
         if (post is null)
             return NotFound(ApiResult<SetRepliesLockedResultDto>.Fail("帖子不存在或已删除", "NOT_FOUND"));
 
@@ -269,7 +269,7 @@ public class ModPostsController : ControllerBase
         if (sub is null)
             return Unauthorized(ApiResult<SetFeaturedResultDto>.Fail("未授权", "UNAUTHORIZED"));
 
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync(ct);
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync(ct);
         if (post is null)
             return NotFound(ApiResult<SetFeaturedResultDto>.Fail("帖子不存在或已删除", "NOT_FOUND"));
 
@@ -377,7 +377,7 @@ public class ModPostsController : ControllerBase
         if (sub is null)
             return Unauthorized(ApiResult<string>.Fail("未授权", "UNAUTHORIZED"));
 
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync(ct);
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync(ct);
         if (post is null)
             return NotFound(ApiResult<string>.Fail("帖子不存在或已删除", "NOT_FOUND"));
 
@@ -444,7 +444,7 @@ public class ModPostsController : ControllerBase
         ForumPrincipalRole role,
         CancellationToken ct)
     {
-        var report = await _reports.Find(x => x.Id == reportId.Trim()).FirstOrDefaultAsync(ct);
+        var report = await UnreleasedForumContent.FindReportAsync(_reports, reportId.Trim(), ct);
         if (report is null)
             return BadRequest(ApiResult<string>.Fail("举报不存在", "INVALID_REPORT_ID"));
 

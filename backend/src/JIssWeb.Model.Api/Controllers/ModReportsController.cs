@@ -92,6 +92,7 @@ public sealed class ModReportsController : ControllerBase
             filter &= BuildStoredStatusFilter(fb, bucket);
         }
 
+        filter &= (await UnreleasedForumContent.LoadAsync(_posts, ct)).Reports();
         var total = await _reports.CountDocumentsAsync(filter, cancellationToken: ct);
         var rows = await _reports.Find(filter)
             .SortByDescending(x => x.CreatedAtUtc)
@@ -153,7 +154,7 @@ public sealed class ModReportsController : ControllerBase
         if (!TryMapPatchStatus(body.Status, out var storedStatus))
             return BadRequest(ApiResult<ForumReportListItemDto>.Fail("状态无效", "INVALID_STATUS"));
 
-        var report = await _reports.Find(x => x.Id == rid).FirstOrDefaultAsync(ct);
+        var report = await UnreleasedForumContent.FindReportAsync(_reports, rid, ct);
         if (report is null)
             return NotFound(ApiResult<ForumReportListItemDto>.Fail("举报不存在", "NOT_FOUND"));
 
@@ -238,7 +239,17 @@ public sealed class ModReportsController : ControllerBase
         }
 
         var report = await _reports.Find(x => x.Id == rid).FirstOrDefaultAsync(ct);
+        if (report is not null && await UnreleasedForumContent.IsPrivateAsync(
+                _posts, report.PostId, report.TargetType, report.TargetId, ct))
+            return NotFound(ApiResult<object>.Fail("举报不存在", "REPORT_NOT_FOUND"));
         var snapshot = await ForumReportEvidenceExporter.FindSnapshotAsync(_evidenceSnapshots, rid, report?.HandledAtUtc, ct);
+
+        if (snapshot is not null && (snapshot.Target?.State == ForumContentStates.ArenaPending
+            || await UnreleasedForumContent.IsPrivateAsync(_posts, snapshot.Report?.PostId,
+                snapshot.Report?.TargetType, snapshot.Report?.TargetId, ct)
+            || await UnreleasedForumContent.IsPrivateAsync(_posts, null,
+                snapshot.Target?.TargetType, snapshot.Target?.TargetId, ct)))
+            return NotFound(ApiResult<object>.Fail("举报不存在", "REPORT_NOT_FOUND"));
 
         if (report is null && snapshot is null)
         {
@@ -300,7 +311,7 @@ public sealed class ModReportsController : ControllerBase
             return Unauthorized(ApiResult<ForumReportListItemDto>.Fail("未授权", "UNAUTHORIZED"));
         }
 
-        var report = await _reports.Find(x => x.Id == rid).FirstOrDefaultAsync(ct);
+        var report = await UnreleasedForumContent.FindReportAsync(_reports, rid, ct);
         if (report is null)
             return NotFound(ApiResult<ForumReportListItemDto>.Fail("举报不存在", "NOT_FOUND"));
 

@@ -109,6 +109,9 @@ public class ForumMeController : ControllerBase
             Builders<ForumReplyRecord>.Filter.In(x => x.State,
                 new[] { ForumContentStates.Published, ForumContentStates.PendingReview }),
             Builders<ForumReplyRecord>.Filter.Eq(x => x.AuthorSubId, sub));
+        var unreleased = await UnreleasedForumContent.PostIdsAsync(_posts, HttpContext.RequestAborted);
+        if (unreleased.Count > 0)
+            filter &= Builders<ForumReplyRecord>.Filter.Nin(x => x.PostId, unreleased);
         var total = await _replies.CountDocumentsAsync(filter);
         var items = await _replies.Find(filter)
             .SortByDescending(x => x.CreatedAtUtc)

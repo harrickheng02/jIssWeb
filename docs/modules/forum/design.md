@@ -21,6 +21,13 @@
   - 举报与治理：[forum-report-api](../../../openspec/specs/forum-report-api/spec.md)、[forum-report-moderation-ui](../../../openspec/specs/forum-report-moderation-ui/spec.md)、[forum-report-evidence-export](../../../openspec/specs/forum-report-evidence-export/spec.md)、[forum-user-sanctions](../../../openspec/specs/forum-user-sanctions/spec.md)、[forum-soft-delete](../../../openspec/specs/forum-soft-delete/spec.md)、[forum-moderation-post-ops](../../../openspec/specs/forum-moderation-post-ops/spec.md)、[forum-moderation-sticky-ui](../../../openspec/specs/forum-moderation-sticky-ui/spec.md)、[forum-moderation-featured-ops](../../../openspec/specs/forum-moderation-featured-ops/spec.md)、[forum-moderation-delete-content](../../../openspec/specs/forum-moderation-delete-content/spec.md)、[forum-moderation-audit-feed](../../../openspec/specs/forum-moderation-audit-feed/spec.md)、[report-acknowledged-notification](../../../openspec/specs/report-acknowledged-notification/spec.md)、[report-resolved-notification](../../../openspec/specs/report-resolved-notification/spec.md)。
   - 标签与反垃圾：[forum-tag-registry](../../../openspec/specs/forum-tag-registry/spec.md)、[forum-tag-admin-api](../../../openspec/specs/forum-tag-admin-api/spec.md)、[forum-tag-admin-ui](../../../openspec/specs/forum-tag-admin-ui/spec.md)、[forum-anti-spam-placeholder](../../../openspec/specs/forum-anti-spam-placeholder/spec.md)、[forum-blocked-word-local-only](../../../openspec/specs/forum-blocked-word-local-only/spec.md)、[forum-distributed-ratelimit](../../../openspec/specs/forum-distributed-ratelimit/spec.md)、[forum-ai-moderator](../../../openspec/specs/forum-ai-moderator/spec.md)、[forum-behavior-signals](../../../openspec/specs/forum-behavior-signals/spec.md)、[forum-blocked-words-registry](../../../openspec/specs/forum-blocked-words-registry/spec.md)。
 
+## 未揭露内容与版主可见性
+
+- [论坛查询](../../../backend/src/JIssWeb.Model.Api/Mongo/ForumPostFilters.cs)按编号排除 `arena_pending`。详情和回复使用同一套阅读规则，受限版主只在有权限的板块获得额外可见性。普通作者权利不变。
+- [未揭露内容筛选](../../../backend/src/JIssWeb.Model.Api/Mongo/UnreleasedForumContent.cs)在计算列表总数、分页和导出之前排除私有目标。单条举报、处罚和处置仅查询引用的目标及父帖。过往正常内容已清理的记录仍遵循原来的审计与证据保留规则。
+- 新举报的目标及父帖必须存在，排除软删除、未揭露、他人草稿和未定义状态。沿用 [AI 版主目标解析](../../../openspec/changes/archive/2026-11-17-turing-arena-ai-moderator/design.md)的既有规则，知道编号的成员可以举报待审内容。回执只给出工单编号，详情阅读权限不变。
+- 板块标题存在多个匹配时，按标题授权须覆盖全部匹配编号。会员仍可举报，记录标题并留空板块 ID，由管理员处理。未配置的未知板块仍返回 404。旧自白复审占位记录按固定类型、板块、父帖与作者编号组合识别，不修改原数据。
+
 ## 复审与恢复
 
 - [帖子与回复](../../../backend/src/JIssWeb.Model.Api/Controllers/ForumPostsController.cs)修改时先判定，通过原状态和时间核对版本后写正文，再提交复审队列。已待审的内容不能靠编辑自行公开。冲突时返回 409 `CONTENT_CHANGED`。入队失败时只对当前新隐藏的版本恢复原公开状态，保留后续删除或编辑。

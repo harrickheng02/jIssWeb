@@ -31,6 +31,8 @@
 
 ## 进行中
 
+- [keep-unreleased-content-private](../../../openspec/changes/keep-unreleased-content-private/tasks.md) 详情页隐藏无效举报入口，隔离不同目标与会话的提交。
+
 - [guard-edits-and-reply-counts](../../../openspec/changes/guard-edits-and-reply-counts/tasks.md) 待审回复与公开评论数、编辑冲突和会话切换。
 
 - [serialize-review-decisions](../../../openspec/changes/serialize-review-decisions/tasks.md) 复审筛选与账号隔离、冲突刷新和中断重试提示。
@@ -72,3 +74,4 @@
 - 2026-12-27（#18 举报队列提案）Chromium 复现重复查询、旧回包覆盖筛选和重开工单后置顶状态丢失。
 - 2026-12-27（举报队列回归）新增 `useModerationReportsQueue.test.ts`，修复前 9 条用例全部失败。
 - 2026-12-27（举报队列本地验证）`useModerationReportsQueue` 按最新请求更新列表与预览；`ForumPostGovernancePanel` 在成功后通知对应主帖的工单。Chromium 受控响应覆盖筛选、分页、空态、CSV、跨行与跨帖操作、受理和处置。前端目标 33/33、全量 133/133，类型检查及生产构建通过。验证命令与结果见进行中变更。
+- 2026-12-27（未揭露内容隔离，本地验证）详情举报防止重复提交与迟到回包覆盖新目标。8 个新增测试中 7 项先失败。详情用例 40/40，Vitest 358/358，vue-tsc 和生产构建通过。已发出的请求仍可在服务器完成。

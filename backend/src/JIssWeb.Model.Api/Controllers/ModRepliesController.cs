@@ -72,7 +72,7 @@ public sealed class ModRepliesController : ControllerBase
         if (reply is null)
             return NotFound(ApiResult<ModReplySnapshotDto>.Fail("回复不存在或已删除", "NOT_FOUND"));
 
-        var post = await _posts.Find(x => x.Id == reply.PostId).FirstOrDefaultAsync(ct);
+        var post = await _posts.Find(ForumPostFilters.ByForumId(reply.PostId)).FirstOrDefaultAsync(ct);
         if (post is null)
             return NotFound(ApiResult<ModReplySnapshotDto>.Fail("帖子不存在或已删除", "NOT_FOUND"));
 
@@ -119,7 +119,7 @@ public sealed class ModRepliesController : ControllerBase
         if (reply is null)
             return NotFound(ApiResult<string>.Fail("回复不存在或已删除", "NOT_FOUND"));
 
-        var post = await _posts.Find(x => x.Id == reply.PostId).FirstOrDefaultAsync(ct);
+        var post = await _posts.Find(ForumPostFilters.ByForumId(reply.PostId)).FirstOrDefaultAsync(ct);
         if (post is null)
             return NotFound(ApiResult<string>.Fail("帖子不存在或已删除", "NOT_FOUND"));
 
@@ -132,7 +132,7 @@ public sealed class ModRepliesController : ControllerBase
 
         if (body?.ReportId is { Length: > 0 } rid)
         {
-            var report = await _reports.Find(x => x.Id == rid.Trim()).FirstOrDefaultAsync(ct);
+            var report = await UnreleasedForumContent.FindReportAsync(_reports, rid.Trim(), ct);
             if (report is null)
                 return BadRequest(ApiResult<string>.Fail("举报不存在", "INVALID_REPORT_ID"));
             if (role == ForumPrincipalRole.Moderator

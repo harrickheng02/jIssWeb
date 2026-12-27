@@ -207,7 +207,7 @@ public sealed class ArenaRevealService : IArenaRevealService
                 if (safeBody is null)
                 {
                     // 极端防御：LLM 与静态模板均被屏蔽词命中（理论上不可达）→ 保留 pending_reveal 顺延下周。
-                    _logger.LogError("Arena confession for {Target} withheld: both LLM and static fallback blocked; deferred to next cycle.", verdict.TargetUserId);
+                    _logger.LogError("Arena confession withheld because both generated and fallback text were blocked. Deferred to next cycle.");
                     continue;
                 }
 
@@ -324,7 +324,7 @@ public sealed class ArenaRevealService : IArenaRevealService
 
         if (_blockedWords.Evaluate(title, body) != BlockedWordEvaluation.Pass)
         {
-            _logger.LogWarning("Arena confession for {Target} blocked by content filter (source={Source}); falling back to static template.", targetUserId, generation.Source);
+            _logger.LogWarning("Arena confession blocked by content filter. Falling back to static template.");
             body = ArenaConfessionTemplate.StaticBody(targetUserId);
             replacedByFilter = true;
             if (_blockedWords.Evaluate(title, body) != BlockedWordEvaluation.Pass)
@@ -338,17 +338,16 @@ public sealed class ArenaRevealService : IArenaRevealService
             try
             {
                 var decision = await _moderation.EvaluateAsync(new ModerationRequest(
-                    "post", "confession-" + targetUserId, "confession-" + targetUserId, "综合",
-                    targetUserId, title, body), cancellationToken);
+                    "post", "", "", "综合", "", title, body) { PrivatePreview = true }, cancellationToken);
                 if (decision.State == ForumContentStates.PendingReview)
                 {
-                    _logger.LogWarning("Arena confession for {Target} flagged by moderation; falling back to static template.", targetUserId);
+                    _logger.LogWarning("Arena confession flagged by moderation. Falling back to static template.");
                     body = ArenaConfessionTemplate.StaticBody(targetUserId);
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Arena confession moderation failed for {Target}; keeping generated body.", targetUserId);
+                _logger.LogWarning("Arena confession moderation failed ({ErrorType}). Keeping generated body.", ex.GetType().Name);
             }
         }
 

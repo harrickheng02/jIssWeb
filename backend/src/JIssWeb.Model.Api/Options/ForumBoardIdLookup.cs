@@ -9,13 +9,20 @@ public static class ForumBoardIdLookup
         return options.Boards?.FirstOrDefault(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase))?.Title?.Trim();
     }
 
-    /// <summary>Inverse of <see cref="ResolveConfiguredBoardTitle"/> for persisting stable ids in audit metadata.</summary>
+    /// <summary>A title can refer to more than one board. Never guess a canonical audit ID.</summary>
     public static string? ResolveBoardIdFromTitle(ForumBoardsOptions options, string? boardTitle)
     {
-        if (string.IsNullOrWhiteSpace(boardTitle)) return null;
-        var t = boardTitle.Trim();
+        var matches = MatchingBoardIds(options, boardTitle);
+        return matches.Length == 1 && matches[0].Length > 0 ? matches[0] : null;
+    }
+
+    internal static string[] MatchingBoardIds(ForumBoardsOptions options, string? boardTitle)
+    {
+        if (string.IsNullOrWhiteSpace(boardTitle)) return [];
+        var title = boardTitle.Trim();
         return options.Boards?
-            .FirstOrDefault(x => string.Equals(x.Title?.Trim(), t, StringComparison.OrdinalIgnoreCase))
-            ?.Id?.Trim();
+            .Where(x => string.Equals(x.Title?.Trim(), title, StringComparison.OrdinalIgnoreCase))
+            .Select(x => x.Id?.Trim() ?? "")
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
     }
 }

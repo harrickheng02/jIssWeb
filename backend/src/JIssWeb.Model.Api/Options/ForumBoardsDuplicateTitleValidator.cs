@@ -30,7 +30,7 @@ internal sealed class ForumBoardsDuplicateTitleValidator : IValidateOptions<Foru
         {
             var examples = string.Join("; ", dupGroups.Select(g => $"{g.Key} ({g.Count()} entries)"));
             _logger.LogWarning(
-                "Forum:Boards has duplicate Title values (case-insensitive); ResolveBoardIdFromTitle picks the first match. Duplicates: {Examples}",
+                "Multiple forum boards use the same title. Reports with ambiguous board IDs require an administrator. Affected titles {Examples}",
                 examples);
         }
 

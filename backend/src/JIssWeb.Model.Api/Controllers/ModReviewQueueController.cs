@@ -62,7 +62,7 @@ public class ModReviewQueueController : ControllerBase
         var sub = TryGetSub();
         if (sub is null) return Unauthorized(ApiResult<PagedReviewQueueDto>.Fail("未授权", "UNAUTHORIZED"));
 
-        var filter = Builders<ForumModerationQueueRecord>.Filter.Empty;
+        var filter = ExcludeLegacyConfessions();
         var normalizedStatus = (status ?? "").Trim();
         if (normalizedStatus.Length > 0)
         {
@@ -75,6 +75,7 @@ public class ModReviewQueueController : ControllerBase
         if (boardFilter is null)
             return StatusCode(StatusCodes.Status403Forbidden, ApiResult<PagedReviewQueueDto>.Fail("无权访问", "FORBIDDEN"));
         filter &= boardFilter;
+        filter &= (await UnreleasedForumContent.LoadAsync(_posts, ct)).Reviewable();
 
         var total = await _queue.CountDocumentsAsync(filter, cancellationToken: ct);
         var rows = await _queue.Find(filter)
@@ -113,7 +114,7 @@ public class ModReviewQueueController : ControllerBase
 
         if (!ObjectId.TryParse(id, out _))
             return NotFound(ApiResult<ReviewQueueItemDto>.Fail("队列项不存在", "NOT_FOUND"));
-        var byId = Builders<ForumModerationQueueRecord>.Filter.Eq(x => x.Id, id);
+        var byId = Builders<ForumModerationQueueRecord>.Filter.Eq(x => x.Id, id) & ExcludeLegacyConfessions();
         var boardFilter = QueueBoardFilter(sub);
         var row = boardFilter is null ? null : await _queue.Find(byId & boardFilter).FirstOrDefaultAsync(ct);
         if (row is null)
@@ -122,6 +123,9 @@ public class ModReviewQueueController : ControllerBase
                 return StatusCode(StatusCodes.Status403Forbidden, ApiResult<ReviewQueueItemDto>.Fail("无权处置该内容", "FORBIDDEN"));
             return NotFound(ApiResult<ReviewQueueItemDto>.Fail("队列项不存在", "NOT_FOUND"));
         }
+
+        if (await UnreleasedForumContent.IsPrivateAsync(_posts, row.PostId, row.TargetType, row.TargetId, ct))
+            return Conflict(ApiResult<ReviewQueueItemDto>.Fail("目标内容不可处置", "TARGET_UNAVAILABLE"));
 
         var result = await _decisions.DecideAsync(row, approve, sub, ct);
         if (result == ReviewDecisionResult.Conflict)
@@ -133,6 +137,15 @@ public class ModReviewQueueController : ControllerBase
 
         var dtos = await ToDtosAsync(new[] { row }, ct);
         return Ok(ApiResult<ReviewQueueItemDto>.Ok(dtos[0]));
+    }
+
+    // Older reveal jobs classified a temporary ID before a real post existed.
+    // Require the exact old combination, not just a similar-looking prefix.
+    private static FilterDefinition<ForumModerationQueueRecord> ExcludeLegacyConfessions()
+    {
+        var f = Builders<ForumModerationQueueRecord>.Filter;
+        return !f.Where(x => x.TargetType == "post" && x.BoardId == "综合"
+            && x.AuthorSubId != "" && x.TargetId == x.PostId && x.TargetId == "confession-" + x.AuthorSubId);
     }
 
     private FilterDefinition<ForumModerationQueueRecord>? QueueBoardFilter(string sub)

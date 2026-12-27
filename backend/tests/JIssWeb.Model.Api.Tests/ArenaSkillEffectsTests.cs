@@ -84,6 +84,29 @@ public class ArenaSkillEffectsTests(ArenaSkillsIntegrationFixture fx)
     }
 
     [Fact]
+    public async Task BehaviorScanHonorsTheReleaseOfAReplyParent()
+    {
+        await fx.ClearAsync();
+        var posts = fx.GetDatabase().GetCollection<ForumPostRecord>(JIssWeb.Model.Api.Mongo.ForumMongoSetup.PostsCollectionName);
+        var replies = fx.GetDatabase().GetCollection<ForumReplyRecord>(JIssWeb.Model.Api.Mongo.ForumMongoSetup.RepliesCollectionName);
+        const string id = "private-parent";
+        await posts.InsertOneAsync(new ForumPostRecord
+        {
+            Id = id, AuthorSubId = "other", State = "arena_pending", CreatedAtUtc = DateTime.UtcNow,
+        });
+        await replies.InsertOneAsync(new ForumReplyRecord
+        {
+            Id = "private-reply", PostId = id, Body = "secretword secretword",
+            AuthorSubId = "target", State = "published", CreatedAtUtc = DateTime.UtcNow,
+        });
+
+        var service = fx.CreateService();
+        Assert.DoesNotContain(await service.BehaviorScanAsync("target"), x => x.Word == "secretword");
+        await posts.UpdateOneAsync(x => x.Id == id, Builders<ForumPostRecord>.Update.Set(x => x.State, "published"));
+        Assert.Contains(await service.BehaviorScanAsync("target"), x => x.Word == "secretword" && x.Count == 2);
+    }
+
+    [Fact]
     public async Task BehaviorScan_excludes_content_older_than_7_days()
     {
         await fx.ClearAsync();

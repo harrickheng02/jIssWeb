@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ForumRepliesLockedMark from '@/components/forum/ForumRepliesLockedMark.vue'
 import ForumPostGovernancePanel from '@/components/forum/ForumPostGovernancePanel.vue'
-import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onScopeDispose, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatForumMutedMessage } from '@/utils/forumMutedMessage'
@@ -51,7 +51,12 @@ const reportOpen = ref(false)
 const reportTargetType = ref<'post' | 'reply'>('post')
 const reportTargetId = ref('')
 const reportReason = ref('')
-const reportSubmitting = ref(false)
+// 请求按目标互斥，结果只属于提交时的那一次弹窗。
+const reportDialogId = ref(0)
+const pendingReports = reactive(new Set<string>())
+const reportKey = computed(() => `${auth.sessionVersion}:${reportTargetType.value}:${reportTargetId.value}`)
+const reportSubmitting = computed(() => pendingReports.has(reportKey.value))
+watch(() => auth.sessionVersion, () => { reportOpen.value = false }, { flush: 'sync' })
 
 // ── Post / Reply self-delete ──────────────────────────────────────────────────
 const deletingPost = ref(false)
@@ -108,6 +113,7 @@ function captureMutationSession() {
   return () => isCurrent() && auth.isCurrentSession(version)
 }
 const isAuthed = computed(() => Boolean(auth.token))
+const canReport = computed(() => isAuthed.value && post.value && post.value.state !== 'deleted')
 const canModerate = computed(() => auth.canModerate)
 const isPostAuthor = computed(() => Boolean(auth.sub && post.value && auth.sub === post.value.authorId))
 
@@ -355,6 +361,7 @@ function openReport(kind: 'post' | 'reply', targetId: string) {
     void router.push('/auth')
     return
   }
+  reportDialogId.value++
   reportTargetType.value = kind
   reportTargetId.value = targetId
   reportReason.value = ''
@@ -362,33 +369,34 @@ function openReport(kind: 'post' | 'reply', targetId: string) {
 }
 
 async function submitReport() {
-  if (!post.value) return
-  const tid = reportTargetId.value.trim()
-  if (!tid) {
+  const current = captureMutationSession()
+  const dialogId = reportDialogId.value
+  const active = () => current() && reportOpen.value && dialogId === reportDialogId.value
+  if (!active() || reportSubmitting.value || !canReport.value) return
+  const targetType = reportTargetType.value
+  const targetId = reportTargetId.value.trim()
+  if (!targetId || (targetType === 'reply' && !replies.value.some(r => r.id === targetId && r.state !== 'deleted'))) {
     ElMessage.warning('举报目标无效')
     return
   }
-  reportSubmitting.value = true
+  const key = reportKey.value
+  const networkError = '网络异常，暂时无法确认举报结果，请稍后重试'
+  pendingReports.add(key)
   try {
-    if (isLocalContentId(tid)) {
-      ElMessage.success('已提交举报，感谢你的反馈')
-      reportOpen.value = false
-      return
-    }
-    const res = await submitForumReport({
-      targetType: reportTargetType.value,
-      targetId: tid,
-      reason: reportReason.value.trim() || undefined,
-    })
-    if (!isCurrent()) return
-    if (!res.success) {
-      ElMessage.error(res.message ?? '提交失败')
-      return
+    if (!isLocalContentId(targetId)) {
+      const res = await submitForumReport({ targetType, targetId, reason: reportReason.value.trim() || undefined })
+      if (!active()) return
+      if (!res.success) {
+        ElMessage.error(res.code === 'REQUEST_FAILED' ? networkError : res.message ?? '提交失败')
+        return
+      }
     }
     ElMessage.success('已提交举报，感谢你的反馈')
     reportOpen.value = false
+  } catch {
+    if (active()) ElMessage.error(networkError)
   } finally {
-    reportSubmitting.value = false
+    pendingReports.delete(key)
   }
 }
 
@@ -634,7 +642,7 @@ watch(
             <span class="stat-text">看 {{ post.views }}</span>
           </div>
 
-          <div v-if="isAuthed" class="report-bar">
+          <div v-if="canReport" class="report-bar">
             <el-button type="primary" link @click="openReport('post', post.id)">举报帖子</el-button>
           </div>
 
@@ -698,7 +706,7 @@ watch(
                   删除
                 </el-button>
               </div>
-              <div v-if="isAuthed" class="reply-report">
+              <div v-if="canReport && r.state !== 'deleted'" class="reply-report">
                 <el-button type="primary" link size="small" @click="openReport('reply', r.id)">举报</el-button>
               </div>
             </div>
@@ -760,6 +768,7 @@ watch(
     </el-dialog>
 
     <el-dialog
+      :key="reportDialogId"
       v-model="reportOpen"
       title="举报"
       width="480px"

@@ -39,6 +39,30 @@ public sealed class ForumModerationAccessServiceTests
         return new ClaimsPrincipal(identity);
     }
 
+    [Theory]
+    [InlineData("[\"general\"]", false)]
+    [InlineData("[\"tech\"]", false)]
+    [InlineData("[\"general\",\"tech\"]", true)]
+    public void SharedBoardTitleRequiresEveryMatchingBoardAndHasNoCanonicalId(string scope, bool allowed)
+    {
+        var boards = new ForumBoardsOptions
+        {
+            Boards =
+            {
+                new ForumBoardEntry { Id = "general", Title = "相同名称" },
+                new ForumBoardEntry { Id = "tech", Title = "相同名称 " },
+            },
+        };
+        var access = new ForumModerationAccessService(
+            Microsoft.Extensions.Options.Options.Create(new ForumModerationOptions()),
+            Microsoft.Extensions.Options.Options.Create(boards));
+        var actor = Principal(scope);
+        var post = new ForumPostRecord { Board = " 相同名称" };
+        Assert.Equal(allowed, access.CanModeratePostAsModerator(actor, Subject, post));
+        Assert.Equal(allowed, access.CanModerateBoardTitleAsModerator(actor, Subject, post.Board));
+        Assert.Null(ForumBoardIdLookup.ResolveBoardIdFromTitle(boards, post.Board));
+    }
+
     [Fact]
     public void ExplicitScopeWinsOverRosterForFeedAuditAndPosts()
     {

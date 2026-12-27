@@ -8,8 +8,8 @@
 
 - **阶段**：论坛主链路、治理与反垃圾基线已在主线；AI 版主阶段一（V0.3）与 #24 的全部 change-A/B/C/D/E（含 #28 行为信号降速、#29 屏蔽词运营化）均已合并归档。
 - **已交付基线**：内容/互动、举报与治理、标签、CAPTCHA 接入、分布式限流与 AI 版主阶段一在现行规范中。
-- **进行中**：板块热榜查询的索引优化与故障验证。
-- **主要缺口**：CI 的 Model 门禁是自包含筛选套件，不等于全部历史测试通过；#24 已完成，可配置趋势与报表已交付，#18 继续按子变更推进。
+- **进行中**：本轮热榜及治理改动待归档，新增未揭露内容隔离与举报回归。
+- **主要缺口**：CI 自 PR #67 起跑五个后端测试项目，十万帖基准需显式启用。#18 继续按子变更推进。
 
 ## 已交付
 
@@ -28,6 +28,8 @@
 | 普通排序回退与趋势热榜 | [forum-content-api](../../../openspec/specs/forum-content-api/spec.md) | [ForumTrendingQuery.cs](../../../backend/src/JIssWeb.Model.Api/Mongo/ForumTrendingQuery.cs) | [PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，[归档](../../../openspec/changes/archive/2026-12-27-add-forum-trending-ranking/tasks.md)，关联测试 55/55，隔离 HTTP 22/22。 |
 
 ## 进行中
+
+- [keep-unreleased-content-private](../../../openspec/changes/keep-unreleased-content-private/tasks.md) 未揭露内容对外隔离、复审与举报证据、重名板块授权。关联 #18。
 
 - [guard-edits-and-reply-counts](../../../openspec/changes/guard-edits-and-reply-counts/tasks.md) 异步判定、条件编辑、软删除与复审计数协调。关联 #18。
 
@@ -62,3 +64,4 @@
 - 2026-12-27：[PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，同步普通排序回退与趋势热榜。验证命令、范围与限制见上方归档。
 - 2026-12-27 论坛写入测试隔离。关闭独立 User.Api 时，七个测试类共 27 例因处罚查询不可用或后续取值失败。ForumMe 与 ForumNotifications 复用 TestUserSanctionClient，通知套件显式设置测试 JWT。未修改生产代码或断言。连续两次执行 `dotnet test backend/tests/JIssWeb.Model.Api.Tests --no-restore` 均为 542/542，含禁言与服务不可用时返回 503 的断言。
 - 2026-12-27：在 [ForumPostsTrendingTests](../../../backend/tests/JIssWeb.Model.Api.Tests/ForumPostsTrendingTests.cs) 先加入索引检查与两个超时用例，索引检查失败，两个数据库故障注入通过。加索引后定向 21/21、含搜索及精选等关联测试 58/58，解决方案构建 0 警告、0 错误。10 万帖分板计数和排名合计读取的文档由 184,614 降到 18,461，全站查询计划不变。[本地基准](./trending-benchmark.md)记录了复测命令、执行计划和写入成本。
+- 2026-12-27（未揭露内容隔离，本地验证）按状态隔离私有目标及关联治理记录，举报回执只返回编号并保留待审举报。五项目全量含十万帖基准 991/991，Model 780 项。原待审举报用例曾提示兼容性回归，修正后连同新增用例复测通过。
