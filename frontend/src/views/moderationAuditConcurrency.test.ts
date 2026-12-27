@@ -4,6 +4,7 @@ import ModerationAuditFeedView from './ModerationAuditFeedView.vue'
 import ForumPostGovernancePanel from '@/components/forum/ForumPostGovernancePanel.vue'
 
 const request = vi.hoisted(() => vi.fn())
+const changePost = vi.hoisted(() => vi.fn())
 vi.mock('@/api/clients', () => ({
   getForumBoards: async () => ({ success: true, data: [] }),
   listModerationAuditFeed: request,
@@ -12,6 +13,9 @@ vi.mock('@/composables/usePostGovernance', () => ({
   usePostGovernance: () => ({
     fetchPost: async () => ({ success: true, data: {} }),
     fetchAuditByPost: request,
+    toggleSticky: changePost,
+    toggleFeatured: changePost,
+    toggleRepliesLocked: changePost,
   }),
 }))
 vi.mock('@/composables/useCurrentUser', () => ({
@@ -19,7 +23,7 @@ vi.mock('@/composables/useCurrentUser', () => ({
 }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ forumRole: 'admin' }) }))
 vi.mock('vue-router', () => ({ useRouter: () => ({}) }))
-vi.mock('element-plus', () => ({}))
+vi.mock('element-plus', () => ({ ElMessage: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/utils/moderationForumConfirm', () => ({}))
 
 function result(label: string, totalCount = 42) {
@@ -37,15 +41,17 @@ let unmount: () => void
 afterEach(() => {
   unmount()
   request.mockReset()
+  changePost.mockReset()
 })
 
-async function mountAudit(view: 'feed' | 'post') {
+async function mountAudit(view: 'feed' | 'post' | 'report') {
+  const reportContext = view === 'report' ? { reportId: 'r1', onPostUpdated: vi.fn() } : undefined
   const root = document.createElement('div')
   const postId = ref('a')
   const app = createApp({
     render: () => view === 'feed'
       ? h(ModerationAuditFeedView)
-      : h(ForumPostGovernancePanel, { postId: postId.value }),
+      : h(ForumPostGovernancePanel, { postId: postId.value, reportContext }),
   })
   const pending: ((value: unknown) => void)[] = []
   request.mockImplementation(() => new Promise((resolve) => pending.push(resolve)))
@@ -79,7 +85,7 @@ async function mountAudit(view: 'feed' | 'post') {
   if (view === 'post') click('操作记录')
   await nextTick()
   const filter = () => root.querySelector('input')!.click()
-  return { root, click, postId, filter, pending }
+  return { root, click, postId, filter, pending, reportContext }
 }
 
 describe.each(['feed', 'post'] as const)('%s 审计查询', (view) => {
@@ -159,4 +165,32 @@ it('重新打开抽屉后不会显示旧请求错误，当前错误可以重试'
   pending[0](failure)
   await flush()
   expect(root.textContent).toContain('重试成功')
+})
+
+describe('举报工单的治理操作', () => {
+  it.each([
+    ['置顶', 'isSticky'],
+    ['加精', 'isFeatured'],
+    ['锁帖禁回', 'repliesLocked'],
+  ])('切换工单卸载面板后，%s 成功仍通知原工单', async (label, field) => {
+    const { click, reportContext } = await mountAudit('report')
+    let finish!: (value: unknown) => void
+    changePost.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    click(label)
+    expect(changePost).toHaveBeenCalledWith('a', true)
+    unmount()
+    unmount = () => {}
+    finish({ success: true })
+    await flush()
+    expect(reportContext!.onPostUpdated).toHaveBeenCalledWith({ [field]: true })
+  })
+
+  it('操作失败不修改预览状态', async () => {
+    const { click, reportContext, root } = await mountAudit('report')
+    changePost.mockResolvedValueOnce(failure)
+    click('置顶')
+    await flush()
+    expect(reportContext!.onPostUpdated).not.toHaveBeenCalled()
+    expect(root.textContent).not.toContain('取消置顶')
+  })
 })
