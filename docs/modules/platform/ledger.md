@@ -8,7 +8,7 @@
 
 - **阶段**：共享运行时、BFF/网关、容器本地依赖、CI、pm-sync 与文档驱动流程均已合并并纳入现行规范；当前变更见下。
 - **已交付基线**：共享核心、Gateway/BFF、Compose 本地栈、周边服务骨架、GitHub pm-sync、PR 模板与自包含 CI 门禁；本轮新交付文档驱动流程、六模块账本与 CI 文档校验 job。
-- **进行中**：无。
+- **进行中**：GitHub 里程碑描述同步与双后端契约校准。
 - **主要缺口**：后端测试门禁覆盖仍不完整（见下），历史规范/归档存在少量漂移；流程结构校验不能替代事实与语义 review。
 
 ## 已交付
@@ -29,16 +29,16 @@
 
 ## 进行中
 
-无。
+- [sync-github-milestone-descriptions](../../../openspec/changes/sync-github-milestone-descriptions/tasks.md) 校准双后端契约，补齐已有 GitHub 里程碑描述同步。[离线 CLI 回归](../../../scripts/github-sync/milestones.test.mjs) 通过 15/15，待 PR、CI、合并与归档。
 
 ## 缺口与风险
 
 - **门禁覆盖缺口**：Model.Api 按类筛选，依赖 Docker 的 Redis 集成用例及 Accounting、BFF 项目未纳入 CI。旧注释所列论坛套件已在没有独立 User.Api 或外部 MongoDB 的环境中验证，详见更新记录。
 - **容器与浏览器验证边界**：隔离 Compose 栈已验证注册 API 和仪表盘投影。[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)另记录注册、仪表盘和屏蔽词管理的 Chrome 验收以及真实 Redis 下的重复发帖拦截。未建立持续 E2E 门禁。原验证主机的临时栈清理结果未核实。
-- **规范/历史漂移（只记录未篡改）**：`openspec/specs/github-pm-sync/spec.md` 正文仍引用旧 Gitee API，实际实现/README 已是 GitHub；3 个历史归档目录有未勾选任务（bounty-medal、hall-of-turing、experience-inheritance）；4 个旧归档缺少 `.openspec.yaml`（frontend-data-access-layering、bounty-medal、hall-of-turing、ops-dashboard）。这些不影响「以现行有效契约与 git 事实为准」，后续如清理应单开变更。
+- **规范/历史漂移**：现行 github-pm-sync 仍采用 Gitee 单后端措辞，双后端契约见进行中变更。3 个历史归档目录有未勾选任务（bounty-medal、hall-of-turing、experience-inheritance）；4 个旧归档缺少 `.openspec.yaml`（frontend-data-access-layering、bounty-medal、hall-of-turing、ops-dashboard）。这些不影响「以现行有效契约与 git 事实为准」，后续如清理应单开变更。
 - **规范校验**：草稿、搜索、软删除三份 Purpose 已补全。逐字核对三份 Requirements 未改动，现行 72 份规范严格校验全部通过。
 - **流程落地风险**：规则/提示词不是强制力，必须靠 `npm run workflow:check` + CI 文档 job + reviewers 执行；校验器只验证结构/链接/active change 登记，不判断叙述真实性。历史归档/存量文档未全部按新模板重写。
-- **`pm:push` 工具缺口**：`scripts/github-sync/index.mjs` 当前只创建缺失里程碑、同步 Issue，不会更新已存在里程碑的 `description`（本次 `npm run pm:push` 更新了 18 个 Issue，未改已有里程碑）。V0.3/V1.0 描述本次已通过 GitHub API `PATCH` 核对同步；同时修正 `pm-plan.yaml` 中未引用块标量导致 ` #36` 起被当 YAML 注释截断的问题（改为 `>-` 折叠块，解析后 V0.3 204 字、V1.0 213 字与远端一致）。脚本能力后续应单开 issue/变更补齐，不把本次手工同步当已自动化。
+- **规划推送验证边界**：GitHub 已有里程碑描述同步使用临时计划和模拟 HTTP 验证。未连接 GitHub 或 Gitee 验证实际权限、限流或并发编辑。混合计划保留完整 Issue 推送规则，预览不读取远端差异。
 - **历史工作区**：2026-12-20 盘点记录了当时未纳入提交的改动（`.claude/settings*.json` 修改、两个 `.claude/worktrees/agent-*` 删除记录、未跟踪 `.workbuddy*`/`graphify-out`），未纳入本轮任何提交；后续清理需单独确认。
 
 ## 更新记录
@@ -54,3 +54,5 @@
 - 2026-12-27：登记三处历史 Purpose 告警，扩展 Model 门禁覆盖趋势和审计，合并前本地筛选 313/313 通过。
 - 2026-12-27：[PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，同步论坛规范概述校准及审计、趋势 CI 覆盖。验证命令、范围与限制见上方归档。
 - 2026-12-27 本地回归。按 [ci.yml](../../../.github/workflows/ci.yml) 的筛选条件运行 Model.Api，纳入九个论坛测试类后为 371/371，原 313 项保留。在 Docker 可用的环境逐个执行 `dotnet test backend/tests/JIssWeb.<项目>.Tests`，不加筛选的 Model.Api 542、User.Api 48、Report.Api 55、Accounting.Api 28、Frontend.Bff 24 均通过，无跳过。故障复现和隔离措施见[论坛账本](../forum/ledger.md)。
+
+- 2026-12-27 GitHub 里程碑描述同步通过离线回归。基线 3/12，补齐分页失败、异常响应和关联保护后 15/15。命令及证据见进行中变更。

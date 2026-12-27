@@ -146,14 +146,25 @@ export function createGithubClient(owner, repo, token) {
     provider: 'github',
     async listAllMilestones() {
       const out = []
-      for (let page = 1; page <= 20; page++) {
+      const titles = new Set()
+      for (let page = 1; ; page++) {
         const u = `${base}/milestones?state=all&per_page=100&page=${page}`
         const batch = await githubFetch(u, { method: 'GET' }, token)
-        if (!Array.isArray(batch) || batch.length === 0) break
-        out.push(...batch)
-        if (batch.length < 100) break
+        if (!Array.isArray(batch)) throw new Error('Invalid GitHub milestone list')
+        for (const m of batch) {
+          if (
+            typeof m?.title !== 'string' || !m.title.trim() ||
+            !Number.isSafeInteger(m.number) || m.number <= 0 ||
+            (m.description != null && typeof m.description !== 'string')
+          ) {
+            throw new Error('Invalid GitHub milestone list entry')
+          }
+          if (titles.has(m.title)) throw new Error(`Duplicate GitHub milestone title: ${m.title}`)
+          titles.add(m.title)
+          out.push(m)
+        }
+        if (batch.length < 100) return out
       }
-      return out
     },
     async createMilestone({ title, description, due_on }) {
       const due =
@@ -166,10 +177,17 @@ export function createGithubClient(owner, repo, token) {
           method: 'POST',
           body: JSON.stringify({
             title,
-            description: description || '',
+            ...(description != null ? { description } : {}),
             ...(due ? { due_on: due } : {}),
           }),
         },
+        token,
+      )
+    },
+    async updateMilestoneDescription(number, description) {
+      return githubFetch(
+        `${base}/milestones/${encodeURIComponent(number)}`,
+        { method: 'PATCH', body: JSON.stringify({ description }) },
         token,
       )
     },
