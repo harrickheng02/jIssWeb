@@ -26,7 +26,7 @@ context: |
   - Redis（缓存 / pub-sub）
   - YARP（反向代理 / 网关）
   - JWT Bearer（User API 是唯一签发方；其他 API 仅做验证）
-  - xUnit + Testcontainers（backend/tests/JIssWeb.Model.Api.Tests/）
+  - xUnit（backend/tests/ 下五个测试项目），Mongo2Go 与 Docker Testcontainers（Redis 集成测试）
 
   ### 基础设施
   - Docker Compose（本地 Mongo + Redis）
@@ -77,9 +77,9 @@ context: |
   - 闭环：探索只读 → propose（提案并登记账本「进行中」）→ apply（TDD、每任务验证通过才勾选并更新账本；规格缺陷在同一 change 反向修订）→ change-review + 验证 → PR 合并 master → archive 同步现行 spec → 账本移入「已交付」→ pm-plan/Issue 同步。
   - 一个事实只有一个权威位置：产品意图看 PRD/pm-plan；已生效行为看 openspec/specs/<capability>/spec.md；未归档 change 的 delta spec 只是提案；模块设计看 design.md；进度看 ledger.md；流程看 WORKFLOW.md。CLAUDE.md/README/提示词只做导航，不得另立流程。
   - 已交付 = 已合并 master + 现行 spec 已同步 + 验证证据可追溯。打开 PR、CI 通过、本地实现仅算「进行中」；`- [x]` 只在事实发生且验证通过时勾选，复合任务按事实拆分。
-  - 测试护栏：行为变更先写失败回归测试并进回归套件；任务级 targeted test → 变更级受影响项目测试/构建 → CI 全部必需 job。门禁是自包含筛选不等于全部历史测试通过；未运行/未覆盖项必须入账为缺口，不能写成通过。
+  - 测试护栏：行为变更先写失败回归测试并进回归套件；任务级 targeted test → 变更级受影响项目测试/构建 → CI 全部必需 job。后端 CI 使用 bash scripts/workflow/test-backend.sh 无筛选执行 Model、User、Report、Accounting、BFF 五个项目。未运行、跳过与未覆盖项必须入账为缺口。
   - 规划通过 pm-plan.yaml ↔ GitHub Issues 同步（npm run pm:pull / pm:push）；产品状态只在 PR 合并并归档后同步。
-  - 流程结构/链接/active change 登记由 `npm run workflow:check` 校验，校验器自身由 `npm run workflow:test` 测试；CI 的 Workflow docs job 执行两者。
+  - 流程结构/链接/active change 登记由 `npm run workflow:check` 校验，校验器自身由 `npm run workflow:test` 测试；CI 的 Workflow docs job 执行两者，并运行 node --test scripts/workflow/test-backend.test.mjs 校验后端入口。
 
 rules:
   proposal:
