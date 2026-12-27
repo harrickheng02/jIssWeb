@@ -26,6 +26,13 @@ const registrationFull = computed(() =>
   registrationStatus.value?.enabled === true && registrationStatus.value.remainingToday === 0,
 )
 
+const registrationQuotaHint = computed(() => {
+  const status = registrationStatus.value
+  if (!status?.enabled || !Number.isInteger(status.remainingToday)) return ''
+  if (status.remainingToday === -1) return '今日全站注册名额不限'
+  return status.remainingToday > 0 ? `今日全站剩余名额 ${status.remainingToday} 个` : ''
+})
+
 onMounted(async () => {
   try {
     const res = await getRegistrationStatus()
@@ -346,6 +353,14 @@ async function doRegister() {
                   class="auth-page__alert"
                   title="今日注册名额已满，请明天再试"
                   type="warning"
+                  :closable="false"
+                  show-icon
+                />
+                <el-alert
+                  v-else-if="registrationQuotaHint && !requestError"
+                  class="auth-page__alert"
+                  :title="registrationQuotaHint"
+                  type="info"
                   :closable="false"
                   show-icon
                 />

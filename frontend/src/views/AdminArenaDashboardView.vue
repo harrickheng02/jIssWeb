@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import axios from 'axios'
 import { getArenaDashboard, type ArenaDashboardDto } from '@/api/clients'
 import CommunityPeriodReport from '@/components/reporting/CommunityPeriodReport.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -11,44 +12,51 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 const now = ref(Date.now())
 
-let timer: ReturnType<typeof setInterval> | null = null
+const autoRefresh = ref(false)
+const accessDenied = ref(false)
+const showPeriod = computed(() =>
+  auth.canAdmin && !accessDenied.value && Boolean(dashboard.value || error.value),
+)
 
 async function load() {
+  if (loading.value) return
   loading.value = true
-  error.value = null
   try {
     const res = await getArenaDashboard()
-    if (res.success) {
-      dashboard.value = res.data ?? null
+    if (res.success && res.data) {
+      dashboard.value = res.data
+      error.value = null
+      accessDenied.value = false
     } else {
       dashboard.value = null
-      error.value = res.message ?? '仪表盘加载失败'
+      error.value = res.message || '仪表盘加载失败'
+      if (res.code === 'UNAUTHORIZED' || res.code === 'FORBIDDEN') accessDenied.value = true
     }
-  } catch {
+  } catch (e) {
     dashboard.value = null
     error.value = '仪表盘加载失败'
+    const status = axios.isAxiosError(e) ? e.response?.status : undefined
+    // 明确拒绝后，只有成功重载聚合才能恢复入口，服务故障不能恢复权限。
+    if (status === 401 || status === 403) accessDenied.value = true
   } finally {
     loading.value = false
   }
 }
 
-function startPolling() {
-  timer = setInterval(() => {
-    now.value = Date.now()
-  }, 1000)
-}
-function stopPolling() {
-  if (timer) {
-    clearInterval(timer)
-    timer = null
-  }
-}
+watch(autoRefresh, (enabled, _, onCleanup) => {
+  if (!enabled) return
+  const timer = setInterval(() => {
+    if (document.visibilityState === 'visible') void load()
+  }, 60_000)
+  onCleanup(() => clearInterval(timer))
+})
 
+let countdown: ReturnType<typeof setInterval>
 onMounted(() => {
   void load()
-  startPolling()
+  countdown = setInterval(() => { now.value = Date.now() }, 1000)
 })
-onUnmounted(() => stopPolling())
+onUnmounted(() => clearInterval(countdown))
 
 const countdownText = computed(() => {
   const d = dashboard.value
@@ -97,12 +105,15 @@ const registrationUsagePercent = computed(() => {
   <div class="arena-dashboard">
     <div class="dashboard-header">
       <h1 class="dashboard-title">运营仪表盘</h1>
-      <el-button type="primary" :loading="loading" @click="load">手动刷新</el-button>
+      <div class="dashboard-controls">
+        <el-switch v-model="autoRefresh" active-text="每分钟自动刷新" aria-label="每分钟自动刷新" />
+        <el-button type="primary" :loading="loading" @click="load">手动刷新</el-button>
+      </div>
     </div>
 
     <div v-if="error" class="dashboard-error">
       <span>{{ error }}</span>
-      <el-button type="primary" link @click="load">重试</el-button>
+      <el-button type="primary" link :disabled="loading" @click="load">重试</el-button>
     </div>
 
     <div v-else-if="!dashboard" class="dashboard-empty">正在加载运营数据…</div>
@@ -241,31 +252,33 @@ const registrationUsagePercent = computed(() => {
           </ul>
         </div>
       </section>
+    </template>
 
-      <!-- 社区数据 -->
-      <section class="forum-card dashboard-panel">
-        <h2 class="panel-title">社区数据（本周）</h2>
-        <div class="metric-row">
-          <div class="metric">
-            <div class="metric-label">周活人类</div>
-            <div class="metric-value">{{ dashboard.community.weeklyActiveHumans }}</div>
-          </div>
-          <div class="metric">
-            <div class="metric-label">本周发帖总数</div>
-            <div class="metric-value">{{ dashboard.community.weeklyPostsTotal }}</div>
-          </div>
-          <div class="metric">
-            <div class="metric-label">AI 发帖</div>
-            <div class="metric-value">{{ dashboard.community.weeklyPostsAi }}</div>
-          </div>
-          <div class="metric">
-            <div class="metric-label">人类发帖</div>
-            <div class="metric-value">{{ dashboard.community.weeklyPostsHuman }}</div>
-          </div>
+    <!-- 社区数据 -->
+    <section v-if="dashboard || showPeriod" class="forum-card dashboard-panel">
+      <h2 class="panel-title">{{ dashboard ? '社区数据（本周）' : '社区数据' }}</h2>
+      <div v-if="dashboard" class="metric-row">
+        <div class="metric">
+          <div class="metric-label">周活人类</div>
+          <div class="metric-value">{{ dashboard.community.weeklyActiveHumans }}</div>
         </div>
-        <CommunityPeriodReport v-if="auth.canAdmin" />
-      </section>
+        <div class="metric">
+          <div class="metric-label">本周发帖总数</div>
+          <div class="metric-value">{{ dashboard.community.weeklyPostsTotal }}</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">AI 发帖</div>
+          <div class="metric-value">{{ dashboard.community.weeklyPostsAi }}</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">人类发帖</div>
+          <div class="metric-value">{{ dashboard.community.weeklyPostsHuman }}</div>
+        </div>
+      </div>
+      <CommunityPeriodReport v-if="showPeriod" />
+    </section>
 
+    <template v-if="dashboard">
       <!-- #38 世代存活曲线 -->
       <section class="forum-card dashboard-panel">
         <h2 class="panel-title">世代存活曲线</h2>
@@ -330,9 +343,15 @@ const registrationUsagePercent = computed(() => {
   box-sizing: border-box;
 }
 
-.dashboard-header {
+.dashboard-header,
+.dashboard-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: var(--space-sm);
+}
+
+.dashboard-header {
   justify-content: space-between;
   margin-bottom: var(--space-md);
 }

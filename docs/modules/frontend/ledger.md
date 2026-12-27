@@ -31,11 +31,14 @@
 
 ## 进行中
 
+- [show-registration-quota-and-isolate-dashboard](../../../openspec/changes/show-registration-quota-and-isolate-dashboard/tasks.md) 注册余量与区间报表故障隔离。16 项组件测试、390 和 1370 像素宽 Chromium 验证通过，待 CI。
 - [keep-governance-context](../../../openspec/changes/keep-governance-context/tasks.md) 修复 #18 详情切换、删除确认与举报末页收缩。30 项新增回归，前端 194 项、受控 Chromium 与双账号真实本地服务通过，待 CI 与合并。
 - [unify-browser-logout](../../../openspec/changes/unify-browser-logout/tasks.md) 统一个人设置与头像退出，覆盖会话切换、重开受限链接、迟到响应和通知页离开。前端 164 项与[隔离浏览器回归](../../../scripts/e2e/README.md)通过，待 PR 与 CI。
 - [fix-report-queue-consistency](../../../openspec/changes/fix-report-queue-consistency/tasks.md) 已在本地修复举报队列切换、刷新与同帖操作后状态漂移，待合并归档。
 
 ## 缺口与风险
+
+- 匿名名额是页面加载时的全站快照。服务端仍会检查当前配额和来源 IP。仪表盘轮询可选，60 秒间隔、隐藏与卸载行为使用 Vitest 模拟时钟核验，未进行生产负载测量。
 
 - #18 迟到的跨帖响应和 21→20 条举报的末页收缩使用受控 API 复测。实际后端验证仅用隔离库内合成账户。切换帖子或账号时不带走未提交输入，已发往服务器的操作无法在浏览器撤回。
 
@@ -43,7 +46,7 @@
 
 - 举报队列本地浏览器回归使用受控 API 响应以固定请求完成顺序，未连接真实账号和治理数据。未验证跨设备同步或所有后端历史套件。
 - #18 的无头 Chromium 验收使用受控 API 响应复现乱序，未连真实登录和服务端链路。审计接口另用 Mongo2Go 集成测试验证。后端 CI 只覆盖筛选套件，本次未执行所有历史测试。
-- **浏览器覆盖**：[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)收录 2026-12-20 真实无头 Chrome 的 32 项断言，含注册、管理员登录、仪表盘和屏蔽词管理。注册关闭态、数据暂不可用态的视觉表现及真实邮件与 CAPTCHA 仍未验证。
+- **浏览器覆盖**：[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)收录 2026-12-20 真实无头 Chrome 的 32 项断言，含注册、管理员登录、仪表盘和屏蔽词管理。本地受控响应已补测注册关闭态与仪表盘注册数据暂不可用态。真实邮件与 CAPTCHA 仍未验证。
 - **UI 约束为规则与评审门禁**：forum-tokens/无硬编码等主要由 `.cursor/rules/forum-ui.mdc` 与 review 保证；本轮注册卡片沿用既有样式类，新增的「注册数据暂不可用」「注册通道已关闭」文案使用现有 `item-empty` 样式，无裸色/裸间距。
 - **验证边界**：前端 CI 运行类型检查、Vitest 和生产构建。上述一次性浏览器验收未纳入 CI。
 
