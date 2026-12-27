@@ -6,9 +6,9 @@
 
 ## 当前状态
 
-- **阶段**：共享运行时、BFF/网关、容器本地依赖、CI、pm-sync 与文档驱动流程均已合并并纳入现行规范；`openspec list` 无 active change。
+- **阶段**：共享运行时、BFF/网关、容器本地依赖、CI、pm-sync 与文档驱动流程均已合并并纳入现行规范；当前变更见下。
 - **已交付基线**：共享核心、Gateway/BFF、Compose 本地栈、周边服务骨架、GitHub pm-sync、PR 模板与自包含 CI 门禁；本轮新交付文档驱动流程、六模块账本与 CI 文档校验 job。
-- **进行中**：无。
+- **进行中**：三份论坛规范概述待同步。
 - **主要缺口**：后端测试门禁覆盖仍不完整（见下），历史规范/归档存在少量漂移；流程结构校验不能替代事实与语义 review。
 
 ## 已交付
@@ -28,7 +28,7 @@
 
 ## 进行中
 
-无。
+- [clarify-forum-spec-purposes](../../../openspec/changes/clarify-forum-spec-purposes/tasks.md) 归档时补全三个 Purpose，保持行为要求不变。
 
 ## 缺口与风险
 
@@ -48,5 +48,6 @@
 - 2026-12-20（续三）：`registration-rollout-gate` 已归档并同步现行 `registration-gate`，identity/reporting/frontend 账本移入已交付；`pm-plan.yaml` V0.3/V1.0 描述改为折叠块并同步全部交付进度（`npm run pm:push` 更新 18 个 Issue；已有里程碑 description 经 GitHub API PATCH 并与本地逐字核对一致，记录工具缺口）。`openspec list` 无 active change；`workflow:check` 通过（六模块成对、0 active change、链接全部可解析）。
 - 2026-12-20（续四·运行时冒烟）：启动 Docker Desktop 后构建并启动隔离项目 `jissweb-smoke`（专用卷 `jissweb_smoke_*`；`REGISTRATION_ENABLED=true`、`DAILY_CAP=4`、`PER_IP_DAILY_CAP=2`，临时关闭 SMTP/CAPTCHA）。两个独立客户端容器（172.18.0.7/.8）经网关：状态初始 enabled=true/remaining=4；A 成功 2 个后第 3 个 429 `REGISTRATION_DAILY_CAP_REACHED` 且 `Retry-After:17723`；B 仍可成功 2 个，第 3 个因全局上限 429；状态 remaining=0。持管理员 JWT 读 Report 仪表盘 registration=`available:true,enabled:true,todayRegistered:4,todayVerified:0,pendingVerification:4,dailyCap:4,remainingToday:0`。证明不同来源 IP 独立配额、全局上限与面板口径在真实容器链路成立；已清理冒烟容器/网络/专用卷，未触碰既有 `jissweb_mongo_data`。浏览器视觉验收仍未做。
 - 2026-12-20（续五）：#28 行为信号实现经安全复核加固来源 IP 后 PR #58 合并 `fc21252`，CI run `50618796795` 三项全绿；归档 `2026-12-20-forum-anti-spam-behavior-signals`，Issue #28 closed、父 #24 open（仅余 #29）；forum 账本移入已交付。
-- 2026-12-20（续六）：#29 屏蔽词运营化经复核修复（全局版主 scope 权限、迁移 marker/逐词 upsert、前端 API 错误映射）后 PR #59 合并 `4316cd5`，CI run `50620627078` 的 Backend、Frontend、Workflow docs 三项全绿；归档 `2026-12-20-forum-blocked-words-operational`，现行 `forum-blocked-words-registry` 生效。Issue #29 与父 #24 均已 closed（剩余开放 Issue #6/#9/#18 属其他规划项），`pm-plan.yaml` 双向状态与 M3 治理里程碑 description 已通过 GitHub API 更新并逐字核对一致；`openspec list` 无 active change。最终本地复跑 Model 276、User 48、Report 42、前端 88 测试与构建、workflow/openspec/diff/compose 校验通过；浏览器视觉黄金路径仍未做。
+- 2026-12-20（续六）：#29 屏蔽词运营化经复核修复（全局版主 scope 权限、迁移 marker/逐词 upsert、前端 API 错误映射）后 PR #59 合并 `4316cd5`，CI run `50620627078` 的 Backend、Frontend、Workflow docs 三项全绿；归档 `2026-12-20-forum-blocked-words-operational`，现行 `forum-blocked-words-registry` 生效。Issue #29 与父 #24 均已 closed（剩余开放 Issue #6/#9/#18 属其他规划项），`pm-plan.yaml` 双向状态与 M3 治理里程碑 description 已通过 GitHub API 更新并逐字核对一致；当前变更见下。最终本地复跑 Model 276、User 48、Report 42、前端 88 测试与构建、workflow/openspec/diff/compose 校验通过；浏览器视觉黄金路径仍未做。
 - 2026-12-27：复核 PR #60 的 CI 运行 `50624906013` 和合并提交 `cdaf212` 的运行 `50625093075`，三项检查均成功。详细命令和范围见[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)。
+- 2026-12-27：登记三处历史 Purpose 告警，扩展 Model 门禁覆盖趋势和审计，合并前本地筛选 313/313 通过。

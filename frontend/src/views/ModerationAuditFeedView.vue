@@ -236,7 +236,7 @@ watch(page, () => void loadFeed())
           </el-table>
 
           <el-pagination
-            v-if="totalCount > pageSize"
+            v-if="!loading && totalCount > pageSize"
             class="mod-audit-feed__pager"
             layout="prev, pager, next"
             :total="totalCount"

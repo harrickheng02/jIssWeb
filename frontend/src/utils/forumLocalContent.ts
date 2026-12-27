@@ -191,9 +191,14 @@ export function mergeLocalPostsIntoFeed(
     const tag = filters.tag.trim().toLowerCase()
     local = local.filter((p) => p.tags.some((t) => t.trim().toLowerCase() === tag))
   }
-  const localItems = local.map((p) => localPostToListItem(sub, p))
+  if (!local.length) return serverItems
+  const serverIds = new Set(serverItems.map(p => p.id))
+  const localItems = local.filter(p => !serverIds.has(p.id)).map(p => localPostToListItem(sub, p))
   const merged = [...serverItems, ...localItems]
-  merged.sort((a, b) => b.publishedAtUtc.localeCompare(a.publishedAtUtc))
+  merged.sort((a, b) =>
+    Number(Boolean(b.isSticky)) - Number(Boolean(a.isSticky)) ||
+    b.publishedAtUtc.localeCompare(a.publishedAtUtc),
+  )
   return merged
 }
 

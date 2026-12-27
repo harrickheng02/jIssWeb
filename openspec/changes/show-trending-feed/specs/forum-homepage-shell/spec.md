@@ -13,3 +13,8 @@
 
 - **WHEN** 较早的请求在最新筛选后返回或失败
 - **THEN** 旧请求不得覆盖当前列表、计数、错误或加载状态，首屏板块和公告仍可用
+
+#### Scenario: Board changes or signed-in users
+
+- **WHEN** a signed-in user changes boards or pages while a previous board is loading
+- **THEN** the sidebar SHALL retain only the selected board's response and the latest list SHALL keep sticky posts first and include local posts only on its first page

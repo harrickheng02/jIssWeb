@@ -93,3 +93,33 @@ describe('首页排序', () => {
     }))
   })
 })
+
+it('登录用户的最新列表保留置顶顺序，本地帖只合入第一页', async () => {
+  const pinned = [{ ...items[0], isSticky: true }, items[1]]
+  vi.mocked(bffApi.get).mockResolvedValue(ok({ ...bundle, posts: { ...page, items: pinned } }))
+  localStorage.setItem('jissweb:forum:local:member:posts', JSON.stringify([
+    { id: 'local:1', tags: ['vue'], createdAtUtc: '2026-01-04', board: '技术', title: '本地帖' },
+  ]))
+  try {
+    const { feed } = start()
+    await vi.waitFor(() => expect(feed.totalPages.value).toBe(3))
+    expect(feed.postList.value.map(p => p.id)).toEqual(['popular', 'local:1', 'recent'])
+    feed.nextPage()
+    await nextTick()
+    await vi.waitFor(() => expect(feed.listLoading.value).toBe(false))
+    expect(feed.postList.value.map(p => p.id)).not.toContain('local:1')
+  } finally {
+    localStorage.removeItem('jissweb:forum:local:member:posts')
+  }
+})
+
+it('侧栏的旧板块响应不得覆盖新板块', async () => {
+  const sidebar = useForumSidebar()
+  let complete!: (r: ReturnType<typeof ok>) => void
+  vi.mocked(modelApi.get).mockReturnValueOnce(new Promise(resolve => { complete = resolve }))
+  const previous = sidebar.loadHotSidebar(8, 'tech')
+  await sidebar.loadHotSidebar(8, 'general')
+  complete(ok({ ...page, items: [] }))
+  await previous
+  expect(sidebar.hotSidebarPosts.value).toHaveLength(2)
+})

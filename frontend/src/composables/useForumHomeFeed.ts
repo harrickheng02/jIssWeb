@@ -98,7 +98,7 @@ export function useForumHomeFeed(
         total = res.data.totalCount
       }
 
-      if (auth.sub && !qResolved && feedSort.value === 'latest') {
+      if (auth.sub && !qResolved && feedSort.value === 'latest' && page.value === 1) {
         items = mergeLocalPostsIntoFeed(auth.sub, items, {
           boardTitle: options?.resolveBoardTitle?.(listBoardIdParam()),
           tag: tagFilterValue.value,

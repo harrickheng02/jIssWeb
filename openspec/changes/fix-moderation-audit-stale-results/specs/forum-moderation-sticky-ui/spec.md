@@ -18,3 +18,8 @@ The global moderation audit feed and each post audit panel SHALL independently d
 
 - **WHEN** a moderator closes the audit drawer or switches to a different post while a query is pending
 - **THEN** the old query SHALL NOT populate the next drawer session or alter its loading or error state
+
+#### Scenario: Stale page controls during a filter change
+
+- **WHEN** a moderator changes the filter of a paginated query
+- **THEN** old page controls SHALL NOT allow paging until the current result is available

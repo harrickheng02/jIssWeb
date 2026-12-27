@@ -13,7 +13,7 @@
 
 ## 集成与交付
 
-- [ ] 2.1 提交本地变更。
+- [x] 2.1 提交本地变更。
 - [ ] 2.2 推送并创建 PR。
 - [ ] 2.3 确认必需 CI 与评审通过。
 - [ ] 2.4 合并 master。
@@ -31,3 +31,5 @@
 - 自查对照增量规范的三组场景，验证早到与晚到旧响应、错误、空结果、翻页和抽屉重开。未改生产接口、授权、CSV 或帖子治理动作。审计集成测试夹具的补充范围已在 proposal 与 design 中记录。
 - 修复测试辅助代码后，以 CI 的 Model 过滤器追加 `FullyQualifiedName~ForumModerationAuditFeedTests|FullyQualifiedName~ForumModerationAuditFilterTests` 复跑，295/295 通过，含上述 19 项审计用例。
 - `openspec validate fix-moderation-audit-stale-results --strict`、`npm run workflow:check`、`npm run workflow:test` 通过，6 个模块、1 个进行中变更、354 条链接，文档测试 7/7。
+
+- 整合复核发现切换筛选时旧分页器仍可点击。先补两条分页断言，均失败。加载期间隐藏两处分页器后，审计组件 14/14 通过，Chromium 两条路径复验通过。

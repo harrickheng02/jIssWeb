@@ -123,6 +123,7 @@ describe.each(['feed', 'post'] as const)('%s 审计查询', (view) => {
     filter()
     await nextTick()
     expect(request.mock.calls.map(args => args.at(-1).page)).toEqual([1, 2, 1])
+    expect(root.querySelector('[data-total]')).toBeNull()
     pending[2](result('新记录'))
     await flush()
     pending[1](result('第 2 页'))

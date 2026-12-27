@@ -30,7 +30,7 @@
 
 - [show-community-period-report](../../../openspec/changes/show-community-period-report/tasks.md) 已在本地实现管理员区间查询，7 项测试及浏览器验证通过。
 
-- [show-trending-feed](../../../openspec/changes/show-trending-feed/tasks.md) 已实现趋势筛选，7 项测试及浏览器验证通过。
+- [show-trending-feed](../../../openspec/changes/show-trending-feed/tasks.md) 已实现趋势筛选，9 项测试及浏览器验证通过。
 - [fix-moderation-audit-stale-results](../../../openspec/changes/fix-moderation-audit-stale-results/tasks.md) 已在本地修复治理台与帖内审计连续筛选时旧响应覆盖当前查询的问题。新增 14 条组件回归，相关验证见任务记录，待合并归档。
 
 ## 缺口与风险

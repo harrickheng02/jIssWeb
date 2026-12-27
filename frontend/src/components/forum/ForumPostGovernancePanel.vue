@@ -443,7 +443,7 @@ defineExpose({ refreshAuditIfOpen })
         </div>
       </div>
 
-      <div v-if="auditTotal > auditPageSize" class="audit-pagination">
+      <div v-if="!auditLoading && auditTotal > auditPageSize" class="audit-pagination">
         <el-pagination
           layout="prev, pager, next"
           :current-page="auditPage"
