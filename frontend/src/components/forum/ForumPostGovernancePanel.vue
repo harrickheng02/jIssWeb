@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import type { ForumPostDetail } from '@/api/clients'
@@ -78,7 +78,10 @@ function applySnapshot(p: ForumPostDetail) {
   localPost.value = { ...p }
 }
 
+let postRequestId = 0
+
 async function resolveLocalPost() {
+  const requestId = ++postRequestId
   if (!props.postId.trim()) {
     resolveError.value = '帖子不存在'
     localPost.value = null
@@ -88,7 +91,7 @@ async function resolveLocalPost() {
 
   resolveError.value = null
 
-  if (props.postSnapshot) {
+  if (props.postSnapshot?.id === props.postId) {
     resolving.value = false
     applySnapshot(props.postSnapshot)
     return
@@ -98,6 +101,7 @@ async function resolveLocalPost() {
   localPost.value = null
   try {
     const res = await governance.fetchPost(props.postId)
+    if (requestId !== postRequestId) return
     if (!res.success || !res.data) {
       resolveError.value = res.message ?? '主题不可读或已删除'
       localPost.value = null
@@ -106,15 +110,16 @@ async function resolveLocalPost() {
 
     applySnapshot(res.data)
   } catch {
+    if (requestId !== postRequestId) return
     resolveError.value = '加载失败，请稍后重试'
     localPost.value = null
   } finally {
-    resolving.value = false
+    if (requestId === postRequestId) resolving.value = false
   }
 }
 
 watch(
-  () => [props.postId, props.postSnapshot] as const,
+  () => [props.postId, props.postSnapshot, userId.value] as const,
   () => void resolveLocalPost(),
   { deep: true, immediate: true },
 )
@@ -131,8 +136,22 @@ function toUtcIso(d: Date) {
 
 let auditRequestId = 0
 
-watch(() => props.postId, () => {
-  auditOpen.value = false
+// 只比较当前值会漏掉离开后重新访问同一帖或同一账号的情况。
+let visit = 0
+watch(
+  [userId, canModerate, () => props.postId, () => props.focusReplyId, () => props.reportContext?.reportId],
+  () => {
+    visit++
+    auditOpen.value = false
+    stickyBusy.value = featuredBusy.value = lockBusy.value = false
+    deletePostBusy.value = deleteFocusReplyBusy.value = false
+  },
+  { flush: 'sync' },
+)
+onBeforeUnmount(() => {
+  visit++
+  postRequestId++
+  auditRequestId++
 })
 
 watch(auditOpen, (open) => {
@@ -200,69 +219,46 @@ function refreshAuditIfOpen() {
   if (auditOpen.value) void loadAudit()
 }
 
-function applyConfirmedChange(patch: Partial<ForumPostDetail>) {
-  if (localPost.value) localPost.value = { ...localPost.value, ...patch }
-  // 切换工单会卸载原面板，异步成功时仍需通知发起操作的队列。
-  if (props.reportContext) props.reportContext.onPostUpdated(patch)
-  else emit('postUpdated', patch)
-  refreshAuditIfOpen()
+const flags = {
+  isSticky: { busy: stickyBusy, send: governance.toggleSticky, on: '已置顶', off: '已取消置顶' },
+  isFeatured: { busy: featuredBusy, send: governance.toggleFeatured, on: '已加精', off: '已取消精华' },
+  repliesLocked: { busy: lockBusy, send: governance.toggleRepliesLocked, on: '已禁止回复', off: '已允许回复' },
 }
 
-async function toggleSticky(nextValue: boolean) {
+async function toggle(field: keyof typeof flags, value: boolean) {
   if (!canModerate.value || !localPost.value) return
-  stickyBusy.value = true
+  const current = visit
+  const actor = userId.value
+  const report = props.reportContext
+  const flag = flags[field]
+  flag.busy.value = true
   try {
-    const res = await governance.toggleSticky(props.postId, nextValue)
+    const res = await flag.send(props.postId, value)
+    const patch = { [field]: value }
+    // 工单折叠会卸载面板，已确认的变更仍须回写发起操作的工单。
+    if (res.success && actor === userId.value) report?.onPostUpdated(patch)
+    if (current !== visit) return
     if (!res.success) {
       ElMessage.error(res.message ?? '操作失败')
       return
     }
-    applyConfirmedChange({ isSticky: nextValue })
-    ElMessage.success(nextValue ? '已置顶' : '已取消置顶')
+    if (localPost.value) localPost.value = { ...localPost.value, ...patch }
+    if (!report) emit('postUpdated', patch)
+    refreshAuditIfOpen()
+    ElMessage.success(value ? flag.on : flag.off)
   } finally {
-    stickyBusy.value = false
-  }
-}
-
-async function toggleFeatured(nextValue: boolean) {
-  if (!canModerate.value || !localPost.value) return
-  featuredBusy.value = true
-  try {
-    const res = await governance.toggleFeatured(props.postId, nextValue)
-    if (!res.success) {
-      ElMessage.error(res.message ?? '操作失败')
-      return
-    }
-    applyConfirmedChange({ isFeatured: nextValue })
-    ElMessage.success(nextValue ? '已加精' : '已取消精华')
-  } finally {
-    featuredBusy.value = false
-  }
-}
-
-async function toggleReplyLock(nextLocked: boolean) {
-  if (!canModerate.value || !localPost.value) return
-  lockBusy.value = true
-  try {
-    const res = await governance.toggleRepliesLocked(props.postId, nextLocked)
-    if (!res.success) {
-      ElMessage.error(res.message ?? '操作失败')
-      return
-    }
-    applyConfirmedChange({ repliesLocked: nextLocked })
-    ElMessage.success(nextLocked ? '已禁止回复' : '已允许回复')
-  } finally {
-    lockBusy.value = false
+    if (current === visit) flag.busy.value = false
   }
 }
 
 async function onDeletePost() {
   if (!canModerate.value || !localPost.value) return
+  const current = visit
   const isAuthor = Boolean(userId.value && userId.value === localPost.value.authorId)
   const ok = isAuthor
     ? await confirmDeleteAuthorForumPost()
     : await confirmDeleteModerationForumPost()
-  if (!ok) return
+  if (!ok || current !== visit || !localPost.value) return
 
   let reportPayload: { reportId: string } | undefined
   if (props.reportContext?.reportId) {
@@ -272,23 +268,25 @@ async function onDeletePost() {
   deletePostBusy.value = true
   try {
     const res = await governance.deletePost(props.postId, isAuthor, reportPayload)
+    if (current !== visit) return
     if (!res.success) {
       ElMessage.error(res.message ?? '删除失败')
       return
     }
     ElMessage.success('帖子已删除')
     emit('postDeleted')
-    await router.push('/')
+    if (!props.reportContext) await router.push('/')
   } finally {
-    deletePostBusy.value = false
+    if (current === visit) deletePostBusy.value = false
   }
 }
 
 async function onDeleteFocusedReply() {
   if (!canModerate.value || !props.focusReplyId?.trim() || !localPost.value) return
+  const current = visit
   const rid = props.focusReplyId.trim()
   const ok = await confirmDeleteModerationForumReply()
-  if (!ok) return
+  if (!ok || current !== visit || !localPost.value) return
 
   let reportPayload: { reportId: string; reason?: string } | undefined
   if (props.reportContext?.reportId) {
@@ -298,6 +296,7 @@ async function onDeleteFocusedReply() {
   deleteFocusReplyBusy.value = true
   try {
     const res = await governance.deleteReply(props.postId, rid, reportPayload)
+    if (current !== visit || !localPost.value) return
     if (!res.success) {
       ElMessage.error(res.message ?? '删除失败')
       return
@@ -310,7 +309,7 @@ async function onDeleteFocusedReply() {
     emit('postUpdated', { comments: nextComments })
     refreshAuditIfOpen()
   } finally {
-    deleteFocusReplyBusy.value = false
+    if (current === visit) deleteFocusReplyBusy.value = false
   }
 }
 
@@ -349,11 +348,11 @@ defineExpose({ refreshAuditIfOpen })
               type="primary"
               size="small"
               :loading="stickyBusy"
-              @click="toggleSticky(true)"
+              @click="toggle('isSticky', true)"
             >
               置顶
             </el-button>
-            <el-button v-else type="primary" plain size="small" :loading="stickyBusy" @click="toggleSticky(false)">
+            <el-button v-else type="primary" plain size="small" :loading="stickyBusy" @click="toggle('isSticky', false)">
               取消置顶
             </el-button>
             <el-button
@@ -362,11 +361,11 @@ defineExpose({ refreshAuditIfOpen })
               plain
               size="small"
               :loading="featuredBusy"
-              @click="toggleFeatured(true)"
+              @click="toggle('isFeatured', true)"
             >
               加精
             </el-button>
-            <el-button v-else type="warning" plain size="small" :loading="featuredBusy" @click="toggleFeatured(false)">
+            <el-button v-else type="warning" plain size="small" :loading="featuredBusy" @click="toggle('isFeatured', false)">
               取消精华
             </el-button>
             <el-button
@@ -375,11 +374,11 @@ defineExpose({ refreshAuditIfOpen })
               plain
               size="small"
               :loading="lockBusy"
-              @click="toggleReplyLock(true)"
+              @click="toggle('repliesLocked', true)"
             >
               锁帖禁回
             </el-button>
-            <el-button v-else type="primary" plain size="small" :loading="lockBusy" @click="toggleReplyLock(false)">
+            <el-button v-else type="primary" plain size="small" :loading="lockBusy" @click="toggle('repliesLocked', false)">
               解除禁回
             </el-button>
             <el-button type="danger" plain size="small" :loading="deletePostBusy" @click="onDeletePost">
