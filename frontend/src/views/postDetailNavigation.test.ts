@@ -17,15 +17,15 @@ vi.mock('@/components/forum/ForumPostGovernancePanel.vue', () => ({
     setup: (props: { postId: string }) => () => h('span', { class: 'target' }, props.postId),
   },
 }))
-const { ElMessage, ElMessageBox, getForumPost, listForumReplies, createForumReply, updateForumPost, updateForumReply, deleteForumReply, deleteForumPost } = vi.hoisted(() => ({
+const { ElMessage, ElMessageBox, getForumPost, listForumReplies, createForumReply, submitForumReport, updateForumPost, updateForumReply, deleteForumReply, deleteForumPost } = vi.hoisted(() => ({
   ElMessageBox: { confirm: vi.fn() },
   ElMessage: { error: vi.fn(), warning: vi.fn(), success: vi.fn(), info: vi.fn() },
-  getForumPost: vi.fn(), listForumReplies: vi.fn(), createForumReply: vi.fn(), deleteForumPost: vi.fn(),
+  getForumPost: vi.fn(), listForumReplies: vi.fn(), createForumReply: vi.fn(), submitForumReport: vi.fn(), deleteForumPost: vi.fn(),
   updateForumPost: vi.fn(), updateForumReply: vi.fn(), deleteForumReply: vi.fn(),
 }))
 vi.mock('element-plus', () => ({ ElMessageBox, ElMessage }))
 vi.mock('@/api/clients', () => ({
-  getForumPost, listForumReplies, createForumReply, updateForumPost, updateForumReply, deleteForumReply, deleteForumPost,
+  getForumPost, listForumReplies, createForumReply, submitForumReport, updateForumPost, updateForumReply, deleteForumReply, deleteForumPost,
   getForumTagSuggest: async () => ({ success: true, data: [] }),
   getForumBoards: async () => ({ success: true, data: [{ id: 'general' }] }),
 }))
@@ -409,5 +409,128 @@ describe('公开评论数与待审回复', () => {
     expect(root.querySelector('[id^="reply-local:"]')).toBeNull()
     expect(comments(root)).toBe(localPost ? '评 0' : '评 1')
     expect(deleteForumReply).not.toHaveBeenCalled()
+  })
+})
+
+describe('详情页举报', () => {
+  const submit = '[role=dialog] button:last-child'
+  const reason = '[role=dialog] input'
+
+  it('已删除的帖子及其回复不显示举报入口', async () => {
+    getForumPost.mockResolvedValueOnce({ success: true, data: { ...post('A').data, state: 'deleted' } })
+    const { root } = await visit()
+    expect(root.querySelector('.reply-row')).not.toBeNull()
+    expect(root.querySelector('.report-bar, .reply-report')).toBeNull()
+  })
+
+  it('已删除的回复不可举报，可见的待审内容仍可举报', async () => {
+    getForumPost.mockResolvedValueOnce({ success: true, data: { ...post('A').data, state: 'pending_review' } })
+    listForumReplies.mockResolvedValueOnce({ success: true, data: [
+      { ...replies('D').data[0], state: 'deleted' }, { ...pendingReply, state: 'pending_review' },
+    ] })
+    submitForumReport.mockResolvedValue({ success: true })
+    const { root } = await visit()
+    expect(root.querySelector('#reply-D .reply-report')).toBeNull()
+    expect(root.querySelector('.report-bar')).not.toBeNull()
+    click(root, '#reply-R .reply-report button')
+    await nextTick()
+    click(root, submit)
+    await flush()
+    expect(submitForumReport).toHaveBeenCalledWith(expect.objectContaining({ targetType: 'reply', targetId: 'R' }))
+  })
+
+  it('同一目标重复点击或取消后重开只发送一次，迟到成功不关闭新对话框', async () => {
+    const pending = deferred()
+    submitForumReport.mockReturnValue(pending.promise)
+    const { root } = await visit()
+    click(root, '.report-bar button')
+    await nextTick()
+    click(root, submit)
+    click(root, submit)
+    click(root, '[role=dialog] button')
+    await nextTick()
+    click(root, '.report-bar button')
+    await nextTick()
+    await typeInto(root, reason, '新说明')
+    click(root, submit)
+    pending.resolve({ success: true })
+    await flush()
+    expect(submitForumReport).toHaveBeenCalledOnce()
+    expect(root.querySelector<HTMLInputElement>(reason)?.value).toBe('新说明')
+    expect(ElMessage.success).not.toHaveBeenCalled()
+  })
+
+  it('帖子举报完成不影响同编号回复的举报、输入和提交状态', async () => {
+    const old = deferred()
+    const current = deferred()
+    submitForumReport.mockReturnValueOnce(old.promise).mockReturnValue(current.promise)
+    const { root, auth } = await visit()
+    click(root, '.report-bar button')
+    await nextTick()
+    click(root, submit)
+    click(root, '[role=dialog] button')
+    await nextTick()
+    click(root, '.reply-report button')
+    await nextTick()
+    await typeInto(root, reason, '回复说明')
+    click(root, submit)
+    expect(submitForumReport).toHaveBeenLastCalledWith({ targetType: 'reply', targetId: 'A', reason: '回复说明' })
+    old.resolve({ success: true })
+    await flush()
+    expect(root.querySelector<HTMLInputElement>(reason)?.value).toBe('回复说明')
+    expect(ElMessage.success).not.toHaveBeenCalled()
+    click(root, submit)
+    expect(submitForumReport).toHaveBeenCalledTimes(2)
+    auth.applyAuthSession(token('author'), true)
+    current.resolve({ success: true })
+    await flush()
+    expect(ElMessage.success).toHaveBeenCalledOnce()
+    expect(root.querySelector('[role=dialog]')).toBeNull()
+  })
+
+  it.each(['客户端错误', '请求异常'])('%s时中文提示并保留输入，可重试', async mode => {
+    if (mode === '客户端错误')
+      submitForumReport.mockResolvedValueOnce({ success: false, code: 'REQUEST_FAILED', message: 'Network Error' })
+    else submitForumReport.mockRejectedValueOnce(new Error('Network Error'))
+    submitForumReport.mockResolvedValueOnce({ success: true })
+    const { root } = await visit()
+    click(root, '.report-bar button')
+    await nextTick()
+    await typeInto(root, reason, '补充说明')
+    click(root, submit)
+    await flush()
+    expect(ElMessage.error).toHaveBeenCalledWith(expect.stringMatching(/网络.*重试/))
+    expect(root.querySelector<HTMLInputElement>(reason)?.value).toBe('补充说明')
+    click(root, submit)
+    await flush()
+    expect(submitForumReport).toHaveBeenCalledTimes(2)
+    expect(root.querySelector('[role=dialog]')).toBeNull()
+  })
+
+  it('跨标签会话失效时旧请求不再提示，新操作不再发送', async () => {
+    const pending = deferred()
+    submitForumReport.mockReturnValue(pending.promise)
+    const { root } = await visit()
+    click(root, '.report-bar button')
+    await nextTick()
+    click(root, submit)
+    localStorage.setItem('jissweb.session.generation', 'another-tab')
+    pending.resolve({ success: false, message: '旧会话错误' })
+    await flush()
+    expect(ElMessage.error).not.toHaveBeenCalled()
+    click(root, submit)
+    expect(submitForumReport).toHaveBeenCalledOnce()
+  })
+
+  it('本地回复的举报不发送到服务端', async () => {
+    listForumReplies.mockResolvedValueOnce(replies('local:r'))
+    const { root } = await visit()
+    click(root, '.reply-report button')
+    await nextTick()
+    click(root, submit)
+    await flush()
+    expect(submitForumReport).not.toHaveBeenCalled()
+    expect(ElMessage.success).toHaveBeenCalledOnce()
+    expect(root.querySelector('[role=dialog]')).toBeNull()
   })
 })

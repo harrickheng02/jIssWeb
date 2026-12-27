@@ -232,7 +232,20 @@ async function report(page) {
   await dialog.locator('textarea').fill('隔离测试工单')
   await button(dialog, '提交').click()
   await expect(page.getByText('已提交举报，感谢你的反馈')).toBeVisible()
-  console.log('PASS second member reported the post')
+  await expect(dialog).toBeHidden()
+  await button(page, '举报帖子').click()
+  await dialog.locator('textarea').fill('保留这段举报原因')
+  const [duplicate] = await Promise.all([
+    page.waitForResponse(res => new URL(res.url()).pathname === '/api/forum/reports' && res.request().method() === 'POST'),
+    button(dialog, '提交').click(),
+  ])
+  expect(duplicate.status()).toBe(409)
+  expect((await duplicate.json()).code).toBe('DUPLICATE_PENDING_REPORT')
+  await expect(page.getByText('待处理举报已存在', { exact: true })).toBeVisible()
+  await expect(dialog.locator('textarea')).toHaveValue('保留这段举报原因')
+  await button(dialog, '取消').click()
+  await expect(dialog).toBeHidden()
+  console.log('PASS second member reported the post, duplicate rejected and reason retained')
 }
 
 async function moderate(page, base, postId) {
@@ -347,6 +360,8 @@ await withStack(async stack => {
     await register(page, stack, 'reader@example.test')
     await verifyDraftIsolation(page, editor, stack.base)
     await report(page)
+    // Consume only the expected and explicitly asserted duplicate response.
+    expect(errors.shift()).toBe('409 /api/forum/reports')
     await prepareReview(page, stack)
     await checkLogout(page, stack, true)
     // Assign the fixture role only in the throwaway database. Log in via the normal UI.

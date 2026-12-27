@@ -4,11 +4,12 @@ const expect = assertion.configure({ timeout: 15_000 })
 const button = (root, name) => root.getByRole('button', { name, exact: true })
 const keep = '读者提交的第一条回复'
 const remove = '读者提交的第二条回复'
+const unreleased = 'unreleased-journey'
 const pending = '读者稍后会撤回的第三条回复'
 const edited = '已经修改但仍然需要复审的回复'
 
 // The isolated stack has no external classifier. Publish real replies from the reader
-// account, then simulate only the classifier's two outcomes in the throwaway database.
+// account, then seed the classifier outcomes and an unreleased post in the throwaway database.
 export async function prepareReview(page, { query }) {
   const form = page.locator('.reply-form')
   for (const body of [keep, remove, pending]) {
@@ -33,9 +34,14 @@ export async function prepareReview(page, { query }) {
         AuthorSubId:reply.AuthorSubId, Source:'llm', CreatedAtUtc:new Date(), Verdict:'other',
         Status:index === 0 ? 'pending' : 'flagged', Reason:'合成复审样本'}
     })
+    const hidden = ${JSON.stringify(unreleased)}
+    model.forum_posts.insertOne({_id:hidden, State:'arena_pending', Board:post.Board,
+      Title:'合成私有帖', Body:'等待揭露', AuthorSubId:post.AuthorSubId, CreatedAtUtc:new Date(), ViewCount:0})
+    rows.push({TargetType:'post', TargetId:hidden, PostId:hidden, BoardId:post.Board,
+      AuthorSubId:post.AuthorSubId, Source:'llm', CreatedAtUtc:new Date(), Status:'pending'})
     model.forum_moderation_queue.insertMany(rows)
     model.forum_moderation_queue.countDocuments({})
-  `)).toBe('2')
+  `)).toBe('3')
   await page.reload()
   const count = page.locator('.stat-text').filter({ hasText: '评 1' })
   const ownPending = page.locator('.reply-row').filter({ hasText: pending })
@@ -64,6 +70,14 @@ export async function prepareReview(page, { query }) {
 }
 
 export async function reviewReplies(page, { base, query }, postId) {
+  // Use the isolated HTTP client for expected 404s. The admin browser below
+  // also must not see the unreleased post in its review count or first page.
+  for (const suffix of ['', '/replies']) {
+    const res = await page.request.get(base + '/api/forum/posts/' + unreleased + suffix)
+    expect(res.status()).toBe(404)
+    expect((await res.json()).code).toBe('NOT_FOUND')
+    await res.dispose()
+  }
   const original = page.viewportSize()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(base + '/moderation/review-queue')
@@ -89,7 +103,9 @@ export async function reviewReplies(page, { base, query }, postId) {
     const post = model.forum_posts.findOne({State:'published'})
     JSON.stringify({
       count:post.CommentCount,
-      states:model.forum_moderation_queue.distinct('Status').sort(),
+      privatePost:model.forum_posts.countDocuments({_id:${JSON.stringify(unreleased)}, State:'arena_pending', ViewCount:0}),
+      privateRow:model.forum_moderation_queue.countDocuments({TargetId:${JSON.stringify(unreleased)}, Status:'pending'}),
+      states:model.forum_moderation_queue.distinct('Status',{TargetType:'reply'}).sort(),
       audits:model.forum_moderation_audit.countDocuments({TargetType:'reply',
         Action:{$in:['content.approve','content.reject']}, 'Metadata.boardId':'general'}),
       unfinished:model.forum_moderation_queue.countDocuments({InProgress:{$exists:true}}),
@@ -98,7 +114,7 @@ export async function reviewReplies(page, { base, query }, postId) {
     })
   `)
   expect(JSON.parse(result)).toEqual({
-    count: 1, states: ['approved', 'rejected'], audits: 2, unfinished: 0, receipts: 0,
+    count: 1, privatePost: 1, privateRow: 1, states: ['approved', 'rejected'], audits: 2, unfinished: 0, receipts: 0,
   })
   await page.setViewportSize(original)
   // Keep the queue on the protected tab. The public detail must remain usable
@@ -109,6 +125,7 @@ export async function reviewReplies(page, { base, query }, postId) {
   await expect(detail.locator('.reply-row')).toHaveCount(1)
   await expect(detail.locator('.reply-row')).toContainText(keep)
   await expect(detail.locator('.stat-text').filter({ hasText: '评 1' })).toHaveCount(1)
+  console.log('PASS unreleased detail and replies return 404, admin queue excludes private post')
   console.log('PASS approve and reject, audit boards, reply count and decision cleanup')
   return detail
 }
