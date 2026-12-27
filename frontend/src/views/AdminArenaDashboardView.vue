@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getArenaDashboard, type ArenaDashboardDto } from '@/api/clients'
+import CommunityPeriodReport from '@/components/reporting/CommunityPeriodReport.vue'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
 
 const dashboard = ref<ArenaDashboardDto | null>(null)
 const loading = ref(false)
@@ -259,6 +263,7 @@ const registrationUsagePercent = computed(() => {
             <div class="metric-value">{{ dashboard.community.weeklyPostsHuman }}</div>
           </div>
         </div>
+        <CommunityPeriodReport v-if="auth.canAdmin" />
       </section>
 
       <!-- #38 世代存活曲线 -->

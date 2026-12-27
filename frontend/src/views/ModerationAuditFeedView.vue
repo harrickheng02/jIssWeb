@@ -74,11 +74,15 @@ function feedQueryOptions() {
   }
 }
 
+let feedRequestId = 0
+
 async function loadFeed() {
+  const requestId = ++feedRequestId
   loading.value = true
   error.value = null
   try {
     const res = await listModerationAuditFeed(feedQueryOptions())
+    if (requestId !== feedRequestId) return
     if (!res.success || !res.data) {
       error.value = res.message ?? '加载失败'
       items.value = []
@@ -87,8 +91,13 @@ async function loadFeed() {
     }
     items.value = res.data.items
     totalCount.value = res.data.totalCount
+  } catch (e) {
+    if (requestId !== feedRequestId) return
+    error.value = e instanceof Error ? e.message : '加载失败'
+    items.value = []
+    totalCount.value = 0
   } finally {
-    loading.value = false
+    if (requestId === feedRequestId) loading.value = false
   }
 }
 
@@ -227,7 +236,7 @@ watch(page, () => void loadFeed())
           </el-table>
 
           <el-pagination
-            v-if="totalCount > pageSize"
+            v-if="!loading && totalCount > pageSize"
             class="mod-audit-feed__pager"
             layout="prev, pager, next"
             :total="totalCount"

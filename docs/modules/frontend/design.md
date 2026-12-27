@@ -19,6 +19,8 @@
 
 ## 数据与一致性
 
+- 首页趋势使用 `sort=trending`，切换回第 1 页并保留版块和标签，搜索优先。仅最新模式第一页合并本地内容并保留置顶次序，热门、趋势和精华直接保留服务端顺序。旧响应不得覆盖当前查询。侧栏继续查询同版块热门前 8 项。
+- 管理员可在社区数据面板选择最多 31 个北京时间自然日，按需读取 `GET /api/report/community/posts` 的已发布帖子汇总。仅客户端计算占比，最终鉴权由 Report.Api 执行。旧周报保留原统计口径。
 - [report-raw-response-client](../../../openspec/specs/report-raw-response-client/spec.md) 约定四个只读 Report 接口在 `clients.ts` 的 `normalizeReportResponse` 统一转换。原始对象或数组作为成功结果的 `data`，带布尔 `success` 的响应原样保留，公开档案的 404 仍返回 `NOT_FOUND`。
 - 所有鉴权业务 HTTP 必须复用 `createClient(prefix)`：附带 Bearer Token，遇到 401（`/auth/*` 自身除外）按 base prefix 做 **single-flight 刷新**后重试一次；不得开新 axios 实例复制逻辑。
 - 认证状态由 Pinia `auth` store 持久化并派生 `canModerate`；路由守卫消费它，但服务端仍是最终权限边界。Token watch 必须写成 `(t, prevT)` 双参数，只在 `null→token` 与 `token→null` 触发副作用，跳过非空到非空的轮换。
@@ -27,6 +29,7 @@
 
 ## 并发与性能约束
 
+- 治理台审计列表和每个帖内操作记录抽屉独立管理并发查询。仅当前查询可更新列表、总数、错误和加载状态。关闭抽屉或切换帖子后，旧查询不再影响后续展示。
 - 并发 401 的刷新必须单飞（按 base prefix），其余请求等待同一刷新结果而非各自刷新；登出/轮换时要避免旧请求回写新会话。
 - 首屏走 BFF 聚合减少往返；翻页/筛选不反复拉初始化束。未定义前端包体积/LCP 等数值 SLO；新增依赖、同步阻塞或大列表策略变更需在变更设计里说明并测量。
 - 样式硬约束：只用 `forum-tokens.css` 的 CSS 变量（无硬编码颜色/间距，8px 网格：4/8/12/16/24/32/40）；主操作使用 `el-button type="primary"`（或 `BaseButton type="primary"`）；避免 `::v-deep` / `:deep()`；标题/摘要最多 2 行；暗色由 `html.dark[data-theme='dark']` 令牌驱动。

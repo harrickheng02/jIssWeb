@@ -14,11 +14,15 @@ export function useForumSidebar() {
   const annLoading = ref(false)
   const annError = ref<string | null>(null)
 
+  let latestHotRequest = 0
+
   async function loadHotSidebar(pageSize: number, boardId?: string) {
+    const request = ++latestHotRequest
     hotSidebarLoading.value = true
     hotSidebarError.value = null
     try {
       const res = await listForumPosts(1, pageSize, boardId, undefined, undefined, 'hot')
+      if (request !== latestHotRequest) return
       if (!res.success || !res.data) {
         hotSidebarError.value = res.message ?? '加载失败'
         hotSidebarPosts.value = []
@@ -26,10 +30,11 @@ export function useForumSidebar() {
       }
       hotSidebarPosts.value = res.data.items
     } catch (e) {
+      if (request !== latestHotRequest) return
       hotSidebarError.value = e instanceof Error ? e.message : '网络异常，请稍后重试'
       hotSidebarPosts.value = []
     } finally {
-      hotSidebarLoading.value = false
+      if (request === latestHotRequest) hotSidebarLoading.value = false
     }
   }
 
