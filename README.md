@@ -43,6 +43,7 @@ cd backend/src && dotnet build JIssWeb.sln && dotnet run --project JIssWeb.Model
 |------|------|
 | 前端开发服务器 | `cd frontend && npm run dev` |
 | 前端构建（含类型检查） | `cd frontend && npm run build` |
+| 首页 JS 和 CSS 体积 | `cd frontend && npm run build -- --manifest && node ../scripts/workflow/measure-home.mjs dist` |
 | 前端测试 | `cd frontend && npm test` |
 | 论坛浏览器回归 | 先按[环境与隔离说明](scripts/e2e/README.md)构建，再执行 `npm test --prefix scripts/e2e` |
 | 后端构建 | `cd backend/src && dotnet build JIssWeb.sln` |
