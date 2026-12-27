@@ -8,8 +8,8 @@
 
 - **阶段**：共享运行时、BFF/网关、容器本地依赖、CI、pm-sync 与文档驱动流程均已合并并纳入现行规范；当前变更见下。
 - **已交付基线**：共享核心、Gateway/BFF、Compose 本地栈、周边服务骨架、GitHub pm-sync、PR 模板与自包含 CI 门禁；本轮新交付文档驱动流程、六模块账本与 CI 文档校验 job。
-- **进行中**：无。
-- **主要缺口**：后端测试门禁覆盖仍不完整（见下），历史规范/归档存在少量漂移；流程结构校验不能替代事实与语义 review。
+- **进行中**：后端五项目回归门禁。
+- **主要缺口**：后端覆盖范围扩展中（见下），历史规范/归档存在少量漂移；流程结构校验不能替代事实与语义 review。
 
 ## 已交付
 
@@ -22,18 +22,18 @@
 | 本地容器依赖与配置模板 | [docker-compose-project](../../../openspec/specs/docker-compose-project/spec.md)、[docker-local-dependencies](../../../openspec/specs/docker-local-dependencies/spec.md)、[docker-runtime-connectivity](../../../openspec/specs/docker-runtime-connectivity/spec.md) | [docker-compose.yml](../../../docker-compose.yml)、[.env.example](../../../.env.example) | 归档 `2026-04-08-docker-configuration`；现行 spec 已同步；`docker compose config` 通过；2026-12-20 启动 Docker Desktop 后在隔离项目 `jissweb-smoke` 实跑 mongo/redis/user-api/report-api/gateway-api（专用卷，结束后清理），完成注册护栏运行时冒烟（见更新记录） |
 | 周边服务上下文骨架（客户/账务）与公开接口基础 | [customer-record-crud](../../../openspec/specs/customer-record-crud/spec.md)、[customer-profile-service](../../../openspec/specs/customer-profile-service/spec.md)、[accounting-service](../../../openspec/specs/accounting-service/spec.md) | `backend/src/JIssWeb.Customer.Api`、`backend/src/JIssWeb.Accounting.Api` | 归档 `2026-04-08-customer-domain-minimal-crud`、`2026-04-08-multi-service-skeleton`；这是骨架基线，不表示它们具备论坛级活跃度或已纳入当前账本模块 |
 | GitHub 规划同步、PR 模板与 README 工作流说明 | [github-pm-sync](../../../openspec/specs/github-pm-sync/spec.md)、[repo-pr-merge-checklist](../../../openspec/specs/repo-pr-merge-checklist/spec.md)、[readme-workflow-section](../../../openspec/specs/readme-workflow-section/spec.md) | [scripts/github-sync](../../../scripts/github-sync/index.mjs)、[.github/pull_request_template.md](../../../.github/pull_request_template.md)、[README.md](../../../README.md) | 归档 `2026-04-11-gitee-pm-sync` 及后续 README/模板改动；现行 spec 与脚本存在；本轮更新了 README/PR 模板并实际用新模板创建 PR #57 |
-| 既有 CI 门禁与自包含回归套件（Model 筛选 / User.Api / Report.Api / Frontend） | [repo-pr-merge-checklist](../../../openspec/specs/repo-pr-merge-checklist/spec.md) 的 CI 自检约定 | [.github/workflows/ci.yml](../../../.github/workflows/ci.yml) | 2026-11 多次提交（`fef92dc`、`6b4770f`、`66eed99`）完善；PR #56 最终提交 `be31233` 的 Backend、Frontend 在 run `50608718377` SUCCESS；PR #57 的 run `50609425200` 三 job 全绿 |
+| 历史 CI 基线与自包含回归套件（Model 筛选 / User.Api / Report.Api / Frontend） | [repo-pr-merge-checklist](../../../openspec/specs/repo-pr-merge-checklist/spec.md) 的 CI 自检约定 | [.github/workflows/ci.yml](../../../.github/workflows/ci.yml) | 2026-11 多次提交（`fef92dc`、`6b4770f`、`66eed99`）完善；PR #56 最终提交 `be31233` 的 Backend、Frontend 在 run `50608718377` SUCCESS；PR #57 的 run `50609425200` 三 job 全绿 |
 | **文档驱动开发流程（工程效能）**：流程唯一权威、六模块 `design.md`+`ledger.md`、证据化进度、闭环同步、测试护栏、零依赖校验器与 CI 文档 job | [development-workflow](../../../openspec/specs/development-workflow/spec.md) | [WORKFLOW.md](../../development/WORKFLOW.md)、[模块地图](../README.md)、[module-design.md](../../development/templates/module-design.md)、[module-ledger.md](../../development/templates/module-ledger.md)、[check-docs.mjs](../../../scripts/workflow/check-docs.mjs)、[check-docs.test.mjs](../../../scripts/workflow/check-docs.test.mjs)、[ci.yml](../../../.github/workflows/ci.yml) | PR #57 合并 `dab00d8`（最终 head `6529e34`，含首版流程 `ef10ec8`、账本刷新 `1270245`、任务状态 `6529e34`）；CI run `50609425200` 的 Backend、Frontend、**Workflow docs (ledger + links)** 全绿；本地 `workflow:test` **7/7**、`workflow:check` 通过、`openspec validate --strict` 通过；归档 [2026-12-20-docs-driven-development-workflow](../../../openspec/changes/archive/2026-12-20-docs-driven-development-workflow/tasks.md) |
 | **注册护栏的跨模块交付闭环**：PR #56 复核修复（可信代理来源、面板服务端计数/人工账号口径、Compose 映射）与归档同步 | [registration-gate](../../../openspec/specs/registration-gate/spec.md)、[development-workflow](../../../openspec/specs/development-workflow/spec.md) | [docker-compose.yml](../../../docker-compose.yml)、[.env.example](../../../.env.example)、[AuthController.cs](../../../backend/src/JIssWeb.User.Api/Controllers/AuthController.cs)、[ArenaDashboardService.cs](../../../backend/src/JIssWeb.Report.Api/Services/ArenaDashboardService.cs) | PR #56 合并 `588a725`（修复提交 `be31233`）；本地 User.Api 46/46、Report.Api 42/42、前端 79/79、构建与 Compose 静态校验；归档 [2026-12-20-registration-rollout-gate](../../../openspec/changes/archive/2026-12-20-registration-rollout-gate/tasks.md)；主责证据在各模块账本 |
 | 论坛规范概述校准及审计、趋势 CI 覆盖 | [development-workflow](../../../openspec/specs/development-workflow/spec.md) | [ci.yml](../../../.github/workflows/ci.yml) | [PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，[归档](../../../openspec/changes/archive/2026-12-27-clarify-forum-spec-purposes/tasks.md)，规范严格校验 72/72，Model 筛选 313/313。 |
 
 ## 进行中
 
-无。
+- [full-backend-regression](../../../openspec/changes/full-backend-regression/tasks.md) 已实现统一入口并校正本地工作树引用，保留三个检查名。基于 PR #64 合并提交 `38a8fe7` 的五项目本地回归 697/697，待 PR、远端 CI、合并及归档。
 
 ## 缺口与风险
 
-- **门禁覆盖缺口**：Model.Api 按类筛选，依赖 Docker 的 Redis 集成用例及 Accounting、BFF 项目未纳入 CI。旧注释所列论坛套件已在没有独立 User.Api 或外部 MongoDB 的环境中验证，详见更新记录。
+- **后端运行依赖**：完整门禁需要 Docker、Testcontainers 镜像以及 Linux x64 兼容库。上游包变更时需重新核对签名索引和摘要。仓库外若有从 CI 文件提取旧筛选条件的脚本，须改用统一入口。
 - **容器与浏览器验证边界**：隔离 Compose 栈已验证注册 API 和仪表盘投影。[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)另记录注册、仪表盘和屏蔽词管理的 Chrome 验收以及真实 Redis 下的重复发帖拦截。未建立持续 E2E 门禁。原验证主机的临时栈清理结果未核实。
 - **规范/历史漂移（只记录未篡改）**：`openspec/specs/github-pm-sync/spec.md` 正文仍引用旧 Gitee API，实际实现/README 已是 GitHub；3 个历史归档目录有未勾选任务（bounty-medal、hall-of-turing、experience-inheritance）；4 个旧归档缺少 `.openspec.yaml`（frontend-data-access-layering、bounty-medal、hall-of-turing、ops-dashboard）。这些不影响「以现行有效契约与 git 事实为准」，后续如清理应单开变更。
 - **规范校验**：草稿、搜索、软删除三份 Purpose 已补全。逐字核对三份 Requirements 未改动，现行 72 份规范严格校验全部通过。
@@ -54,3 +54,7 @@
 - 2026-12-27：登记三处历史 Purpose 告警，扩展 Model 门禁覆盖趋势和审计，合并前本地筛选 313/313 通过。
 - 2026-12-27：[PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，同步论坛规范概述校准及审计、趋势 CI 覆盖。验证命令、范围与限制见上方归档。
 - 2026-12-27 本地回归。按 [ci.yml](../../../.github/workflows/ci.yml) 的筛选条件运行 Model.Api，纳入九个论坛测试类后为 371/371，原 313 项保留。在 Docker 可用的环境逐个执行 `dotnet test backend/tests/JIssWeb.<项目>.Tests`，不加筛选的 Model.Api 542、User.Api 48、Report.Api 55、Accounting.Api 28、Frontend.Bff 24 均通过，无跳过。故障复现和隔离措施见[论坛账本](../forum/ledger.md)。
+- 2026-12-27：登记后端五项目回归门禁，核对旧筛选表达式、Docker 依赖与兼容库来源。
+- 2026-12-27：后端入口回归先失败 3 项，新增统一脚本后 3/3 通过。三个 Actions 固定至 Node 24 版本，开源依赖经摘要核验，actionlint 1.7.9 检查通过。
+- 2026-12-27：本地运行与 Actions 相同的后端步骤，Model 542、User 48、Report 55、Accounting 28、BFF 24，共 697/697，0 跳过。Redis 子集 4/4 单独复核，零发现按预期失败。解决方案构建 0 警告 0 错误，前端 120/120、类型检查与构建通过，文档工具 7/7。命令和验证边界见[任务证据](../../../openspec/changes/full-backend-regression/tasks.md)。
+- 2026-12-27：提交 `6349dd6` 取消跟踪两个无映射的 `.claude/worktrees/` Git 链接，未改用户工作树文件。独立检出实测 `git submodule status` 和 `git submodule foreach --recursive true` 均从退出码 128 恢复为 0。VS Code 的 DotRush 与 .NET 配置均解析到仓库内的 `backend/src/JIssWeb.sln`。本轮未变更应用和测试，回归数量以 `38a8fe7` 基线为准。

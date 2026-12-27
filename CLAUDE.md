@@ -22,8 +22,8 @@ All commands assume the repo root unless noted.
 | Single Vitest spec | `cd frontend && npx vitest run path/to/file.test.ts` |
 | Backend build (full solution) | `cd backend/src && dotnet build JIssWeb.sln` |
 | Run a single API locally | `cd backend/src && dotnet run --project JIssWeb.User.Api` (substitute the service) |
-| Backend tests | `cd backend && dotnet test tests/JIssWeb.Model.Api.Tests` |
-| Single backend test | `dotnet test --filter "FullyQualifiedName~ForumPostsSearchTests"` |
+| Backend tests (all five projects, Docker required) | `bash scripts/workflow/test-backend.sh` |
+| Single backend test | `dotnet test backend/tests/JIssWeb.Model.Api.Tests --filter "FullyQualifiedName~ForumPostsSearchTests"` |
 | Local infra (Mongo + Redis) | `docker compose up -d mongo redis` |
 | Full local stack | `docker compose up -d --build` |
 | Install pm-sync deps | `npm run pm:ci` |
@@ -93,7 +93,7 @@ BFF 不做权限判断、不访问数据库、不承载论坛业务规则——�
 - Solution layout: `JIssWeb.Common` (cross-cutting hosting / middleware / options), `JIssWeb.Domain` and `JIssWeb.Application` (DDD layers), `JIssWeb.Infrastructure` (Mongo, etc.), and one `*.Api` per bounded context (User, Customer, Model, Accounting, Report) plus `Gateway.Api` (YARP) and `Frontend.Bff`.
 - Each API's `Program.cs` follows the same pattern: load `appsettings.Local.json`, call `builder.UseJIssWebHttpPort(<default>)`, bind option sections, register Mongo via `AddMongoInfrastructure`, register the shared API plumbing via `AddJIssWebCoreApi`, then `app.UseExceptionHandling()` + `app.UseCors()`. When adding a new service, mirror this pattern rather than reinventing it.
 - Forum domain controllers (`backend/src/JIssWeb.Model.Api/Controllers/`) are split into public-facing (`ForumPostsController`, `ForumReportsController`, `ForumMeController`, `ForumNotificationsController`, `ForumAnnouncementsController`, `ForumTagsController`, `ForumConfigController`) and moderator-only (`Mod*Controller`). Moderator authorization flows through `ForumModerationAccessService`; access decisions ultimately rely on the JWT's `forumBoardIds` claim being aligned with `ForumBoardsOptions`.
-- Backend tests live under `backend/tests/JIssWeb.Model.Api.Tests/` and use integration fixtures (`*IntegrationFixture.cs`) plus `JwtTestTokens.cs` for forging signed tokens. New forum endpoints should add a fixture/spec there.
+- Forum integration tests live under `backend/tests/JIssWeb.Model.Api.Tests/` and use integration fixtures (`*IntegrationFixture.cs`) plus `JwtTestTokens.cs` for forging signed tokens. New forum endpoints should add a fixture/spec there.
 
 ## 开发流程（文档驱动 + 账本追踪 + 测试护栏）
 
@@ -119,7 +119,7 @@ BFF 不做权限判断、不访问数据库、不承载论坛业务规则——�
 
 - 每个行为变更先补自动化回归测试并纳入回归套件；任务级跑最接近的 targeted test（后端 `dotnet test --filter ...`，前端 `npx vitest run <spec>`），变更级跑受影响项目测试/构建（前端 `vue-tsc` + Vitest + `vite build`，后端解决方案构建 + 受影响测试项目）。
 - 提交/合并前 [.github/workflows/ci.yml](.github/workflows/ci.yml) 的**全部必需 job 必须通过**，包括自包含后端套件、前端检查与 `Workflow docs` 校验。改动流程/账本/模板后运行 `npm run workflow:check` 与 `npm run workflow:test`。
-- **门禁全绿 ≠ 仓库每条历史测试都跑过**：CI 的 Model 套件是自包含筛选，环境性用例及未纳入的测试项目必须在账本与 PR 记为缺口。只有实际执行的命令才可写「通过」；不能删除/放宽有效测试求绿，不能把未运行写成全量通过。
+- 后端 CI 通过 `bash scripts/workflow/test-backend.sh` 无筛选执行 Model、User、Report、Accounting 与 BFF 五个测试项目。Redis 集成测试需要 Docker，Linux x64 兼容库安装见 [README](README.md)。核对项目实际执行、跳过和失败数量，未运行的验证须在账本与 PR 列为缺口。不能删除或放宽有效测试求绿。
 
 **并行变更**：独立变更使用独立 git worktree/分支；避免多个代理同时改同一 active change、账本与 tasks，由整合者统一回写账本。流程与模板见 [docs/development](docs/development/WORKFLOW.md)。
 
