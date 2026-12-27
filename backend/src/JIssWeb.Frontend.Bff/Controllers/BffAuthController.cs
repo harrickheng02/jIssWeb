@@ -128,16 +128,24 @@ public class BffAuthController(
             if (!string.IsNullOrWhiteSpace(bearer))
                 client.DefaultRequestHeaders.Authorization = AuthenticationHeaderValue.Parse(bearer);
 
-            await client.PostAsJsonAsync(
+            using var resp = await client.PostAsJsonAsync(
                 $"{_opts.UserApiBaseUrl}/api/auth/revoke",
                 new { RefreshToken = refreshToken });
+            if (resp.IsSuccessStatusCode &&
+                await resp.Content.ReadFromJsonAsync<ApiResult<string>>() is { Success: true })
+                return Ok(ApiResult<string>.Ok("revoked"));
+
+            logger.LogWarning("BFF revoke: unconfirmed upstream response (HTTP {StatusCode}); cookie already cleared",
+                (int)resp.StatusCode);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "BFF revoke: upstream call failed; cookie already cleared");
+            logger.LogWarning("BFF revoke: upstream call failed ({ExceptionType}); cookie already cleared",
+                ex.GetType().Name);
         }
 
-        return Ok(ApiResult<string>.Ok("revoked"));
+        return StatusCode(StatusCodes.Status502BadGateway,
+            ApiResult.Fail("无法确认服务端会话已撤销", "REVOKE_UNCONFIRMED"));
     }
 
     // ── Shared helpers ────────────────────────────────────────────────────

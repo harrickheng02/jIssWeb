@@ -1,0 +1,214 @@
+import { setTimeout as delay } from 'node:timers/promises'
+import { readFile } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
+import { chromium, expect as assertion } from 'playwright/test'
+import { withStack } from './stack.mjs'
+
+const expect = assertion.configure({ timeout: 15_000 })
+const email = 'journey@example.test'
+const password = 'Te5t-' + randomBytes(20).toString('hex')
+const title = '社区回归测试帖'
+const button = (root, name) => root.getByRole('button', { name, exact: true })
+const sessionCookie = async page => (await page.context().cookies()).find(c => c.name === 'bff_refresh')
+
+async function register(page, { base, verification }, address = email) {
+  await page.goto(base + '/auth')
+  await page.getByRole('tab', { name: '注册' }).click()
+  const form = page.getByRole('tabpanel', { name: '注册' })
+  await form.getByPlaceholder('请输入邮箱').fill(address)
+  await form.getByPlaceholder('至少8位').fill(password)
+  await form.getByPlaceholder('请再次输入密码').fill(password)
+  await form.getByPlaceholder('留空则自动生成').fill(address === email ? '测试作者' : '测试读者')
+  await form.locator('.el-checkbox').click()
+  await button(form, '注册').click()
+  await expect(page).toHaveURL(base + '/register/pending')
+  await expect.poll(() => verification.has(address)).toBe(true)
+  const url = new URL(verification.get(address))
+  expect(url.origin).toBe(base)
+  expect(url.pathname).toBe('/api/auth/verify-email')
+  await page.goto(url.href)
+  await expect(page.getByTitle('账号菜单')).toBeVisible()
+  await expect(page).toHaveURL(base + '/')
+  expect((await sessionCookie(page))?.httpOnly).toBe(true)
+  console.log('PASS registration, console email verification and BFF session')
+}
+
+async function login(page, base) {
+  await page.goto(base + '/auth')
+  const form = page.getByRole('tabpanel', { name: '登录' })
+  await form.getByPlaceholder('请输入邮箱').fill(email)
+  await form.getByPlaceholder('请输入密码').fill(password)
+  await button(form, '登录').click()
+  await expect(page.getByTitle('账号菜单')).toBeVisible()
+  const cookie = await sessionCookie(page)
+  expect(cookie?.httpOnly).toBe(true)
+  expect(cookie?.sameSite).toBe('Strict')
+  expect(cookie?.path).toBe('/api/bff/auth')
+  console.log('PASS password login and BFF cookie attributes')
+}
+
+async function publish(page) {
+  await button(page, '立即发帖').click()
+  const dialog = page.getByRole('dialog', { name: '发帖' })
+  await dialog.locator('input[maxlength="200"]').fill(title)
+  await dialog.locator('textarea').fill('一篇由测试用户实际发布的帖子，用于验证热榜、治理和报表。')
+  await button(dialog, '发布').click()
+  await expect(page).toHaveURL(/\/posts\/[^/]+$/)
+  const postId = new URL(page.url()).pathname.split('/').at(-1)
+  await expect(page.locator('h1.post-title')).toHaveText(title)
+  await page.goBack()
+  const trending = button(page.locator('.filter-list'), '趋势')
+  const [feed] = await Promise.all([
+    page.waitForResponse(res => {
+      const url = new URL(res.url())
+      return url.pathname === '/api/forum/posts' && url.searchParams.get('sort') === 'trending'
+    }),
+    trending.click(),
+  ])
+  expect(feed.status()).toBe(200)
+  expect((await feed.json()).data.items.map(post => post.id)).toEqual([postId])
+  await expect(trending).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.post-title')).toHaveText(title)
+  await page.locator('.post-title').click()
+  await expect(page).toHaveURL(/\/posts\/[^/]+$/)
+  await expect(page.locator('h1.post-title')).toHaveText(title)
+  await expect(button(page, '置顶')).toHaveCount(0)
+  console.log('PASS member post, trend feed and detail')
+  return postId
+}
+
+async function report(page) {
+  await page.locator('.post-title').click()
+  await button(page, '举报帖子').click()
+  const dialog = page.getByRole('dialog', { name: '举报', exact: true })
+  await dialog.locator('textarea').fill('隔离测试工单')
+  await button(dialog, '提交').click()
+  await expect(page.getByText('已提交举报，感谢你的反馈')).toBeVisible()
+  console.log('PASS second member reported the post')
+}
+
+async function moderate(page, base, postId) {
+  const [restore] = await Promise.all([
+    page.waitForResponse('**/api/bff/auth/token'),
+    page.goto(base + '/moderation/reports'),
+  ])
+  expect(restore.ok()).toBe(true)
+  await expect(page).toHaveURL(base + '/moderation/reports')
+  console.log('PASS protected deep link after closing all tabs')
+  const row = page.getByLabel('举报条目，点击展开或收起')
+  const summary = row.locator('.mod-reports__row-summary')
+  await summary.click()
+  await button(row, '置顶').click()
+  await expect(button(row, '取消置顶')).toBeVisible()
+  await summary.click()
+  await expect(row).toHaveAttribute('aria-expanded', 'false')
+  await summary.click()
+  await expect(button(row, '取消置顶')).toBeVisible()
+  await button(row, '标记已受理').click()
+  await expect(button(row, '已受理')).toBeDisabled()
+  await button(row, '已处置').click()
+  await expect(page.getByText('暂无举报', { exact: true })).toBeVisible()
+  console.log('PASS report queue, sticky after re-expansion, acknowledge and resolve')
+  await page.goto(base + '/posts/' + postId)
+  await expect(button(page, '取消置顶')).toBeVisible()
+  await button(page, '操作记录').click()
+  await expect(page.locator('.el-drawer .audit-row').filter({ hasText: '置顶帖子' })).toHaveCount(1)
+  await page.goto(base + '/moderation/audit')
+  await expect(page.locator('.mod-audit-feed__table')).toContainText('置顶帖子')
+  const [download] = await Promise.all([page.waitForEvent('download'), button(page, '导出 CSV').click()])
+  const csv = await readFile(await download.path(), 'utf8')
+  expect(csv).toContain('occurredAtUtc,actionLabel')
+  expect(csv.split('\n').some(line => line.includes('置顶帖子') && line.includes(postId))).toBe(true)
+  await page.goto(base + '/admin/arena-dashboard')
+  const form = page.locator('.period-report')
+  await button(form, '查询').click()
+  await expect(form).toContainText('共 1 帖')
+  await expect(form).toContainText('人类 1 帖（100%）')
+  console.log('PASS admin moderation, per-post and global audit, community report')
+}
+
+async function checkLogout(page, { base, query }, settings) {
+  const activeSessions = () => query('db.refresh_sessions.countDocuments({RevokedAtUtc:null})')
+  if (settings) {
+    const [restore] = await Promise.all([
+      page.waitForResponse('**/api/bff/auth/token'),
+      page.goto(base + '/me/settings'),
+    ])
+    expect(restore.ok()).toBe(true)
+  }
+  const other = await page.context().newPage()
+  const markRead = []
+  other.on('request', request => {
+    if (request.method() !== 'GET' && request.url().includes('/notifications/')) markRead.push(request.method())
+  })
+  await other.goto(base + '/notifications')
+  await expect(other.getByRole('heading', { name: '通知' })).toBeVisible()
+  expect(activeSessions()).toBe('1')
+  if (!settings) await page.getByTitle('账号菜单').hover()
+  const [revoke] = await Promise.all([
+    page.waitForResponse('**/api/bff/auth/revoke'),
+    button(page, '退出登录').click(),
+  ])
+  expect(revoke.request().method()).toBe('POST')
+  expect(revoke.status()).toBe(200)
+  expect((await revoke.json()).data).toBe('revoked')
+  await expect(page.getByTitle('登录 / 注册')).toBeVisible()
+  await expect.poll(async () => (await sessionCookie(page)) === undefined).toBe(true)
+  await expect(page).toHaveURL(base + '/')
+  await expect(other).toHaveURL(base + '/')
+  await expect(other.getByTitle('登录 / 注册')).toBeVisible()
+  expect(markRead).toEqual([])
+  await other.close()
+  expect(activeSessions()).toBe('0')
+  await page.reload()
+  await expect(page.getByTitle('登录 / 注册')).toBeVisible()
+  console.log('PASS ' + (settings ? 'settings' : 'menu') + ' logout and session revocation')
+}
+
+await withStack(async stack => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  const errors = []
+  try {
+    const context = await browser.newContext({ viewport: { width: 1360, height: 900 } })
+    context.setDefaultTimeout(15_000)
+    context.on('page', page => {
+      page.on('pageerror', error => errors.push(error.name))
+    })
+    context.on('requestfailed', request => {
+      const url = new URL(request.url())
+      if (url.pathname.startsWith('/api/') && request.failure()?.errorText !== 'net::ERR_ABORTED') {
+        errors.push('failed ' + url.pathname)
+      }
+    })
+    context.on('response', response => {
+      if (response.status() >= 400) errors.push(response.status() + ' ' + new URL(response.url()).pathname)
+    })
+    let page = await context.newPage()
+    await register(page, stack)
+    const postId = await publish(page)
+    await checkLogout(page, stack, true)
+    await register(page, stack, 'reader@example.test')
+    await report(page)
+    await checkLogout(page, stack, true)
+    // Assign the fixture role only in the throwaway database. Log in via the normal UI.
+    expect(stack.query('db.users.updateOne({Email:"journey@example.test",EmailVerifiedAtUtc:{$ne:null}},{$set:{ForumRole:"admin"}}).matchedCount')).toBe('1')
+    await login(page, stack.base)
+    // No opener, active sibling or sessionStorage. Delay only the real cookie exchange
+    // to ensure a slow service cannot redirect an administrator away from a deep link.
+    await page.close()
+    page = await context.newPage()
+    await page.route('**/api/bff/auth/token', async route => {
+      await delay(250)
+      await route.continue()
+    }, { times: 1 })
+    await moderate(page, stack.base, postId)
+    await checkLogout(page, stack, false)
+    expect(errors).toEqual([])
+  } finally {
+    await browser.close()
+  }
+}).catch(error => {
+  // Do not expose a verification link or a one-time exchange code in CI diagnostics.
+  console.error(String(error.stack ?? error).replace(/([?&](?:token|verify_session)=)[^\s"'&]+/g, '$1[redacted]'))
+  process.exitCode = 1
+})

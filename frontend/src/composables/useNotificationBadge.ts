@@ -26,9 +26,12 @@ export function useNotificationBadge(options?: {
       unreadCount.value = 0
       return
     }
+    const version = auth.sessionVersion
     void getForumUnreadNotificationCount().then((r) => {
-      if (r.success && r.data !== undefined) unreadCount.value = r.data.count
-      else unreadCount.value = 0
+      if (auth.sessionVersion !== version) return
+      unreadCount.value = r.success && r.data ? r.data.count : 0
+    }).catch(() => {
+      // 网络异常保留当前账号的未读数，等待下次刷新。
     })
   }
 
@@ -51,10 +54,9 @@ export function useNotificationBadge(options?: {
 
   let removeRouteHook: (() => void) | undefined
 
-  // /bff/me 返回后将实际未读数同步到徽标（一次性）
-  const stopMeSeed = watch(forumUnreadCount, (count) => {
+  // 页头跨账号复用，每个账号都应接收自己的 /bff/me 摘要。
+  watch(forumUnreadCount, (count) => {
     unreadCount.value = count
-    stopMeSeed()
   })
 
   onMounted(() => {
@@ -68,7 +70,6 @@ export function useNotificationBadge(options?: {
 
   onUnmounted(() => {
     stopPoll()
-    stopMeSeed()
     window.removeEventListener('jiss-forum-notifications-changed', refresh)
     document.removeEventListener('visibilitychange', onVisibilityChange)
     removeRouteHook?.()
@@ -76,18 +77,17 @@ export function useNotificationBadge(options?: {
   })
 
   watch(
-    () => auth.token,
-    (token, prevToken) => {
-      if (token && !prevToken) {
-        // null→token：真正登录，立即刷新（me 尚未返回时的兜底）
-        refresh()
-        startPoll()
-      } else if (!token) {
-        unreadCount.value = 0
+    () => auth.sub,
+    (sub, previous) => {
+      unreadCount.value = 0
+      if (!sub) {
         stopPoll()
+        return
       }
-      // token 轮换（非空→非空）不重复请求
+      if (!previous) refresh()
+      startPoll()
     },
+    { flush: 'sync' },
   )
 
   return {

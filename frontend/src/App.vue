@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import AppFooter from '@/components/layout/AppFooter.vue'
 import LegalDialogs from '@/components/legal/LegalDialogs.vue'
 
 const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
+
+// Also leave protected content on a logout or account switch from another tab.
+watch(() => auth.sub, (current, previous) => {
+  if (previous && current !== previous && route.meta.requiresAuth) void router.replace({ name: 'home' })
+})
 const showAppShell = computed(() => !route.meta.hideAppShell)
 </script>
 

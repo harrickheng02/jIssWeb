@@ -44,6 +44,7 @@ cd backend/src && dotnet build JIssWeb.sln && dotnet run --project JIssWeb.Model
 | 前端开发服务器 | `cd frontend && npm run dev` |
 | 前端构建（含类型检查） | `cd frontend && npm run build` |
 | 前端测试 | `cd frontend && npm test` |
+| 论坛浏览器回归 | 先按[环境与隔离说明](scripts/e2e/README.md)构建，再执行 `npm test --prefix scripts/e2e` |
 | 后端构建 | `cd backend/src && dotnet build JIssWeb.sln` |
 | 后端五项目回归 | `bash scripts/workflow/test-backend.sh`（Docker 必须可用，Linux 兼容库见下） |
 | Model 项目测试 | `cd backend && dotnet test tests/JIssWeb.Model.Api.Tests` |
@@ -143,7 +144,7 @@ cd backend/src && dotnet build JIssWeb.sln && dotnet run --project JIssWeb.Model
 【交接】已合并 PR + 归档 spec + 更新后的模块账本 → 产品端验收
 ```
 
-**测试护栏口径**：每个行为变更必须新增/更新回归测试并进入回归套件；任务级跑最接近的测试，变更级跑受影响项目测试与构建；提交/合并前 `.github/workflows/ci.yml` 全部必需 job 必须通过（包括新增的 Workflow docs job）。后端 CI 无筛选运行五个测试项目。未执行、跳过的测试和未覆盖的浏览器验证须写入账本与 PR 风险。
+**测试护栏口径**：每个行为变更必须新增/更新回归测试并进入回归套件；任务级跑最接近的测试，变更级跑受影响项目测试与构建；提交/合并前 `.github/workflows/ci.yml` 全部必需 job 必须通过（包括新增的 Workflow docs job）。后端 CI 无筛选运行五个测试项目。浏览器任务在独立 MongoDB 和 Redis 上验证注册、发帖、治理、统计与退出。未执行、跳过的测试和未覆盖的浏览器验证须写入账本与 PR 风险。
 
 ---
 

@@ -75,11 +75,11 @@ async function submit() {
   if (!pOk || !cOk) return
   loading.value = true
   try {
+    const version = auth.sessionVersion
     const res = await completeResetPassword(rs, password.value)
     if (res.success && res.data) {
-      await bffEstablish(res.data.refreshToken).catch(() => {})
-      auth.applyAuthSession(res.data.accessToken)
-      ElMessage.success('密码已更新')
+      if (await bffEstablish(res.data, version)) ElMessage.success('密码已更新')
+      else ElMessage.warning('密码已更新，自动登录未完成，请使用新密码登录')
       await router.replace('/')
       return
     }

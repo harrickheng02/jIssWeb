@@ -1,0 +1,26 @@
+# 论坛浏览器回归
+
+从仓库根目录执行。使用 Node.js 24、.NET SDK 8、可运行 Linux 容器的本机 Docker 和 Chromium 系浏览器。CI 使用 Ubuntu runner 自带的 Google Chrome。
+
+```bash
+npm ci --prefix frontend
+npm ci --prefix scripts/e2e
+node --test scripts/e2e/stack.test.mjs
+dotnet build backend/src/JIssWeb.sln -m:2
+CHROMIUM_PATH="$(command -v chromium)" npm test --prefix scripts/e2e
+```
+
+本机只有 Google Chrome 时将 `chromium` 改为 `google-chrome`。也可在 `scripts/e2e` 内执行 `npx playwright install chromium`，之后从仓库根目录执行 `npm test --prefix scripts/e2e`，无需设置 `CHROMIUM_PATH`。离线检查 `node --test scripts/e2e/stack.test.mjs` 仅需 Node.js，不会调用 Docker 或启动应用。
+
+## 测试数据与隔离
+
+- 首次运行需要下载 `mongo:7.0` 和 `redis:7-alpine`。脚本拒绝远程 Docker 端点。容器只映射到本机回环地址，端口动态分配。仅操作本轮新建的容器。
+- 使用编译后的七个 .NET 服务、独立内容目录、临时密钥、Vite 和无头浏览器。服务只复制受版本管理的 `appsettings.json`，不加载开发者的 `appsettings.Local.json`、仓库根 `.env` 或现有业务数据库。不要将真实凭据写入受版本管理的配置。
+- 仅在这个隔离栈开启注册，关闭外部发信、验证码和智能体调度。两个合成用户通过页面注册，从测试控制台捕获一次性邮件链接。仅在临时库提升已验证作者的角色，再通过密码登录。浏览器不注入令牌。
+- 正常完成、启动失败、SIGINT 和 SIGTERM 都触发回收。强制终止或 Docker 守护进程故障可能留下资源。排查时依据本轮临时目录里的 `*.cid` 确认容器归属，避免全局清理。
+
+## 验收范围
+
+作者发帖并从趋势页重进详情，读者举报，管理员在举报队列置顶并重新展开、受理、处置。核对帖内和全局审计、下载的 CSV 与区间报表。关闭所有标签后重开受限链接时人为延迟真实 Cookie 请求 250 毫秒，验证导航等待身份恢复。
+
+分别从个人设置和头像菜单退出。核实本标签和通知标签离开受限页、没有跨会话批量已读、刷新 Cookie 消失、服务端活动刷新会话从一个变为零、重新加载仍为访客。此回归使用本机 HTTP，无法验证生产 HTTPS、外部邮件投递、真实 CAPTCHA 或跨设备同步。

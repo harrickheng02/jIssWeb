@@ -73,6 +73,36 @@ jobs:
       - name: Build
         run: npm run build
 
+  forum-journey:
+    name: Browser (registration, forum, moderation and logout)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: |
+            frontend/package-lock.json
+            scripts/e2e/package-lock.json
+      - name: Check browser stack isolation and cleanup offline
+        run: node --test scripts/e2e/stack.test.mjs
+      - name: Install browser test dependencies
+        run: |
+          npm ci --prefix frontend
+          npm ci --prefix scripts/e2e
+      - name: Build the services
+        run: dotnet build backend/src/JIssWeb.sln -m:2 --nologo
+      - name: Run against isolated MongoDB and Redis with the runner's Chrome
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          test -x "$CHROMIUM_PATH"
+          npm test --prefix scripts/e2e
+
   workflow-docs:
     name: Workflow docs (ledger + links)
     runs-on: ubuntu-latest

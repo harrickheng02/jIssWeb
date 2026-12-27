@@ -118,3 +118,56 @@ describe('restoreSession', () => {
     expect(auth.token).toBe('cached-token')
   })
 })
+
+describe('会话交替', () => {
+  it('退出后不接受仍在途的静默恢复结果', async () => {
+    const auth = useAuthStore()
+    auth.applyAuthSession('old')
+    vi.stubGlobal('fetch', makeFetchOk({ success: true, data: { accessToken: 'late' } }))
+    const pending = auth.restoreSession()
+    auth.clearAuth()
+    await pending
+    expect(auth.token).toBeNull()
+    expect(localStorage.getItem('jissweb.session.hint')).toBeNull()
+    expect(sessionStorage.getItem('jissweb.session.token')).toBeNull()
+  })
+
+  it('旧恢复请求的 401 不得清除随后登录的账户', async () => {
+    const auth = useAuthStore()
+    vi.stubGlobal('fetch', makeFetchStatus(401))
+    const pending = auth.restoreSession()
+    auth.applyAuthSession('current')
+    await pending
+    expect(auth.token).toBe('current')
+    expect(localStorage.getItem('jissweb.session.hint')).toBe('1')
+  })
+})
+
+describe('首次导航', () => {
+  it('无登录提示的访客不发起静默恢复', async () => {
+    const request = makeFetchStatus(401)
+    vi.stubGlobal('fetch', request)
+    await useAuthStore().initializeSession()
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('关闭所有标签后直接访问受限页，应用启动和路由等待同一次恢复', async () => {
+    localStorage.setItem('jissweb.session.hint', '1')
+    const request = makeFetchOk({ success: true, data: { accessToken: 'restored' } })
+    vi.stubGlobal('fetch', request)
+    const auth = useAuthStore()
+    await Promise.all([auth.initializeSession(), auth.initializeSession()])
+    expect(auth.token).toBe('restored')
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('有本标签缓存时不让慢速静默请求阻塞首次导航', async () => {
+    sessionStorage.setItem('jissweb.session.token', 'cached')
+    const request = makeFetchStatus(502)
+    vi.stubGlobal('fetch', request)
+    const auth = useAuthStore()
+    await auth.initializeSession()
+    expect(auth.token).toBe('cached')
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+  })
+})

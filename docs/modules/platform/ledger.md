@@ -29,6 +29,8 @@
 
 ## 进行中
 
+- [unify-browser-logout](../../../openspec/changes/unify-browser-logout/tasks.md) 已补齐 BFF 撤销结果校验、失败响应和[隔离浏览器回归](../../../scripts/e2e/README.md)。BFF 34 项通过，浏览器栈离线测试 2 项通过，待 PR 与 CI。
+
 - [full-backend-regression](../../../openspec/changes/full-backend-regression/tasks.md) 已实现统一入口并校正本地工作树引用，保留三个检查名。基于 PR #64 合并提交 `38a8fe7` 的五项目本地回归 697/697，待 PR、远端 CI、合并及归档。
 - [sync-github-milestone-descriptions](../../../openspec/changes/sync-github-milestone-descriptions/tasks.md) 校准双后端契约，补齐已有 GitHub 里程碑描述同步。[离线 CLI 回归](../../../scripts/github-sync/milestones.test.mjs) 通过 15/15，已接入 workflow-docs，待 PR、CI、合并与归档。
 

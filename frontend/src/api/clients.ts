@@ -1,5 +1,6 @@
 import axios, { type AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios'
 import { useAuthStore } from '@/stores/auth'
+import { sessionRequest } from '@/utils/sessionRequest'
 import { redirectToLogin } from '@/utils/authRedirect'
 
 export interface ApiResult<T> {
@@ -16,9 +17,9 @@ export type ApiErrorResult = {
   data?: unknown
 }
 
-type RetryAuthConfig = InternalAxiosRequestConfig & { _retryAuth?: boolean }
+type RetryAuthConfig = InternalAxiosRequestConfig & { _retryAuth?: boolean; _sessionVersion?: number }
 
-let bffRefreshInFlight: Promise<void> | null = null
+let bffRefreshInFlight: { version: number; promise: Promise<void> } | null = null
 
 function normalizePath(url: string | undefined): string {
   if (!url) return ''
@@ -29,26 +30,25 @@ function isBffAuthPath(path: string): boolean {
   return normalizePath(path).startsWith('/bff/auth/')
 }
 
-function runBffRefresh(): Promise<void> {
-  if (bffRefreshInFlight) return bffRefreshInFlight
-  bffRefreshInFlight = (async () => {
-    try {
-      const { data } = await axios.post<ApiResult<{ accessToken: string; accessTokenExpiresAtUtc: string }>>(
-        '/api/bff/auth/refresh',
-        {},
-        { headers: { 'X-BFF-Source': 'web' }, timeout: 15000, withCredentials: true },
-      )
-      const auth = useAuthStore()
-      if (data.success && data.data) {
-        auth.applyAuthSession(data.data.accessToken)
-      } else {
-        throw new Error(data.message ?? 'refresh failed')
-      }
-    } finally {
-      bffRefreshInFlight = null
-    }
-  })()
-  return bffRefreshInFlight
+function runBffRefresh(version: number): Promise<void> {
+  if (bffRefreshInFlight?.version === version) return bffRefreshInFlight.promise
+  const auth = useAuthStore()
+  const previous = auth.token
+  const promise = sessionRequest(async () => {
+    if (!auth.isCurrentSession(version) || previous !== auth.token) return
+    const { data } = await axios.post<ApiResult<{ accessToken: string; accessTokenExpiresAtUtc: string }>>(
+      '/api/bff/auth/refresh',
+      {},
+      { headers: { 'X-BFF-Source': 'web' }, timeout: 15000, withCredentials: true },
+    )
+    if (!auth.isCurrentSession(version) || previous !== auth.token) return
+    if (!data.success || !data.data?.accessToken) throw new Error(data.message ?? 'refresh failed')
+    auth.applyAuthSession(data.data.accessToken, true)
+  }).finally(() => {
+    if (bffRefreshInFlight?.promise === promise) bffRefreshInFlight = null
+  })
+  bffRefreshInFlight = { version, promise }
+  return promise
 }
 
 function createClient(prefix: string): AxiosInstance {
@@ -56,13 +56,17 @@ function createClient(prefix: string): AxiosInstance {
     baseURL: prefix,
     timeout: 15000,
   })
-  instance.interceptors.request.use((config) => {
+  instance.interceptors.request.use((config: RetryAuthConfig) => {
     const auth = useAuthStore()
+    if (!auth.isCurrentSession(config._sessionVersion ?? auth.sessionVersion)) {
+      throw new Error('会话已切换，取消重试')
+    }
+    config._sessionVersion = auth.sessionVersion
     if (auth.token) {
       config.headers.Authorization = `Bearer ${auth.token}`
     }
     return config
-  })
+  }, error => { throw error }, { synchronous: true })
   instance.interceptors.response.use(
     (r) => r,
     async (error: AxiosError) => {
@@ -77,27 +81,22 @@ function createClient(prefix: string): AxiosInstance {
       }
       const auth = useAuthStore()
       const bearer = original.headers?.Authorization
-      const hadBearer =
-        typeof bearer === 'string' && bearer.startsWith('Bearer ') && bearer.length > 'Bearer '.length
-      if (!hadBearer) {
+      const version = original._sessionVersion
+      if (version === undefined || !auth.isCurrentSession(version) || !auth.token || typeof bearer !== 'string' || !bearer.startsWith('Bearer ')) {
         return Promise.reject(error)
       }
       try {
-        await runBffRefresh()
+        // A different request may already have renewed this same login.
+        if (bearer === 'Bearer ' + auth.token) await runBffRefresh(version)
       } catch {
-        auth.clearAuth()
-        await redirectToLogin()
+        if (auth.isCurrentSession(version) && bearer === 'Bearer ' + auth.token) {
+          auth.clearAuth()
+          await redirectToLogin()
+        }
         return Promise.reject(error)
       }
+      if (!auth.token || !auth.isCurrentSession(version)) return Promise.reject(error)
       original._retryAuth = true
-      const next = useAuthStore().token
-      if (!next) {
-        auth.clearAuth()
-        await redirectToLogin()
-        return Promise.reject(error)
-      }
-      original.headers = original.headers ?? {}
-      original.headers.Authorization = `Bearer ${next}`
       return instance.request(original)
     },
   )
@@ -419,32 +418,54 @@ export interface BffAccessToken {
   accessTokenExpiresAtUtc: string
 }
 
-export async function bffLogin(email: string, password: string) {
-  const { data } = await axios.post<ApiResult<BffAccessToken>>(
-    '/api/bff/auth/login',
-    { email, password },
-    { headers: { 'X-BFF-Source': 'web' }, timeout: 15000, withCredentials: true },
-  )
-  return data
+export function bffLogin(email: string, password: string) {
+  const auth = useAuthStore()
+  const version = auth.sessionVersion
+  return sessionRequest(async () => {
+    if (!auth.isCurrentSession(version)) throw new Error('会话已切换')
+    const { data } = await axios.post<ApiResult<BffAccessToken>>(
+      '/api/bff/auth/login',
+      { email, password },
+      { headers: { 'X-BFF-Source': 'web' }, timeout: 15000, withCredentials: true },
+    )
+    if (!auth.isCurrentSession(version)) throw new Error('会话已切换')
+    if (data.success && data.data?.accessToken) auth.applyAuthSession(data.data.accessToken)
+    return data
+  })
 }
 
-export async function bffEstablish(refreshToken: string) {
-  await axios.post(
-    '/api/bff/auth/establish',
-    { refreshToken },
-    { headers: { 'X-BFF-Source': 'web' }, timeout: 10000, withCredentials: true },
-  )
+export function bffEstablish(session: Pick<AuthTokenPair, 'accessToken' | 'refreshToken'>, version: number) {
+  const auth = useAuthStore()
+  return sessionRequest(async () => {
+    if (!auth.isCurrentSession(version)) return false
+    const { data } = await axios.post<ApiResult<string>>(
+      '/api/bff/auth/establish',
+      { refreshToken: session.refreshToken },
+      { headers: { 'X-BFF-Source': 'web' }, timeout: 10000, withCredentials: true },
+    )
+    if (!data.success || !auth.isCurrentSession(version)) return false
+    auth.applyAuthSession(session.accessToken)
+    return true
+  }).catch(() => false)
 }
 
-export async function bffRevoke() {
+export async function bffRevoke(): Promise<boolean> {
+  const auth = useAuthStore()
+  const token = auth.token
+  if (!auth.clearAuth()) return false
+  const version = auth.sessionVersion
   try {
-    await axios.post('/api/bff/auth/revoke', {}, {
-      headers: { 'X-BFF-Source': 'web' },
-      timeout: 5000,
-      withCredentials: true,
+    return await sessionRequest(async () => {
+      if (!auth.isCurrentSession(version)) return false
+      const { data } = await axios.post<ApiResult<string>>('/api/bff/auth/revoke', {}, {
+        headers: { 'X-BFF-Source': 'web', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+        timeout: 10000,
+        withCredentials: true,
+      })
+      return data.success === true
     })
   } catch {
-    // Cookie is cleared by the caller's clearAuth() regardless
+    return false
   }
 }
 

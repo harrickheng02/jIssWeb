@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Net.Http.Headers;
+using WireMock.Matchers;
 using WireMock.RequestBuilders;
 using WireMock.ResponseBuilders;
 
@@ -14,6 +18,7 @@ public class BffAuthTests : IClassFixture<BffWebAppFactory>
     public BffAuthTests(BffWebAppFactory factory)
     {
         _factory = factory;
+        _factory.UserApiMock.Reset();
         _client = factory.CreateClient();
     }
 
@@ -166,30 +171,101 @@ public class BffAuthTests : IClassFixture<BffWebAppFactory>
     {
         var req = new HttpRequestMessage(HttpMethod.Post, "/api/bff/auth/revoke");
         req.Headers.Add("X-BFF-Source", "web");
-        var resp = await _client.SendAsync(req);
+        using var resp = await _client.SendAsync(req);
 
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var body = await resp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(body.GetProperty("success").GetBoolean());
+        Assert.Equal("ok", body.GetProperty("data").GetString());
+        AssertRefreshCookieCleared(resp);
+        Assert.Empty(_factory.UserApiMock.LogEntries);
+    }
+
+    [Theory]
+    [InlineData("revoked")]
+    [InlineData("ok")]
+    public async Task Revoke_Confirmed_ForwardsBearerAndRefreshTokenAndClearsCookie(string result)
+    {
+        var expected = Request.Create().WithPath("/api/auth/revoke").UsingPost()
+            .WithHeader("Authorization", "Bearer access_token")
+            .WithBody(new JsonMatcher(new { refreshToken = "refresh_token" }));
+        _factory.UserApiMock.Given(expected)
+            .RespondWith(Response.Create().WithStatusCode(200)
+                .WithBodyAsJson(new { success = true, data = result }));
+
+        using var resp = await _client.SendAsync(RevokeRequest());
+
+        Assert.Single(_factory.UserApiMock.FindLogEntries(expected));
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var body = await resp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(body.GetProperty("success").GetBoolean());
+        Assert.Equal("revoked", body.GetProperty("data").GetString());
+        AssertRefreshCookieCleared(resp);
+    }
+
+    [Theory]
+    [InlineData(401, """{"success":false,"message":"private","code":"REVOKE_FORBIDDEN"}""")]
+    [InlineData(503, """{"success":true,"data":"revoked"}""")]
+    [InlineData(200, """{"success":false,"message":"private","code":"UPSTREAM_ERROR"}""")]
+    [InlineData(204, "")]
+    [InlineData(200, "")]
+    [InlineData(200, "null")]
+    [InlineData(200, "{}")]
+    [InlineData(200, "invalid-json")]
+    public async Task Revoke_UnconfirmedUpstream_Returns502AndClearsCookie(int status, string responseBody)
+    {
+        _factory.UserApiMock.Given(Request.Create().WithPath("/api/auth/revoke").UsingPost())
+            .RespondWith(Response.Create().WithStatusCode(status).WithBody(responseBody));
+
+        using var resp = await _client.SendAsync(RevokeRequest());
+
+        await AssertRevokeUnconfirmed(resp);
     }
 
     [Fact]
-    public async Task Revoke_WithCookie_ClearsCookieAndCallsUpstream()
+    public async Task Revoke_NetworkFailure_Returns502AndClearsCookie()
     {
-        _factory.UserApiMock
-            .Given(Request.Create().WithPath("/api/auth/revoke").UsingPost())
-            .RespondWith(Response.Create().WithStatusCode(200)
-                .WithBodyAsJson(new { success = true, data = "revoked" }));
+        using var factory = _factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddHttpClient(string.Empty).ConfigurePrimaryHttpMessageHandler(() => new UnreachableHandler())));
+        using var client = factory.CreateClient();
 
-        var client = _factory.CreateClient();
-        client.DefaultRequestHeaders.Add("Cookie", "bff_refresh=some_valid_token");
+        using var resp = await client.SendAsync(RevokeRequest());
 
+        await AssertRevokeUnconfirmed(resp);
+    }
+
+    private sealed class UnreachableHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            => throw new HttpRequestException("private upstream details");
+    }
+
+    private static HttpRequestMessage RevokeRequest()
+    {
         var req = new HttpRequestMessage(HttpMethod.Post, "/api/bff/auth/revoke");
         req.Headers.Add("X-BFF-Source", "web");
-        var resp = await client.SendAsync(req);
+        req.Headers.Add("Cookie", "bff_refresh=refresh_token");
+        req.Headers.Add("Authorization", "Bearer access_token");
+        return req;
+    }
 
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        Assert.True(resp.Headers.TryGetValues("Set-Cookie", out var cookies));
-        Assert.Contains(cookies, c => c.Contains("bff_refresh") &&
-            c.Contains("max-age=0", StringComparison.OrdinalIgnoreCase));
+    private static async Task AssertRevokeUnconfirmed(HttpResponseMessage resp)
+    {
+        Assert.Equal(HttpStatusCode.BadGateway, resp.StatusCode);
+        var body = await resp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(body.GetProperty("success").GetBoolean());
+        Assert.Equal("REVOKE_UNCONFIRMED", body.GetProperty("code").GetString());
+        Assert.Equal("无法确认服务端会话已撤销", body.GetProperty("message").GetString());
+        AssertRefreshCookieCleared(resp);
+    }
+
+    private static void AssertRefreshCookieCleared(HttpResponseMessage resp)
+    {
+        var cookie = SetCookieHeaderValue.Parse(Assert.Single(resp.Headers.GetValues("Set-Cookie")));
+        Assert.Equal("bff_refresh", cookie.Name.Value);
+        Assert.Equal("/api/bff/auth", cookie.Path.Value);
+        Assert.True(cookie.HttpOnly);
+        Assert.Equal(TimeSpan.Zero, cookie.MaxAge);
     }
 
     // ── Establish（验证邮箱 / 重置密码后建立 Cookie 会话）────────────────────
