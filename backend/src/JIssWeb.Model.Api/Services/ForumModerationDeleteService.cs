@@ -52,7 +52,7 @@ public sealed class ForumModerationDeleteService
         string postId,
         CancellationToken ct = default)
     {
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync(ct);
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync(ct);
         if (post is null)
             return ModerationDeletionOutcome.NotFound;
 
@@ -103,7 +103,7 @@ public sealed class ForumModerationDeleteService
         if (reply is null)
             return ModerationDeletionOutcome.NotFound;
 
-        var parent = await _posts.Find(x => x.Id == reply.PostId).FirstOrDefaultAsync(ct);
+        var parent = await _posts.Find(ForumPostFilters.ByForumId(reply.PostId)).FirstOrDefaultAsync(ct);
         if (parent is null)
             return ModerationDeletionOutcome.NotFound;
 

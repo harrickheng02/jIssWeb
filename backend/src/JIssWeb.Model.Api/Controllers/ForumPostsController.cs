@@ -33,6 +33,7 @@ public class ForumPostsController : ControllerBase
     private readonly ForumAuthorDisplayResolver _authorNames;
     private readonly ForumEngagementService _engagement;
     private readonly ForumModerationDeleteService _moderationDelete;
+    private readonly ForumModerationAccessService _access;
     private readonly IForumBlockedWordFilter _blockedWords;
     private readonly IForumPostRateLimitService _postRateLimit;
     private readonly IForumBehaviorSignalService _behaviorSignals;
@@ -48,6 +49,7 @@ public class ForumPostsController : ControllerBase
         ForumAuthorDisplayResolver authorNames,
         ForumEngagementService engagement,
         ForumModerationDeleteService moderationDelete,
+        ForumModerationAccessService access,
         IForumBlockedWordFilter blockedWords,
         IForumPostRateLimitService postRateLimit,
         IForumBehaviorSignalService behaviorSignals,
@@ -66,6 +68,7 @@ public class ForumPostsController : ControllerBase
         _authorNames = authorNames;
         _engagement = engagement;
         _moderationDelete = moderationDelete;
+        _access = access;
         _blockedWords = blockedWords;
         _postRateLimit = postRateLimit;
         _behaviorSignals = behaviorSignals;
@@ -183,32 +186,24 @@ public class ForumPostsController : ControllerBase
     [AllowAnonymous]
     public async Task<ActionResult<ApiResult<List<ReplyDto>>>> GetReplies(string postId)
     {
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync();
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync();
         if (post is null)
             return NotFound(ApiResult<List<ReplyDto>>.Fail("未找到", "NOT_FOUND"));
 
-        if (post.State == "deleted")
-        {
-            var requesterId = TryGetAuthorId();
-            var isAuthorSelfDelete = string.Equals(post.DeletedBySub, post.AuthorSubId, StringComparison.Ordinal);
-            var isAuthor = string.Equals(post.AuthorSubId, requesterId, StringComparison.Ordinal);
-            var isMod = IsModeratorOrAdmin();
-            if (!((isAuthorSelfDelete && isAuthor) || isMod))
-                return NotFound(ApiResult<List<ReplyDto>>.Fail("未找到", "NOT_FOUND"));
-        }
-
-        var replyRequesterId = TryGetAuthorId();
-        var isModerator = IsModeratorOrAdmin();
-        if (!ForumVisibility.CanViewPending(post.State, post.AuthorSubId, replyRequesterId, isModerator))
+        var requester = TryGetAuthorId();
+        var canModerate = _access.CanModerateThread(User, requester, post);
+        if (!ForumVisibility.CanReadThread(post, requester, canModerate))
             return NotFound(ApiResult<List<ReplyDto>>.Fail("未找到", "NOT_FOUND"));
 
-        // 待审回复只对作者本人与版主可见；其余读者仍走白名单式已发布过滤。
-        var pendingFilter = Builders<ForumReplyRecord>.Filter.Eq(x => x.State, ForumContentStates.PendingReview);
-        if (!isModerator)
-            pendingFilter &= Builders<ForumReplyRecord>.Filter.Eq(x => x.AuthorSubId, replyRequesterId ?? "\u0000");
-        var replyFilter = Builders<ForumReplyRecord>.Filter.And(
-            Builders<ForumReplyRecord>.Filter.Eq(x => x.PostId, postId),
-            Builders<ForumReplyRecord>.Filter.Or(ForumPostFilters.ReplyPublished(), pendingFilter));
+        var replies = Builders<ForumReplyRecord>.Filter;
+        var visible = ForumPostFilters.ReplyPublished();
+        if (requester is not null)
+        {
+            var pending = replies.Eq(x => x.State, ForumContentStates.PendingReview);
+            if (!canModerate) pending &= replies.Eq(x => x.AuthorSubId, requester);
+            visible |= pending;
+        }
+        var replyFilter = replies.Eq(x => x.PostId, postId) & visible;
         var list = await _replies.Find(replyFilter)
             .SortBy(x => x.CreatedAtUtc)
             .ToListAsync();
@@ -233,7 +228,7 @@ public class ForumPostsController : ControllerBase
         if (blockedEvaluation == BlockedWordEvaluation.Reject)
             return BadRequest(ApiResult<ReplyDto>.Fail("内容包含不允许的词汇", "BLOCKED_CONTENT"));
 
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync();
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync();
         if (post is null)
             return NotFound(ApiResult<ReplyDto>.Fail("未找到", "NOT_FOUND"));
 
@@ -307,38 +302,15 @@ public class ForumPostsController : ControllerBase
     [AllowAnonymous]
     public async Task<ActionResult<ApiResult<PostDetailDto>>> GetById(string id)
     {
-        var post = await _posts.Find(x => x.Id == id).FirstOrDefaultAsync();
+        var post = await _posts.Find(ForumPostFilters.ByForumId(id)).FirstOrDefaultAsync();
         if (post is null)
             return NotFound(ApiResult<PostDetailDto>.Fail("未找到", "NOT_FOUND"));
 
-        // draft 只有作者本人可见；deleted 仅作者自删时本人可见，或版主/管理员可见
-        var requesterId = TryGetAuthorId();
-        bool incrementView = true;
-        if (post.State == "deleted")
-        {
-            var isAuthorSelfDelete = string.Equals(post.DeletedBySub, post.AuthorSubId, StringComparison.Ordinal);
-            var isAuthor = string.Equals(post.AuthorSubId, requesterId, StringComparison.Ordinal);
-            var isMod = IsModeratorOrAdmin();
-            if ((isAuthorSelfDelete && isAuthor) || isMod)
-                incrementView = false; // 已删帖不计浏览
-            else
-                return NotFound(ApiResult<PostDetailDto>.Fail("未找到", "NOT_FOUND"));
-        }
-        else if (post.State == "draft")
-        {
-            if (!string.Equals(post.AuthorSubId, requesterId, StringComparison.Ordinal))
-                return NotFound(ApiResult<PostDetailDto>.Fail("未找到", "NOT_FOUND"));
-            incrementView = false;
-        }
-        else if (ForumVisibility.IsPendingReview(post.State))
-        {
-            // AI 版主阶段一：待审内容仅作者与版主可见，其余一律 404（不泄漏存在性）。
-            if (!ForumVisibility.CanViewPending(post.State, post.AuthorSubId, requesterId, IsModeratorOrAdmin()))
-                return NotFound(ApiResult<PostDetailDto>.Fail("未找到", "NOT_FOUND"));
-            incrementView = false;
-        }
+        var requester = TryGetAuthorId();
+        if (!ForumVisibility.CanReadThread(post, requester, _access.CanModerateThread(User, requester, post)))
+            return NotFound(ApiResult<PostDetailDto>.Fail("未找到", "NOT_FOUND"));
 
-        if (incrementView)
+        if (post.State == ForumContentStates.Published)
         {
             await _posts.UpdateOneAsync(x => x.Id == id, Builders<ForumPostRecord>.Update.Inc(x => x.ViewCount, 1));
             post.ViewCount += 1;
@@ -432,7 +404,7 @@ public class ForumPostsController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.Body))
             return BadRequest(ApiResult<ReplyDto>.Fail("内容不能为空", "INVALID_INPUT"));
 
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync();
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync();
         if (post is null || post.State == "deleted")
             return NotFound(ApiResult<ReplyDto>.Fail("未找到", "NOT_FOUND"));
 
@@ -509,7 +481,7 @@ public class ForumPostsController : ControllerBase
         if (sub is null)
             return Unauthorized(ApiResult<string>.Fail("未授权", "UNAUTHORIZED"));
 
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync();
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync();
         if (post is null || post.State == "deleted")
             return NotFound(ApiResult<string>.Fail("未找到", "NOT_FOUND"));
 
@@ -552,7 +524,7 @@ public class ForumPostsController : ControllerBase
             return Unauthorized(ApiResult<string>.Fail("未授权", "UNAUTHORIZED"));
 
         // 查父帖（不要求 published，但不能是 deleted 状态的版主删帖；对作者自删的帖子也允许作者删其下回复）
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync();
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync();
         if (post is null)
             return NotFound(ApiResult<string>.Fail("未找到", "NOT_FOUND"));
 
@@ -583,7 +555,7 @@ public class ForumPostsController : ControllerBase
         if (sub is null)
             return Unauthorized(ApiResult<string>.Fail("未授权", "UNAUTHORIZED"));
 
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync();
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync();
         if (post is null || post.State != "deleted")
             return NotFound(ApiResult<string>.Fail("未找到", "NOT_FOUND"));
 
@@ -619,7 +591,7 @@ public class ForumPostsController : ControllerBase
         if (authorId is null)
             return Unauthorized(ApiResult<PostListItemDto>.Fail("未授权", "UNAUTHORIZED"));
 
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync();
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync();
         if (post is null || post.State == "deleted")
             return NotFound(ApiResult<PostListItemDto>.Fail("未找到", "NOT_FOUND"));
 

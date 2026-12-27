@@ -22,6 +22,17 @@ public sealed class ForumModerationAccessService
         _boards = boards;
     }
 
+    internal bool CanModerateThread(ClaimsPrincipal user, string? sub, ForumPostRecord post)
+    {
+        if (string.IsNullOrWhiteSpace(sub)) return false;
+        return user.GetForumPrincipalRole() switch
+        {
+            ForumPrincipalRole.Admin => true,
+            ForumPrincipalRole.Moderator => CanModeratePostAsModerator(user, sub, post),
+            _ => false,
+        };
+    }
+
     public bool CanModeratePostAsModerator(ClaimsPrincipal? user, string moderatorSub, ForumPostRecord post)
     {
         if (string.IsNullOrWhiteSpace(moderatorSub) || post is null) return false;
@@ -124,24 +135,13 @@ public sealed class ForumModerationAccessService
         var postBoard = (post.Board ?? "").Trim();
         if (postBoard.Length == 0) return false;
 
-        var postBoardId = ForumBoardIdLookup.ResolveBoardIdFromTitle(_boards.Value, postBoard);
-        var allowedTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var allowedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var matches = ForumBoardIdLookup.MatchingBoardIds(_boards.Value, postBoard);
+        if (matches.Length > 0)
+            return matches.All(id => id.Length > 0 && boardIds.Contains(id, StringComparer.OrdinalIgnoreCase));
 
-        foreach (var raw in boardIds)
-        {
-            var token = (raw ?? "").Trim();
-            if (token.Length == 0) continue;
-            allowedIds.Add(token);
-            var title = ForumBoardIdLookup.ResolveConfiguredBoardTitle(_boards.Value, token);
-            if (!string.IsNullOrWhiteSpace(title))
-                allowedTitles.Add(title.Trim());
-            else if (postBoardId is null)
-                allowedTitles.Add(token); // Historical labels must not alias another configured board's title.
-        }
-
-        if (allowedTitles.Contains(postBoard)) return true;
-        if (postBoardId is not null && allowedIds.Contains(postBoardId)) return true;
-        return false;
+        // Historical labels with no current title may match a retired scope
+        // token. Do not reinterpret a configured ID as an arbitrary label.
+        return boardIds.Contains(postBoard, StringComparer.OrdinalIgnoreCase)
+            && string.IsNullOrWhiteSpace(ForumBoardIdLookup.ResolveConfiguredBoardTitle(_boards.Value, postBoard));
     }
 }

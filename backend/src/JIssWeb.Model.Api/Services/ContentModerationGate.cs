@@ -12,7 +12,10 @@ namespace JIssWeb.Model.Api.Services;
 /// <summary>待判定内容。只携带判定所需的最小字段，不含屏蔽词命中信息。</summary>
 public sealed record ModerationRequest(
     string TargetType, string TargetId, string PostId, string BoardId, string AuthorSubId,
-    string? Title, string Body);
+    string? Title, string Body)
+{
+    internal bool PrivatePreview { get; init; }
+}
 
 /// <summary>
 /// 门禁结论。<see cref="State"/> 是内容最终应写入的 State（published / pending_review），
@@ -103,8 +106,10 @@ public sealed class ContentModerationGate : IContentModerationGate
             if (verdict is null) return new(ModerationDecision.Pass);
 
             PreparedModeration Deferred(string state, string status, string source = ForumModerationSources.Llm) =>
-                new(new ModerationDecision(state, false, verdict),
-                    token => EnqueueAsync(request, verdict, status, token, source));
+                request.PrivatePreview
+                    ? new(new ModerationDecision(state, false, verdict))
+                    : new(new ModerationDecision(state, false, verdict),
+                        token => EnqueueAsync(request, verdict, status, token, source));
 
             if (verdict.IsViolation)
             {
@@ -119,7 +124,7 @@ public sealed class ContentModerationGate : IContentModerationGate
             }
 
             // LLM 未命中时用零成本哈希兜底：同作者窗口内重复内容只标记、不隐藏。
-            if (_duplicates is not null && await _duplicates.DetectAndRecordAsync(request, ct))
+            if (!request.PrivatePreview && _duplicates is not null && await _duplicates.DetectAndRecordAsync(request, ct))
                 return Deferred(ForumContentStates.Published, ForumModerationQueueStatuses.Flagged, ForumModerationSources.Duplicate);
 
             return new(new ModerationDecision(ForumContentStates.Published, false, verdict));
@@ -132,7 +137,10 @@ public sealed class ContentModerationGate : IContentModerationGate
 
     private ModerationDecision FailOpen(ModerationRequest request, Exception ex)
     {
-        _logger.LogWarning(ex, "Content moderation gate failed for {TargetType}/{TargetId}; fail-open.", request.TargetType, request.TargetId);
+        if (request.PrivatePreview)
+            _logger.LogWarning("Private preview moderation failed ({ErrorType}); fail-open.", ex.GetType().Name);
+        else
+            _logger.LogWarning(ex, "Content moderation gate failed for {TargetType}/{TargetId}; fail-open.", request.TargetType, request.TargetId);
         return ModerationDecision.Pass;
     }
 

@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using JIssWeb.Report.Api.Models;
 using MongoDB.Driver;
+using MongoDB.Driver.Linq;
 
 namespace JIssWeb.Report.Api.Services;
 
@@ -133,11 +134,14 @@ public sealed class ArenaHallOfTuringService : IHallOfTuringService
         return docs.Select(x => x.UserId).Where(u => !string.IsNullOrEmpty(u)).Distinct().ToList();
     }
 
+    private static FilterDefinition<HallForumPost> PublishedBy(string agentUserId) =>
+        Builders<HallForumPost>.Filter.Where(p => p.AuthorSubId == agentUserId && p.State == "published");
+
     private async Task<(List<TopTopicItem>, InteractionSummary)> GetTopicsAndInteractionAsync(string agentUserId, CancellationToken ct)
     {
         var posts = _db.GetCollection<HallForumPost>(HallCollectionNames.ForumPosts);
         var postDocs = await posts
-            .Find(Builders<HallForumPost>.Filter.Eq(x => x.AuthorSubId, agentUserId))
+            .Find(PublishedBy(agentUserId))
             .ToListAsync(ct);
 
         var summary = new InteractionSummary
@@ -190,13 +194,17 @@ public sealed class ArenaHallOfTuringService : IHallOfTuringService
         // 时间线：forum_posts + forum_replies by AuthorSubId，按时间升序合并（设计：档案·时间线含回复）。
         var posts = _db.GetCollection<HallForumPost>(HallCollectionNames.ForumPosts);
         var postDocs = await posts
-            .Find(Builders<HallForumPost>.Filter.Eq(x => x.AuthorSubId, persona.AgentUserId))
+            .Find(PublishedBy(persona.AgentUserId))
             .ToListAsync(ct);
 
         var replies = _db.GetCollection<HallForumReply>(HallCollectionNames.ForumReplies);
-        var replyDocs = await replies
-            .Find(Builders<HallForumReply>.Filter.Eq(x => x.AuthorSubId, persona.AgentUserId))
-            .ToListAsync(ct);
+        // 回复也可能写在别人的帖子下。按父帖 ID 联查，排除非公开或已清理的父帖。
+        var replyDocs = await (
+            from reply in replies.AsQueryable()
+            where reply.AuthorSubId == persona.AgentUserId && reply.State == "published"
+            join parent in posts.AsQueryable() on reply.PostId equals parent.Id
+            where parent.State == "published"
+            select reply).ToListAsync(ct);
         var replyItems = replyDocs.Select(r => new ProfilePostItem
         {
             Id = r.Id,

@@ -6,6 +6,7 @@ using JIssWeb.Model.Api.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
+using Moq;
 
 namespace JIssWeb.Model.Api.Tests;
 
@@ -131,6 +132,51 @@ public sealed class ArenaContentModerationTests
             .Find(x => x.AuthorSubId == target).FirstOrDefaultAsync();
         Assert.NotNull(post);
         Assert.Equal(ArenaConfessionTemplate.StaticBody(target), post!.Body);
+    }
+
+    [Theory]
+    [InlineData(ForumModerationVerdicts.Spam, 0.95, true)]
+    [InlineData(ForumModerationVerdicts.Spam, 0.72, false)]
+    [InlineData(ForumModerationVerdicts.Ok, 0.0, false)]
+    public async Task Private_confession_is_classified_without_queue_or_duplicate_records(
+        string verdict, double confidence, bool useTemplate)
+    {
+        await _fx.ClearAsync();
+        const string week = "2026-08-07";
+        const string target = "agent-private-confession";
+        const string generated = "这是本周生成的自白正文。";
+        SeedPersona(target);
+        SeedTally(week, target, 3);
+        SeedAccusations(week, target, "c1", "c2", "c3");
+
+        // ArenaReveal 的共享夹具不清理论坛审核集合，单独隔离每种判定。
+        var db = Db();
+        var queue = db.GetCollection<ForumModerationQueueRecord>(ForumMongoSetup.ModerationQueueCollectionName);
+        var hashes = db.GetCollection<ForumContentHashRecord>(ForumMongoSetup.ContentHashesCollectionName);
+        await queue.DeleteManyAsync(FilterDefinition<ForumModerationQueueRecord>.Empty);
+        await hashes.DeleteManyAsync(FilterDefinition<ForumContentHashRecord>.Empty);
+
+        var moderator = new Mock<IContentModerator>();
+        moderator.Setup(m => m.ClassifyAsync(It.IsAny<string?>(), generated, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ModerationVerdict(verdict, confidence, null));
+        var client = _fx.GetClient();
+        var mongo = new OptionsStub<MongoSettings>(new MongoSettings { DatabaseName = _fx.DatabaseName });
+        var options = new OptionsStub<ForumContentModerationOptions>(
+            new ForumContentModerationOptions { Enabled = true, DailyLlmCallCap = 0 });
+        var detector = new DuplicateContentDetector(client, mongo, options, NullLogger<DuplicateContentDetector>.Instance);
+        var gate = new ContentModerationGate(client, mongo, moderator.Object, options,
+            NullLogger<ContentModerationGate>.Instance, detector);
+        var svc = CreateReveal(gate, new StubConfessionGenerator(generated));
+
+        Assert.Equal(RevealOutcome.Processed, await svc.RevealWeekAsync(week));
+        var post = await db.GetCollection<ForumPostRecord>(ForumMongoSetup.PostsCollectionName)
+            .Find(p => p.AuthorSubId == target).SingleAsync();
+        moderator.Verify(m => m.ClassifyAsync(post.Title, generated, It.IsAny<CancellationToken>()), Times.Once);
+        moderator.VerifyNoOtherCalls();
+        Assert.Equal("published", post.State);
+        Assert.Equal(useTemplate ? ArenaConfessionTemplate.StaticBody(target) : generated, post.Body);
+        Assert.Empty(await queue.Find(FilterDefinition<ForumModerationQueueRecord>.Empty).ToListAsync());
+        Assert.Empty(await hashes.Find(FilterDefinition<ForumContentHashRecord>.Empty).ToListAsync());
     }
 
     [Fact]

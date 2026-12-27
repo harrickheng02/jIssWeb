@@ -71,7 +71,7 @@ public sealed class ForumReportsController : ControllerBase
 
         string? reason = reasonRaw.Length == 0 ? null : reasonRaw;
 
-        var resolved = await TryResolveTargetAsync(targetType, targetId, ct);
+        var resolved = await TryResolveTargetAsync(sub, targetType, targetId, ct);
         if (resolved is null)
             return NotFound(ApiResult<ForumReportCreatedDto>.Fail("帖子或回复不存在", "NOT_FOUND"));
 
@@ -112,26 +112,34 @@ public sealed class ForumReportsController : ControllerBase
     }
 
     private async Task<(string boardId, string boardTitle, string postId)?> TryResolveTargetAsync(
+        string sub,
         string targetType,
         string targetId,
         CancellationToken ct)
     {
-        if (targetType == "post")
+        var postId = targetId;
+        if (targetType == "reply")
         {
-            var post = await _posts.Find(x => x.Id == targetId).FirstOrDefaultAsync(ct);
-            if (post is null) return null;
-            var bid = ForumBoardIdLookup.ResolveBoardIdFromTitle(_boards.Value, post.Board);
-            if (string.IsNullOrWhiteSpace(bid)) return null;
-            return (bid.Trim(), (post.Board ?? "").Trim(), post.Id);
+            var reply = await _replies.Find(x => x.Id == targetId).FirstOrDefaultAsync(ct);
+            if (reply is null || reply.State is not (ForumContentStates.Published or ForumContentStates.PendingReview))
+                return null;
+            postId = reply.PostId;
         }
 
-        var reply = await _replies.Find(x => x.Id == targetId).FirstOrDefaultAsync(ct);
-        if (reply is null) return null;
-        var thread = await _posts.Find(x => x.Id == reply.PostId).FirstOrDefaultAsync(ct);
+        var thread = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync(ct);
+        // Submitting a report discloses no content. A member who already has
+        // the ID may report a pending item, even after its visibility changes.
+        // Author access to a draft never extends to another reporter.
         if (thread is null) return null;
-        var rb = ForumBoardIdLookup.ResolveBoardIdFromTitle(_boards.Value, thread.Board);
-        if (string.IsNullOrWhiteSpace(rb)) return null;
-        return (rb.Trim(), (thread.Board ?? "").Trim(), thread.Id);
+        var ownDraft = thread.State == ForumContentStates.Draft && thread.AuthorSubId == sub;
+        if (!ownDraft && thread.State is not (ForumContentStates.Published or ForumContentStates.PendingReview))
+            return null;
+
+        var ids = ForumBoardIdLookup.MatchingBoardIds(_boards.Value, thread.Board);
+        if (ids.Length == 0 || ids.Any(string.IsNullOrWhiteSpace)) return null;
+        // Preserve reports on a shared title. A report with no unambiguous ID
+        // can only be listed or handled by an administrator.
+        return (ids.Length == 1 ? ids[0] : "", (thread.Board ?? "").Trim(), thread.Id);
     }
 }
 

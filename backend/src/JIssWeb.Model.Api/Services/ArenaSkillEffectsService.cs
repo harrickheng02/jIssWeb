@@ -74,11 +74,12 @@ public sealed class ArenaSkillEffectsService
             .ToListAsync(ct);
 
         var replyF = Builders<ForumReplyRecord>.Filter;
-        var replies = await _replies.Find(
-                replyF.Eq(x => x.AuthorSubId, targetUserId)
-                & replyF.Eq(x => x.State, ForumContentStates.Published)
-                & replyF.Gte(x => x.CreatedAtUtc, since))
-            .ToListAsync(ct);
+        var recent = replyF.Eq(x => x.AuthorSubId, targetUserId)
+            & replyF.Eq(x => x.State, ForumContentStates.Published)
+            & replyF.Gte(x => x.CreatedAtUtc, since);
+        var unreleased = await UnreleasedForumContent.PostIdsAsync(_posts, ct);
+        if (unreleased.Count > 0) recent &= replyF.Nin(x => x.PostId, unreleased);
+        var replies = await _replies.Find(recent).ToListAsync(ct);
 
         var corpus = string.Join(" ",
             posts.Select(p => p.Title + " " + p.Body).Concat(replies.Select(r => r.Body)));

@@ -154,7 +154,7 @@ public sealed class ModUserSanctionsController : ControllerBase
         if (type != "warning" && type != "mute")
             return BadRequest(ApiResult<ModUserSanctionResultDto>.Fail("处罚类型无效", "INVALID_TYPE"));
 
-        var report = await _reports.Find(x => x.Id == body.ReportId.Trim()).FirstOrDefaultAsync(ct);
+        var report = await UnreleasedForumContent.FindReportAsync(_reports, body.ReportId.Trim(), ct);
         if (report is null)
             return BadRequest(ApiResult<ModUserSanctionResultDto>.Fail("举报不存在", "INVALID_REPORT_ID"));
 
@@ -278,8 +278,16 @@ public sealed class ModUserSanctionsController : ControllerBase
 
         if (!string.IsNullOrEmpty(reportId))
         {
-            meta["reportId"] = reportId;
             var report = await _reports.Find(x => x.Id == reportId).FirstOrDefaultAsync(ct);
+            var posts = _reports.Database.GetCollection<ForumPostRecord>(ForumMongoSetup.PostsCollectionName);
+            var parent = report?.PostId ?? meta.GetValueOrDefault("postId")?.ToString();
+            if (await UnreleasedForumContent.IsPrivateAsync(posts, parent, report?.TargetType, report?.TargetId, ct))
+            {
+                meta.Remove("postId");
+                meta.Remove("boardId");
+                return meta;
+            }
+            meta["reportId"] = reportId;
             if (report is not null)
             {
                 meta["postId"] = report.PostId;

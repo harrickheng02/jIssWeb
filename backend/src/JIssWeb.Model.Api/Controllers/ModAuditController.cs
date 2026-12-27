@@ -85,6 +85,15 @@ public class ModAuditController : ControllerBase
         var tid = targetId.Trim();
 
         var role = User.GetForumPrincipalRole();
+        var post = await _posts.Find(x => x.Id == tid).FirstOrDefaultAsync(ct);
+        if (post?.State == ForumContentStates.ArenaPending)
+        {
+            // Match the missing-thread response for each role. A historical
+            // audit entry must not activate the deleted-thread fallback.
+            if (role == ForumPrincipalRole.Admin)
+                return Ok(ApiResult<PagedAuditDto>.Ok(new PagedAuditDto { Page = page, PageSize = pageSize }));
+            return NotFound(ApiResult<PagedAuditDto>.Fail("帖子不存在或已删除", "NOT_FOUND"));
+        }
         if (role == ForumPrincipalRole.Moderator)
         {
             string sub;
@@ -97,7 +106,6 @@ public class ModAuditController : ControllerBase
                 return Unauthorized(ApiResult<PagedAuditDto>.Fail("未授权", "UNAUTHORIZED"));
             }
 
-            var post = await _posts.Find(x => x.Id == tid).FirstOrDefaultAsync(ct);
             if (post is not null)
             {
                 if (!_access.CanModeratePostAsModerator(User, sub, post))
@@ -183,6 +191,7 @@ public class ModAuditController : ControllerBase
             return BadRequest(ApiResult<PagedAuditFeedDto>.Fail("分页参数无效", "INVALID_PAGINATION"));
 
         var (filter, boardTitles) = feedResult.Value;
+        filter &= (await UnreleasedForumContent.LoadAsync(_posts, ct)).Audit();
         var total = await _audit.CountDocumentsAsync(filter, cancellationToken: ct);
         var items = await _audit.Find(filter)
             .SortByDescending(x => x.OccurredAtUtc)
@@ -216,6 +225,7 @@ public class ModAuditController : ControllerBase
 
         var maxRows = Math.Max(1, _auditOptions.Value.MaxExportRows);
         var (filter, boardTitles) = feedResult.Value;
+        filter &= (await UnreleasedForumContent.LoadAsync(_posts, ct)).Audit();
         var total = await _audit.CountDocumentsAsync(filter, cancellationToken: ct);
         if (total > maxRows)
             return BadRequest(ApiResult<object>.Fail("导出结果过多，请缩小筛选范围", "EXPORT_TOO_LARGE"));

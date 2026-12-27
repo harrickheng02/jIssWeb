@@ -63,7 +63,7 @@ public sealed class ForumEngagementService
 
     public async Task<PostEngagementSnapshot?> GetSnapshotAsync(string postId, string userSubId)
     {
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync();
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync();
         if (post is null) return null;
         var liked = await _likes.Find(x => x.PostId == postId && x.UserSubId == userSubId).AnyAsync();
         var favorited = await _favorites.Find(x => x.PostId == postId && x.UserSubId == userSubId).AnyAsync();
@@ -74,7 +74,7 @@ public sealed class ForumEngagementService
 
     public async Task<PostEngagementSnapshot?> LikeAsync(string postId, string userSubId)
     {
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync();
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync();
         if (post is null) return null;
 
         var doc = new ForumPostLikeRecord
@@ -117,7 +117,7 @@ public sealed class ForumEngagementService
 
     public async Task<PostEngagementSnapshot?> UnlikeAsync(string postId, string userSubId)
     {
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync();
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync();
         if (post is null) return null;
 
         var del = await _likes.DeleteOneAsync(x => x.PostId == postId && x.UserSubId == userSubId);
@@ -133,7 +133,7 @@ public sealed class ForumEngagementService
 
     public async Task<PostEngagementSnapshot?> FavoriteAsync(string postId, string userSubId)
     {
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync();
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync();
         if (post is null) return null;
 
         var doc = new ForumPostFavoriteRecord
@@ -159,7 +159,7 @@ public sealed class ForumEngagementService
 
     public async Task<PostEngagementSnapshot?> UnfavoriteAsync(string postId, string userSubId)
     {
-        var post = await _posts.Find(x => x.Id == postId).FirstOrDefaultAsync();
+        var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync();
         if (post is null) return null;
 
         await _favorites.DeleteOneAsync(x => x.PostId == postId && x.UserSubId == userSubId);
@@ -172,8 +172,12 @@ public sealed class ForumEngagementService
         int page,
         int pageSize)
     {
-        var total = (int)await _favorites.CountDocumentsAsync(x => x.UserSubId == userSubId);
-        var favDocs = await _favorites.Find(x => x.UserSubId == userSubId)
+        var favorites = Builders<ForumPostFavoriteRecord>.Filter;
+        var filter = favorites.Eq(x => x.UserSubId, userSubId);
+        var unreleased = await UnreleasedForumContent.PostIdsAsync(_posts, CancellationToken.None);
+        if (unreleased.Count > 0) filter &= favorites.Nin(x => x.PostId, unreleased);
+        var total = (int)await _favorites.CountDocumentsAsync(filter);
+        var favDocs = await _favorites.Find(filter)
             .SortByDescending(x => x.CreatedAtUtc)
             .Skip((page - 1) * pageSize)
             .Limit(pageSize)

@@ -1,3 +1,5 @@
+using JIssWeb.Model.Api.Models;
+
 namespace JIssWeb.Model.Api.Services;
 
 /// <summary>
@@ -7,6 +9,20 @@ namespace JIssWeb.Model.Api.Services;
 /// </summary>
 public static class ForumVisibility
 {
+    internal static bool CanReadThread(ForumPostRecord post, string? requester, bool canModerate)
+    {
+        var isAuthor = !string.IsNullOrEmpty(requester)
+            && string.Equals(post.AuthorSubId, requester, StringComparison.Ordinal);
+        return post.State switch
+        {
+            ForumContentStates.Published => true,
+            ForumContentStates.Draft => isAuthor,
+            ForumContentStates.PendingReview => isAuthor || canModerate,
+            ForumContentStates.Deleted => canModerate || (isAuthor && post.DeletedBySub == post.AuthorSubId),
+            _ => false,
+        };
+    }
+
     public const string PendingReviewState = "pending_review";
 
     public static bool IsPendingReview(string? state)

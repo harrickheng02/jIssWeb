@@ -5,6 +5,11 @@ namespace JIssWeb.Model.Api.Mongo;
 
 internal static class ForumPostFilters
 {
+    // Public and moderation endpoints must see the same result as a missing
+    // document while a private confession waits for the reveal job.
+    internal static FilterDefinition<ForumPostRecord> ByForumId(string id) =>
+        Builders<ForumPostRecord>.Filter.Where(x => x.Id == id && x.State != ForumContentStates.ArenaPending);
+
     internal static FilterDefinition<ForumPostRecord> Published() =>
         Builders<ForumPostRecord>.Filter.Eq(x => x.State, ForumContentStates.Published);
 
