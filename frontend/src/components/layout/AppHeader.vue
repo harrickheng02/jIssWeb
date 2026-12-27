@@ -61,8 +61,8 @@ function handleNavClick(id: string, label: string) {
         </nav>
       </div>
 
+      <TopbarSearch class="topbar-search" />
       <div class="topbar-actions">
-        <TopbarSearch />
         <router-link v-if="isAuthed" to="/notifications" class="notify-link">
           <el-badge :value="unreadBadgeValue" :hidden="unreadCount === 0" class="notify-badge">
             <el-button :icon="Bell" circle aria-label="通知" />
@@ -117,6 +117,10 @@ function handleNavClick(id: string, label: string) {
   font-size: var(--font-sm);
 }
 
+.topbar-search {
+  margin-inline-start: auto;
+}
+
 .notify-link {
   display: inline-flex;
   align-items: center;
@@ -125,25 +129,52 @@ function handleNavClick(id: string, label: string) {
 
 .notify-badge :deep(.el-badge__content) {
   border: none;
+  /* 让 99+ 仍靠在铃铛上，避免盖住发帖按钮。 */
+  translate: -40%;
 }
 
 @media (max-width: 900px) {
-  .topbar-inner,
-  .brand-wrap,
-  .topbar-actions {
-    flex-direction: column;
-    align-items: stretch;
+  .topbar-search {
+    width: 100%;
   }
 
-  .main-nav {
-    flex-wrap: wrap;
+  .nav-btn {
+    min-height: var(--space-xl);
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .topbar-inner {
-    padding-left: var(--space-12);
-    padding-right: var(--space-12);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-sm);
+    padding: var(--space-sm);
+  }
+
+  .brand-wrap {
+    display: contents;
+  }
+
+  .brand {
+    justify-self: start;
+  }
+
+  .topbar-actions {
+    grid-area: 1 / 2;
+    justify-self: end;
+    gap: var(--space-sm);
+  }
+
+  .notify-link {
+    margin-inline-end: var(--space-xs);
+  }
+
+  .main-nav {
+    gap: var(--space-xs);
+  }
+
+  .nav-btn {
+    margin-inline-start: 0;
   }
 }
 </style>

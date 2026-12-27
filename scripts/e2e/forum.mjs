@@ -11,6 +11,32 @@ const title = '社区回归测试帖'
 const button = (root, name) => root.getByRole('button', { name, exact: true })
 const sessionCookie = async page => (await page.context().cookies()).find(c => c.name === 'bff_refresh')
 
+async function checkHeader(page, signedIn) {
+  const original = page.viewportSize()
+  const header = page.locator('header.topbar')
+  const identity = header.getByTitle(signedIn ? '账号菜单' : '登录 / 注册')
+  const search = header.getByPlaceholder('搜索帖子')
+  const controls = [identity, header.getByText('JIssWeb'), search,
+    ...['首页', '板块', '热门', '发帖'].map(name => button(header, name))]
+  if (signedIn) controls.push(button(header, '通知'))
+  try {
+    await expect(button(header, '通知')).toHaveCount(signedIn ? 1 : 0)
+    for (const width of [320, 390, 768, 1360]) {
+      await page.setViewportSize({ width, height: 860 })
+      for (const control of controls) await expect(control).toBeInViewport({ ratio: 0.99 })
+      const { height, overflow } = await header.evaluate(el => ({
+        height: el.getBoundingClientRect().height,
+        overflow: el.scrollWidth - el.clientWidth,
+      }))
+      expect(height).toBeLessThanOrEqual(width < 768 ? 110 : 76)
+      expect(overflow).toBe(0)
+    }
+    console.log('PASS responsive header, ' + (signedIn ? 'signed in' : 'guest'))
+  } finally {
+    await page.setViewportSize(original)
+  }
+}
+
 async function register(page, { base, verification }, address = email) {
   await page.goto(base + '/auth')
   await page.getByRole('tab', { name: '注册' }).click()
@@ -185,8 +211,10 @@ await withStack(async stack => {
     })
     let page = await context.newPage()
     await register(page, stack)
+    await checkHeader(page, true)
     const postId = await publish(page)
     await checkLogout(page, stack, true)
+    await checkHeader(page, false)
     await register(page, stack, 'reader@example.test')
     await report(page)
     await checkLogout(page, stack, true)
