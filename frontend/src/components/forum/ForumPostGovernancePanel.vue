@@ -129,7 +129,21 @@ function toUtcIso(d: Date) {
   return d.toISOString()
 }
 
+let auditRequestId = 0
+
+watch(() => props.postId, () => {
+  auditOpen.value = false
+})
+
+watch(auditOpen, (open) => {
+  if (!open) {
+    auditRequestId++
+    auditLoading.value = false
+  }
+})
+
 async function loadAudit() {
+  const requestId = ++auditRequestId
   auditLoading.value = true
   auditError.value = null
   auditItems.value = []
@@ -141,6 +155,7 @@ async function loadAudit() {
       fromUtc: auditTimeRange.value?.[0] ? toUtcIso(auditTimeRange.value[0]) : undefined,
       toUtc: auditTimeRange.value?.[1] ? toUtcIso(auditTimeRange.value[1]) : undefined,
     })
+    if (requestId !== auditRequestId) return
     if (!res.success || !res.data) {
       auditError.value = res.message ?? '加载失败'
       auditTotal.value = 0
@@ -154,10 +169,11 @@ async function loadAudit() {
       occurredAtUtc: x.occurredAtUtc,
     }))
   } catch (e) {
+    if (requestId !== auditRequestId) return
     auditError.value = e instanceof Error ? e.message : '网络异常，请稍后重试'
     auditTotal.value = 0
   } finally {
-    auditLoading.value = false
+    if (requestId === auditRequestId) auditLoading.value = false
   }
 }
 

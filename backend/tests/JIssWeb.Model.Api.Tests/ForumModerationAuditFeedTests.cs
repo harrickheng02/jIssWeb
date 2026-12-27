@@ -118,6 +118,19 @@ public class ForumModerationAuditFeedTests : IClassFixture<ForumMeIntegrationFix
     }
 
     [Fact]
+    public async Task Feed_moderator_without_roster_entry_is_limited_to_token_boards()
+    {
+        await SeedFeedRowsAsync();
+        using var response = await _fx.Client.SendAsync(
+            FeedGet("page=1&pageSize=20", ForumRoleClaim.Moderator, "token-only-mod", new[] { "tech" }));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var items = doc.RootElement.GetProperty("data").GetProperty("items");
+        Assert.Equal(1, items.GetArrayLength());
+        Assert.Equal("tech", items[0].GetProperty("boardId").GetString());
+    }
+
+    [Fact]
     public async Task Feed_moderator_out_of_scope_board_returns_403()
     {
         await SeedFeedRowsAsync();

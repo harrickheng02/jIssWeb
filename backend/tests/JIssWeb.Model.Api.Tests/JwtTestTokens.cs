@@ -45,6 +45,6 @@ internal static class JwtTestTokens
     internal static string CreateAccessToken(string sub, string forumRole, IReadOnlyList<string> forumBoardIds)
     {
         var json = ForumBoardIdsClaimJson.Serialize(forumBoardIds);
-        return CreateAccessToken(sub, forumRole, json);
+        return CreateAccessToken(sub, forumRole, forumBoardIdsJson: json);
     }
 }
