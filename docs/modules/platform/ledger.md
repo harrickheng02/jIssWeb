@@ -33,12 +33,12 @@
 ## 缺口与风险
 
 - **门禁覆盖缺口（历史保留，未在本轮扩大范围修复）**：`ci.yml` 的 Model.Api 只跑自包含筛选；其注释明确 42 条环境性用例依赖实时 MongoDB/JWT/版主配置。`JIssWeb.Accounting.Api.Tests` 与 `JIssWeb.Frontend.Bff.Tests` 目前没有在 CI 步骤中执行。全仓库 `dotnet test` 未在本轮执行，不能称全量通过。上述不改变 PR #57 三项必需 job 已全绿的事实。
-- **容器与浏览器验证缺口**：2026-12-20 已用隔离 `jissweb-smoke` Compose 栈 + 网关完成注册护栏 API/仪表盘投影运行时冒烟（结果见更新记录），但**仍未人工浏览器验收**注册页/治理台视觉黄金路径，前端无自动化 E2E 门禁；#29 新增的屏蔽词管理页同样需在设计/实施时补可执行验证并诚实标注。
+- **容器与浏览器验证边界**：隔离 Compose 栈已验证注册 API 和仪表盘投影。[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)另记录注册、仪表盘和屏蔽词管理的 Chrome 验收以及真实 Redis 下的重复发帖拦截。未建立持续 E2E 门禁。原验证主机的临时栈清理结果未核实。
 - **规范/历史漂移（只记录未篡改）**：`openspec/specs/github-pm-sync/spec.md` 正文仍引用旧 Gitee API，实际实现/README 已是 GitHub；3 个历史归档目录有未勾选任务（bounty-medal、hall-of-turing、experience-inheritance）；4 个旧归档缺少 `.openspec.yaml`（frontend-data-access-layering、bounty-medal、hall-of-turing、ops-dashboard）。这些不影响「以现行有效契约与 git 事实为准」，后续如清理应单开变更。
-- **现行规范 strict 校验存量告警**：2026-12-20 `openspec validate --specs --strict --no-interactive` 为 **65 passed / 3 failed**（总计 68）。失败为 `forum-draft-lifecycle`、`forum-post-search`、`forum-soft-delete`，原因均为历史 `Purpose` 过短（warning）等存量质量问题，本轮未改动它们；本轮新增/更新的 `registration-gate`、`development-workflow` 与既有相关规范通过。后续可用独立文档清理 change 修复，不能把 `--all --strict` 说成全绿。
+- **现行规范 strict 校验存量告警**：2026-12-27 `openspec validate --specs --strict --no-interactive` 为 **68 passed / 3 failed**（总计 71）。失败为 `forum-draft-lifecycle`、`forum-post-search`、`forum-soft-delete`，原因均为历史 `Purpose` 过短（warning）等存量质量问题，本轮未改动它们；本轮新增的 `report-raw-response-client` 通过。后续可用独立文档清理 change 修复，不能把 `--all --strict` 说成全绿。
 - **流程落地风险**：规则/提示词不是强制力，必须靠 `npm run workflow:check` + CI 文档 job + reviewers 执行；校验器只验证结构/链接/active change 登记，不判断叙述真实性。历史归档/存量文档未全部按新模板重写。
 - **`pm:push` 工具缺口**：`scripts/github-sync/index.mjs` 当前只创建缺失里程碑、同步 Issue，不会更新已存在里程碑的 `description`（本次 `npm run pm:push` 更新了 18 个 Issue，未改已有里程碑）。V0.3/V1.0 描述本次已通过 GitHub API `PATCH` 核对同步；同时修正 `pm-plan.yaml` 中未引用块标量导致 ` #36` 起被当 YAML 注释截断的问题（改为 `>-` 折叠块，解析后 V0.3 204 字、V1.0 213 字与远端一致）。脚本能力后续应单开 issue/变更补齐，不把本次手工同步当已自动化。
-- **本地工作区**：仍存在不属于本轮的既有改动（`.claude/settings*.json` 修改、两个 `.claude/worktrees/agent-*` 删除记录、未跟踪 `.workbuddy*`/`graphify-out`），未纳入本轮任何提交；后续清理需单独确认。
+- **历史工作区**：2026-12-20 盘点记录了当时未纳入提交的改动（`.claude/settings*.json` 修改、两个 `.claude/worktrees/agent-*` 删除记录、未跟踪 `.workbuddy*`/`graphify-out`），未纳入本轮任何提交；后续清理需单独确认。
 
 ## 更新记录
 
@@ -49,3 +49,4 @@
 - 2026-12-20（续四·运行时冒烟）：启动 Docker Desktop 后构建并启动隔离项目 `jissweb-smoke`（专用卷 `jissweb_smoke_*`；`REGISTRATION_ENABLED=true`、`DAILY_CAP=4`、`PER_IP_DAILY_CAP=2`，临时关闭 SMTP/CAPTCHA）。两个独立客户端容器（172.18.0.7/.8）经网关：状态初始 enabled=true/remaining=4；A 成功 2 个后第 3 个 429 `REGISTRATION_DAILY_CAP_REACHED` 且 `Retry-After:17723`；B 仍可成功 2 个，第 3 个因全局上限 429；状态 remaining=0。持管理员 JWT 读 Report 仪表盘 registration=`available:true,enabled:true,todayRegistered:4,todayVerified:0,pendingVerification:4,dailyCap:4,remainingToday:0`。证明不同来源 IP 独立配额、全局上限与面板口径在真实容器链路成立；已清理冒烟容器/网络/专用卷，未触碰既有 `jissweb_mongo_data`。浏览器视觉验收仍未做。
 - 2026-12-20（续五）：#28 行为信号实现经安全复核加固来源 IP 后 PR #58 合并 `fc21252`，CI run `50618796795` 三项全绿；归档 `2026-12-20-forum-anti-spam-behavior-signals`，Issue #28 closed、父 #24 open（仅余 #29）；forum 账本移入已交付。
 - 2026-12-20（续六）：#29 屏蔽词运营化经复核修复（全局版主 scope 权限、迁移 marker/逐词 upsert、前端 API 错误映射）后 PR #59 合并 `4316cd5`，CI run `50620627078` 的 Backend、Frontend、Workflow docs 三项全绿；归档 `2026-12-20-forum-blocked-words-operational`，现行 `forum-blocked-words-registry` 生效。Issue #29 与父 #24 均已 closed（剩余开放 Issue #6/#9/#18 属其他规划项），`pm-plan.yaml` 双向状态与 M3 治理里程碑 description 已通过 GitHub API 更新并逐字核对一致；`openspec list` 无 active change。最终本地复跑 Model 276、User 48、Report 42、前端 88 测试与构建、workflow/openspec/diff/compose 校验通过；浏览器视觉黄金路径仍未做。
+- 2026-12-27：复核 PR #60 的 CI 运行 `50624906013` 和合并提交 `cdaf212` 的运行 `50625093075`，三项检查均成功。详细命令和范围见[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)。
