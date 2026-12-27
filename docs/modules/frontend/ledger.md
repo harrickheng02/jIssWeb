@@ -31,10 +31,13 @@
 
 ## 进行中
 
+- [keep-governance-context](../../../openspec/changes/keep-governance-context/tasks.md) 修复 #18 详情切换、删除确认与举报末页收缩。30 项新增回归，前端 194 项、受控 Chromium 与双账号真实本地服务通过，待 CI 与合并。
 - [unify-browser-logout](../../../openspec/changes/unify-browser-logout/tasks.md) 统一个人设置与头像退出，覆盖会话切换、重开受限链接、迟到响应和通知页离开。前端 164 项与[隔离浏览器回归](../../../scripts/e2e/README.md)通过，待 PR 与 CI。
 - [fix-report-queue-consistency](../../../openspec/changes/fix-report-queue-consistency/tasks.md) 已在本地修复举报队列切换、刷新与同帖操作后状态漂移，待合并归档。
 
 ## 缺口与风险
+
+- #18 迟到的跨帖响应和 21→20 条举报的末页收缩使用受控 API 复测。实际后端验证仅用隔离库内合成账户。切换帖子或账号时不带走未提交输入，已发往服务器的操作无法在浏览器撤回。
 
 - 归档 bff-activation 的 D8 与原始 bff-cookie-session 的纯内存约定存在差异。此轮沿用标签内 `sessionStorage` 中的 Access Token，未增加持久化凭据。Web Locks 不可用时只能在标签内串行请求。外部邮件、CAPTCHA、跨设备登录与生产 HTTPS 尚未验证。
 
