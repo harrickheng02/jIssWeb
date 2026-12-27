@@ -379,11 +379,46 @@ async function ensureGithubStateLabels(client, existingNames) {
   }
 }
 
+function validateGithubMilestones(milestones) {
+  const titles = new Set()
+  for (const m of milestones) {
+    if (typeof m?.title !== 'string' || !m.title.trim() || titles.has(m.title)) {
+      throw new Error(`Invalid or duplicate milestone title: ${m?.title}`)
+    }
+    titles.add(m.title)
+    if (m.description != null && typeof m.description !== 'string') {
+      throw new Error(`Invalid milestone description for ${m.title}: expected text`)
+    }
+  }
+  return titles
+}
+
+async function syncGithubMilestones(client, milestones, msByTitle) {
+  for (const m of milestones) {
+    const existing = msByTitle.get(m.title)
+    if (!existing) {
+      const created = await client.createMilestone(m)
+      if (!Number.isSafeInteger(created?.number) || created.number <= 0) {
+        throw new Error(`Missing GitHub milestone number for ${m.title}`)
+      }
+      msByTitle.set(m.title, created)
+      console.error(`Created milestone: ${m.title}`)
+    } else if (m.description != null && m.description !== (existing.description ?? '')) {
+      await client.updateMilestoneDescription(existing.number, m.description)
+      console.error(`Updated milestone description #${existing.number}: ${m.title}`)
+    }
+  }
+}
+
 async function pushPlanGithub(client, planPath, dryRun) {
   const raw = fs.readFileSync(planPath, 'utf8')
   const plan = parseYaml(raw)
-  const milestones = plan.milestones || []
-  const issues = plan.issues || []
+  const milestones = plan.milestones ?? []
+  const issues = plan.issues ?? []
+  if (!Array.isArray(milestones) || !Array.isArray(issues)) {
+    throw new Error('Expected milestones and issues to be lists')
+  }
+  const titles = validateGithubMilestones(milestones)
 
   console.error(`Plan: ${planPath}`)
   console.error(`Milestones: ${milestones.length}, Issues: ${issues.length}`)
@@ -393,6 +428,27 @@ async function pushPlanGithub(client, planPath, dryRun) {
   }
 
   const classSet = classificationSetFromPlan(plan)
+  const msList = await client.listAllMilestones()
+  const msByTitle = new Map(msList.map((m) => [m.title, m]))
+  const seenNumbers = new Set()
+  for (const item of issues) {
+    validateIssuePlan(item, classSet)
+    normalizePriorityToApi(item.priority)
+    normalizeIssueState(item.state)
+    if (item.milestone != null && !titles.has(item.milestone) && !msByTitle.has(item.milestone)) {
+      throw new Error(`Unknown milestone title: ${item.milestone}`)
+    }
+    const inum = getPmIssueNumber(item)
+    if (inum != null && inum !== '') {
+      const k = String(inum)
+      if (seenNumbers.has(k)) throw new Error(`重复的 issue_number: ${k}`)
+      seenNumbers.add(k)
+    }
+  }
+
+  await syncGithubMilestones(client, milestones, msByTitle)
+  if (!issues.length) return
+
   const classKeys = classificationKeysFromPlan(plan)
   const existingLabels = await client.listAllLabels()
   const labelNames = new Set(existingLabels.map((l) => l.name))
@@ -406,7 +462,6 @@ async function pushPlanGithub(client, planPath, dryRun) {
   }
   const allLabelNames = new Set()
   for (const iss of issues) {
-    validateIssuePlan(iss, classSet)
     for (const lb of collectIssueLabels(iss)) {
       if (!isPriorityLabelName(lb)) allLabelNames.add(lb)
     }
@@ -419,39 +474,13 @@ async function pushPlanGithub(client, planPath, dryRun) {
     }
   }
 
-  let msList = await client.listAllMilestones()
-  const msByTitle = new Map(msList.map((m) => [m.title, m]))
-  for (const m of milestones) {
-    if (!msByTitle.has(m.title)) {
-      const created = await client.createMilestone(m)
-      msByTitle.set(m.title, created)
-      console.error(`Created milestone: ${m.title}`)
-    }
-  }
-  msList = await client.listAllMilestones()
-  const msNumberByTitle = new Map(msList.map((x) => [x.title, x.number]))
-
   const issueList = (await client.listAllIssues()).filter((i) => !i.pull_request)
   const byTitle = new Map(issueList.map((i) => [i.title, i]))
   const byNumber = new Map(issueList.map((i) => [String(i.number), i]))
-  const seenNumbers = new Set()
-  for (const item of issues) {
-    const inum = getPmIssueNumber(item)
-    if (inum != null && inum !== '') {
-      const k = String(inum)
-      if (seenNumbers.has(k)) throw new Error(`重复的 issue_number: ${k}`)
-      seenNumbers.add(k)
-    }
-  }
-
   for (const item of issues) {
     const pr = item.priority
-    if (pr != null && pr !== '') normalizePriorityToApi(pr)
     const msTitle = item.milestone
-    const msNum = msTitle != null ? msNumberByTitle.get(msTitle) : undefined
-    if (msTitle != null && msNum == null) {
-      throw new Error(`Unknown milestone title: ${msTitle}`)
-    }
+    const msNum = msByTitle.get(msTitle)?.number
     const st = normalizeIssueState(item.state)
     const ghLabels = collectGithubLabels(item, pr, st)
     const apiState = st === 'closed' || st === 'rejected' ? 'closed' : 'open'
