@@ -10,8 +10,8 @@ When an authorized moderator or administrator acknowledges a pending forum repor
 The notification SHALL:
 - Use `Type = "ReportAcknowledged"`.
 - Set `RecipientSubId` to `ForumReportRecord.ReporterSub`.
-- Set `PostId` to `ForumReportRecord.PostId` for deep-linking.
-- Set `PostTitle` to the current post title at write time; if the post is not found or deleted, `PostTitle` SHALL be an empty string.
+- Set `PostId` to the verified public parent ID when available, otherwise retain the recorded post ID. An identifier alone MUST NOT authorize a link to nonpublic content.
+- For a report still available to its reporter, the notification SHALL store the current public parent title in `PostTitle` only when the reporter’s target is publicly available and matches its parent. It SHALL store `""` when there is no such public target. A notification read SHALL independently check the current parent post.
 - Set `ActorSubId` to an empty string (system-generated; moderator identity SHALL NOT be disclosed).
 - Set `ReportId` to `ForumReportRecord.Id` (idempotency key scoped with `Type`).
 - Set `CreatedAtUtc` to the UTC timestamp of the write operation.
@@ -33,6 +33,11 @@ The notification write SHALL be fire-and-forget relative to the acknowledge oper
 - **WHEN** acknowledge is invoked on a report whose canonical status is not `pending`
 - **THEN** the response SHALL be HTTP 400 with a documented error code
 
+#### Scenario: Acknowledgement with a nonpublic target
+
+- **WHEN** a pending report is acknowledged and its reporter can still see the report but the reported post or reply is no longer public
+- **THEN** the notification SHALL store an empty title and keep its report reference without exposing a private title
+
 ### Requirement: Report acknowledge notification is distinct from closure notification
 
 The system SHALL allow both `ReportAcknowledged` and `ReportResolved` notifications to exist for the same `ReportId` when the report lifecycle includes acknowledge followed by terminal closure.
@@ -42,4 +47,3 @@ The system SHALL allow both `ReportAcknowledged` and `ReportResolved` notificati
 - **WHEN** a report is acknowledged while pending
 - **AND** later closed via `PATCH` to `resolved` or `rejected`
 - **THEN** exactly one `ReportAcknowledged` and one `ReportResolved` notification SHALL exist for that `ReportId`
-

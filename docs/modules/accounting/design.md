@@ -14,7 +14,7 @@ Accounting.Api 依据结算事件维护积分、出售一次性技能，执行�
 - `POST /api/accounting/skills/purchase` 每次购买一份[技能](../../../openspec/specs/arena-skill-shop/spec.md)。使用本人身份和订单号去重，同一笔交易的重放不会扣款或重置已使用的技能。旧请求省略订单号时每次生成一个新号。行为扫描和质询在[图灵场](../turing-arena/design.md)按次使用，免死护盾由本服务在处理误判时核销。
 - `GET /api/accounting/skills/orders/{orderId}` 只核对本人订单，查询他人的订单和未找到均返回 404。`GET /api/accounting/skills/orders` 按付款时间和订单号倒序，使用上一页最后一笔的订单号定位后续记录。只显示有成交凭证的已发库存，按核销结果区分可用与已用。未发放的订单在商店余额接口单独返回。版主和管理员也只能查询本人的技能订单。
 - `GET /api/accounting/points/balance` 和 `GET /api/accounting/points/history` 默认查询本人。查询他人仍要求原有的版主或管理员权限。历史按事件时间和流水主键倒序分页。所有个人查询禁止缓存。流水及接口不返回结算目标、事件或库存编号。
-- [侦探赛季](../../../openspec/changes/add-arena-seasons/design.md)通过 `GET /api/accounting/points/seasons` 提供登录者的月赛季、季度成绩和匿名同分榜。实际指认收支按事件时间归入 UTC 月与季度。季度结束归档，积分余额与原月度衰减保留。
+- [侦探赛季](../../../openspec/changes/archive/2026-12-29-add-arena-seasons/design.md)通过 `GET /api/accounting/points/seasons` 提供登录者的月赛季、季度成绩和匿名同分榜。实际指认收支按事件时间归入 UTC 月与季度。季度结束归档，积分余额与原月度衰减保留。
 
 ## 数据与一致性
 

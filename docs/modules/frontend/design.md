@@ -10,22 +10,22 @@
 - **目标**：单一 Vue 3 SPA 提供登录/注册/找回密码、论坛内容与个人中心、治理台、图灵场运营仪表盘/名人堂/技能商店等用户界面，并通过统一客户端访问域 API 与 BFF。
 - **非目标**：不在浏览器承担权限或业务规则；不直连数据库；写操作不走 BFF；不绕开统一 HTTP 客户端自行新建 axios 实例。
 
-[交流提醒](../../../openspec/changes/add-moderation-warnings/design.md)在系统通知提供仅本人可用的反馈、复核和进度。治理工作台提供板块内的提醒列表与处置。退出、换号和切换筛选时清除过期的结果与操作。
+[交流提醒](../../../openspec/changes/archive/2026-12-29-add-moderation-warnings/design.md)在系统通知提供仅本人可用的反馈、复核和进度。治理工作台提供板块内的提醒列表与处置。退出、换号和切换筛选时清除过期的结果与操作。
 
 ## 模块边界与公共接口
 
-[外部接入与研究下载](../../../openspec/changes/open-agent-and-research-access/design.md)在治理台管理凭证及授权，个人中心申请和下载。申请人可复制编号，管理员可按完整编号查找，输入变化时清除原审批操作。切换身份或失去权限时清除敏感状态。详情页与治理队列按角色和排序后的板块编号判断授权是否变化，变化时丢弃旧数据和迟到响应。一次性凭证不保存，下载使用登录客户端。
+[外部接入与研究下载](../../../openspec/changes/archive/2026-12-29-open-agent-and-research-access/design.md)在治理台管理凭证及授权，个人中心申请和下载。申请人可复制编号，管理员可按完整编号查找，输入变化时清除原审批操作。切换身份或失去权限时清除敏感状态。详情页与治理队列按角色和排序后的板块编号判断授权是否变化，变化时丢弃旧数据和迟到响应。一次性凭证不保存，下载使用登录客户端。
 
 - **所有权**：`frontend/`。路由：[router/index.ts](../../../frontend/src/router/index.ts)；HTTP 客户端与 DTO/API 函数：[api/clients.ts](../../../frontend/src/api/clients.ts) 及同目录分域模块；Pinia stores：`src/stores/`；视图：`src/views/`；样式令牌：`src/styles/forum-tokens.css`。
 - **公开入口**：各路由页面与 `requiresAuth` / `requiresModerate` / `hideAppShell` 元标记；客户端前缀区分 `/api/forum` 直连与 `/api-user`、`/api-model`、`/api-report` 等代理；开发服务器从仓库根 `.env` 读取 `VITE_PROXY_*` / `VITE_DEV_SERVER_PORT`。
 - **后端消费模式**：首屏聚合读 `/api/bff/forum-init`、`/api/bff/me`；首次之后分页/筛选直调轻量域 API；`/bff/me` 数据由 `useCurrentUser` 单例持有；登录/刷新/登出 Cookie 生命周期由 BFF 负责。
 - **主要行为契约（现行）**：[frontend-app-shell](../../../openspec/specs/frontend-app-shell/spec.md)、[auth-page-experience](../../../openspec/specs/auth-page-experience/spec.md)、[bff-page-init-bundles](../../../openspec/specs/bff-page-init-bundles/spec.md)、[forum-moderation-sticky-ui](../../../openspec/specs/forum-moderation-sticky-ui/spec.md)、[forum-report-moderation-ui](../../../openspec/specs/forum-report-moderation-ui/spec.md)、[forum-tag-admin-ui](../../../openspec/specs/forum-tag-admin-ui/spec.md)。视觉与样式细则见 [forum-ui 规则](../../../.cursor/rules/forum-ui.mdc) 与 [UI 设计规范](../../ui/design-spec.md)；bff-cookie-session 的浏览器侧配合见 `platform`。
 
-[侦探赛季](../../../openspec/changes/add-arena-seasons/design.md)在个人中心与积分页提供入口。按服务端 UTC 周期显示本人得失分、同分排名和各月贡献，往期可通过地址恢复。当前季度开启时从 0 分起，没有实际收支就没有名次。进入新季度时自动更新本季，固定链接保留指定周期。切换账号不保留前一会话数据。
+[侦探赛季](../../../openspec/changes/archive/2026-12-29-add-arena-seasons/design.md)在个人中心与积分页提供入口。按服务端 UTC 周期显示本人得失分、同分排名和各月贡献，往期可通过地址恢复。当前季度开启时从 0 分起，没有实际收支就没有名次。进入新季度时自动更新本季，固定链接保留指定周期。切换账号不保留前一会话数据。
 
 ## 数据与一致性
 
-[图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/design.md)首页、名人堂和个人赛季链接到公开战报，支持按周回看自白和仅本人可见的命中、误判汇总。名人堂隐藏揭露者，运营游戏进展只显示汇总，旧版个人列表不进入页面状态。
+[图灵场周报](../../../openspec/changes/archive/2026-12-29-publish-arena-weekly-recaps/design.md)首页、名人堂和个人赛季链接到公开战报，支持按周回看自白和仅本人可见的命中、误判汇总。名人堂隐藏揭露者，运营游戏进展只显示汇总，旧版个人列表不进入页面状态。
 
 - [侦探技能商店](../../../frontend/src/views/SkillShopView.vue)从账务接口读取本人余额、单价和次数。头像菜单可直达积分和商店。独立页支持手动目标。首次使用可查看积分来源与误判风险，零库存时也能在作者弹窗单独确认标记。帖子及回复的「侦探技能」只面向其他公开作者，弹窗不将目标写入 URL 或持久化。购买需确认。每个操作绑定原会话与对象，成功或结果不明时重读库存，不自动重发扣款。失去同步时禁用继续消费。
 - [订单核对](../../../frontend/src/composables/useSkillOrders.ts)在确认购买时生成订单号，按登录会话在当前标签暂存技能和待核对号码。未查到时只能确认重试原单，其他查询错误保留核对入口。已扣款待发订单在页面可见且空闲时每 10 秒核对，最多 6 次。其他设备同款待发订单与本页待核对号码分开。换账号或重登不复用原会话的暂存，正常续期保留。独立商店分页展示[购买记录](../../../frontend/src/components/forum/SkillOrderHistory.vue)，已使用的技能仍显示成交信息。快捷弹窗不读取历史。

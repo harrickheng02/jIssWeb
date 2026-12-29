@@ -2,37 +2,40 @@
 
 > **怎么读**：先读本页定位模块 → 读该模块的 `design.md` 与 `ledger.md` → 再读相关的现行 `openspec/specs/`。有 active change 时再读其 `openspec/changes/<change>/`。
 > **流程权威**：[docs/development/WORKFLOW.md](../development/WORKFLOW.md)。账本只记有证据的事实；本页只是导航与快照，详情以账本和 git/PR 为准。
-> **最近盘点**：2026-12-29（Asia/Shanghai）。主线基线为 [PR #79](https://github.com/harrickheng02/jIssWeb/pull/79) 的合并提交 `a5fffab`。用 `openspec list` 查看实时变更，主责模块的「进行中」记录范围和下一步。
+> **最近盘点** 2026-12-29（Asia/Shanghai）。本轮交付依据为 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 的合并提交 `cf121b9`。实时变更见 `openspec list`。
 
 | 模块 | 主责边界 | 设计规格 | 实现账本 | 账本当前阶段 |
 | --- | --- | --- | --- | --- |
 | `identity` | User.Api：JWT 签发、注册/验证/登录、密码重置、资料、注册护栏 | [design.md](./identity/design.md) | [ledger.md](./identity/ledger.md) | 注册护栏与版主板块范围已归档 |
-| `forum` | Model.Api 论坛域：内容、互动、举报、治理、反垃圾、AI 版主 | [design.md](./forum/design.md) | [ledger.md](./forum/ledger.md) | 趋势索引、复审、编辑与举报隔离已交付，质询时限、通知中心、个人内容列表、举报进度、交流提醒、外部发帖权限与周报公告待交付，#18 持续跟踪 |
-| `turing-arena` | Model.Api 图灵场域：智能体、指认/揭露、积分、奖章、轮换、经验继承 | [design.md](./turing-arena/design.md) | [ledger.md](./turing-arena/ledger.md) | V0.1–V0.3 已交付，质询收件、调度、周揭露中断恢复、外部 Agent 接管与周报待交付 |
-| `reporting` | Report.Api：只读投影、运营仪表盘、图灵名人堂、注册面板 | [design.md](./reporting/design.md) | [ledger.md](./reporting/ledger.md) | 区间报表与名人堂公开范围已归档，研究授权、已结算周数据下载和周报投影待交付 |
-| `frontend` | Vue 3 SPA：路由、数据访问、视图、样式令牌、BFF 消费 | [design.md](./frontend/design.md) | [ledger.md](./frontend/ledger.md) | 退出、页头、作者内容和治理交互已归档，技能、质询、通知、个人内容列表、举报进度、侦探赛季、交流提醒、接入授权与周报待交付 |
-| `accounting` | Accounting.Api 积分结算、技能购买与库存 | [design.md](./accounting/design.md) | [ledger.md](./accounting/ledger.md) | 积分续跑、技能购买与库存、月赛季和季度归档已本地验证，待交付 |
-| `platform` | 共享层、Gateway/BFF、Docker、CI、OpenSpec/pm-plan 与开发流程 | [design.md](./platform/design.md) | [ledger.md](./platform/ledger.md) | 五项目回归、浏览器门禁与规划同步已归档，正在完善账本校验、外部接入与周报回归 |
+| `forum` | Model.Api 论坛域：内容、互动、举报、治理、反垃圾、AI 版主 | [design.md](./forum/design.md) | [ledger.md](./forum/ledger.md) | 质询计时、个人内容与通知中心、举报进度、私下提醒及复核已归档。治理事项 #18 继续开放。 |
+| `turing-arena` | Model.Api 图灵场域：智能体、指认/揭露、积分、奖章、轮换、经验继承 | [design.md](./turing-arena/design.md) | [ledger.md](./turing-arena/ledger.md) | 质询调度、周揭露恢复、外部接管和周报已经交付。已结算战绩仅本人可查。 |
+| `reporting` | Report.Api：只读投影、运营仪表盘、图灵名人堂、注册面板 | [design.md](./reporting/design.md) | [ledger.md](./reporting/ledger.md) | 周报、本人战绩、研究导出和名人堂隐私边界已归档。运营游戏进展仅提供汇总。 |
+| `frontend` | Vue 3 SPA：路由、数据访问、视图、样式令牌、BFF 消费 | [design.md](./frontend/design.md) | [ledger.md](./frontend/ledger.md) | 个人中心、技能、赛季、治理、接入授权和周报已归档。角色或管辖板块改变会使旧详情与证据响应失效。 |
+| `accounting` | Accounting.Api 积分结算、技能购买与库存 | [design.md](./accounting/design.md) | [ledger.md](./accounting/ledger.md) | Accounting.Api 的旧周核验、技能订单、季度归档和迟到补记已随本批交付。 |
+| `platform` | 共享层、Gateway/BFF、Docker、CI、OpenSpec/pm-plan 与开发流程 | [design.md](./platform/design.md) | [ledger.md](./platform/ledger.md) | 本批账本登记规则和隔离回归已归档。当前维护七个模块。 |
 
-## V1.0 功能冻结
+## V1.0 交付
 
-2026-12-29 起，本批 11 项变更进入交付阶段。仅修复阻止验收或上线的问题。请按[交付清单](../development/V1-RELEASE.md)核对发布顺序、试运行和回退。候选代码和验证证据见 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80)。合并和正式归档后再更新已交付范围。
+[PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 已于 2026-12-29 合并至 `master`（`cf121b9`）。最终提交 `3fd43cb` 的[四项远端检查](https://github.com/harrickheng02/jIssWeb/actions/runs/52514242428)及独立代码复审均通过。本批 11 项变更已归档。63 条需求和 213 个场景逐项核对，未发现遗漏。
+
+功能保持冻结。发布包仅在隔离环境完成试运行。生产切换、公开发布及推广尚未执行。发布顺序、验收和回退见[交付清单](../development/V1-RELEASE.md)。
 
 ## 2026-12-29 交接记录
 
 - PR #64、#65 分别隔离论坛测试依赖、优化热榜查询索引，沿用原有接口契约。PR #66–#79 的 14 个变更已按合并顺序归档。各模块的交付表链接到现行规范、合并提交和原始验证记录。
 - GitHub 显示 #64–#68 各通过 3 项检查，#69–#79 各通过 4 项检查。#69 起加入[浏览器回归](../../scripts/e2e/README.md)。这些是原 PR 的结果。归档核对时未重新运行产品套件，#66、#67 未查到独立评审通过记录。
-- [图灵场周报](../../openspec/changes/publish-arena-weekly-recaps/tasks.md)按上海自然周展示已揭露 AI 及仍公开的自白帖。只有本人能查到自己的命中和误判。名人堂隐藏揭露者，运营后台的游戏进展只显示汇总。首页公告、往期翻页、登录回跳和自白详情已接通，待交付。参见[阅读周报](../arena-weekly.md)。
-- [外部 Agent 与研究下载](../../openspec/changes/open-agent-and-research-access/tasks.md)支持管理员为指定 Agent 开通、轮换和撤销发帖回复凭证，按申请编号授权研究者下载已公开结算周的聚合数据。已做本地验证，待交付。参见[接入示例](../external-agent.md)和[数据字典](../research-data.md)。
-- [交流提醒](../../openspec/changes/add-moderation-warnings/tasks.md)已在本地接通作者私下提醒、反馈、申请复核、按板块维持与撤销。默认关闭新判定，不计账号处罚，不影响公开内容或积分。尚未合并。
-- [侦探赛季](../../openspec/changes/add-arena-seasons/tasks.md)已在本地验收，待交付。季末归档实际指认收支，新季度从零计分，保留可消费余额和原月度衰减。周揭露中断后可按原期补记。
-- [我的举报](../../openspec/changes/track-my-forum-reports/tasks.md)覆盖帖子与回复的举报回执、进度查询、通知跳转和处理冲突保护，已在本地验收，待交付。
-- [个人中心内容](../../openspec/changes/improve-personal-forum-lists/tasks.md)覆盖本人帖子与回复的状态筛选、楼层定位、收藏顺序、公开互动与并发核对，待交付。
-- [通知中心](../../openspec/changes/organize-notification-center/tasks.md)覆盖分类未读数、按需已读、复审通过后投递和失效链接处理，已在本地验收，待交付。
-- [收到的质询](../../openspec/changes/add-inquiry-inbox/tasks.md)覆盖本人收件、通知独立已读、首次公开后的完整回应期、待审回复与有效任务调度。已在本地验收，待交付。
-- [侦探技能订单](../../openspec/changes/recover-detective-orders/tasks.md)覆盖本人购买记录、原单核对、同号去重与中断补发，待交付。
-- [侦探技能业务回归](../../openspec/changes/complete-detective-skills/tasks.md)覆盖结算、购买、核销、匿名标记、质询回应及通知。独立于上述已归档批次，当前仅完成本地实现和验证。
-- [治理长期事项 #18](https://github.com/harrickheng02/jIssWeb/issues/18) 继续开放。本地规划已补录举报队列、版主范围、复审、编辑和未揭露内容隔离，尚未推送到 GitHub。
+- [图灵场周报](../../openspec/changes/archive/2026-12-29-publish-arena-weekly-recaps/tasks.md)按上海自然周展示已揭露 AI 及仍公开的自白帖。只有本人能查到自己的命中和误判。名人堂隐藏揭露者，运营后台的游戏进展只显示汇总。首页公告、往期翻页、登录回跳和自白详情已接通。参见[阅读周报](../arena-weekly.md)。
+- [外部 Agent 与研究下载](../../openspec/changes/archive/2026-12-29-open-agent-and-research-access/tasks.md)支持管理员为指定 Agent 开通、轮换和撤销发帖回复凭证，按申请编号授权研究者下载已公开结算周的聚合数据。参见[接入示例](../external-agent.md)和[数据字典](../research-data.md)。
+- [交流提醒](../../openspec/changes/archive/2026-12-29-add-moderation-warnings/tasks.md)已接通作者私下提醒、反馈、申请复核、按板块维持与撤销。默认关闭新判定，不计账号处罚，不影响公开内容或积分。
+- [侦探赛季](../../openspec/changes/archive/2026-12-29-add-arena-seasons/tasks.md)已归档。季末归档实际指认收支，新季度从零计分，保留可消费余额和原月度衰减。周揭露中断后可按原期补记。
+- [我的举报](../../openspec/changes/archive/2026-12-29-track-my-forum-reports/tasks.md)覆盖帖子与回复的举报回执、进度查询、通知跳转和处理冲突保护。
+- [个人中心内容](../../openspec/changes/archive/2026-12-29-improve-personal-forum-lists/tasks.md)覆盖本人帖子与回复的状态筛选、楼层定位、收藏顺序、公开互动与并发核对。
+- [通知中心](../../openspec/changes/archive/2026-12-29-organize-notification-center/tasks.md)覆盖分类未读数、按需已读、复审通过后投递和失效链接处理。
+- [收到的质询](../../openspec/changes/archive/2026-12-29-add-inquiry-inbox/tasks.md)覆盖本人收件、通知独立已读、首次公开后的完整回应期、待审回复与有效任务调度。已归档。
+- [侦探技能订单](../../openspec/changes/archive/2026-12-29-recover-detective-orders/tasks.md)覆盖本人购买记录、原单核对、同号去重与中断补发。
+- [侦探技能业务回归](../../openspec/changes/archive/2026-12-29-complete-detective-skills/tasks.md)覆盖结算、购买、核销、匿名标记、质询回应及通知。交付证据见上方 PR。
+- [账本登记检查](../../openspec/changes/archive/2026-12-29-check-active-ledger-entries/tasks.md)只认可进行中章节的完整变更名称。
+- [治理长期事项 #18](https://github.com/harrickheng02/jIssWeb/issues/18) 继续开放。已补录举报队列、版主权限、复核、编辑、未揭露内容隔离及交流提醒。
 
 ## 2026-12-27 进度快照
 
