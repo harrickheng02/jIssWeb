@@ -50,3 +50,4 @@
 - 2026-12-29 [外部 Agent 与研究授权](../../../openspec/changes/open-agent-and-research-access/tasks.md) 用中断批次复现任务完成但尚未放行自白帖就出现统计行。下载现等临时投递名单删除。37 项研究导出回归通过，包括授权变更、周界、过滤小样本和表头。未评估线上数据量或外部信息的关联风险。
 - 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 登记提案，尚未实现。提供公开周报和人类账号本人战绩两个只读接口。公开结果只含已投递的周与可读自白，独立查询的本人汇总不返回目标。
 - 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。公开周报与本人战绩分开查询，名人堂和档案不再关联揭露者，运营游戏进展仅返回汇总。Report 全量 137 项通过，含 ArenaReadPrivacyTests 与 ArenaWeeklyRecapTests。
+- 2026-12-29 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 交付评审修正。Report 146 项通过，覆盖真实样本、旧批次隔离、空白自白和来源周缺失的历史指标。

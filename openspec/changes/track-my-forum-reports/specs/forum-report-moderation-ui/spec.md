@@ -19,3 +19,8 @@
 - **WHEN** 一张工单在另一个页面被更新，当前管理员仍按旧状态处理
 - **THEN** 提示工单已变更并按当前筛选重新读取，保留仍可见的展开项。不得自动重发决定。确认最新状态后仍允许主动修改
 - **AND** 同一工单写入期间不接受重复决定。离开页面或切换账号后不应用旧请求结果
+
+#### Scenario: A moderator loses board or session access while exporting
+
+- **WHEN** the page is disposed, the session changes, or the role or board grant changes while a request is outstanding
+- **THEN** the previous response MUST NOT trigger a download, expose a preview or alter the new queue. The current authorized scope SHALL be fetched again when applicable.

@@ -22,6 +22,11 @@
 - **THEN** 回复公开后记为已回应，待审或被拒绝时不能算作已回应。到期后可在历史和原帖看到按时提交仍待审的提示
 - **AND** 截止时刻及之后提交的普通讨论、第三方发言及本机草稿不能完成该质询
 
+#### Scenario: Concurrent notification polling
+
+- **WHEN** a recipient answers a public inquiry before its pending task is activated and polls during approval recovery
+- **THEN** the valid reply SHALL count within the original window even if notification delivery was already acknowledged. Polling SHALL wait for reply reconciliation.
+
 ### Requirement: Recipients can revisit their own inquiries
 
 系统 SHALL 为已登录收件人提供单独的质询列表。列表及回应状态仅本人可见，私人响应不得缓存。

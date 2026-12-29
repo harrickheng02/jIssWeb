@@ -2,7 +2,7 @@
 
 ### Requirement: Weekly publication precedes points settlement
 
-Accounting SHALL wait for a completed weekly reveal with a publication time before applying associated accusation events. It MUST NOT consume a shield, change a balance or expose a score for an unpublished event. Recovery SHALL preserve posting order and original event time.
+Accounting SHALL wait for a completed weekly reveal with a publication time before applying associated accusation events. It MUST NOT consume a shield, change a balance or expose a score for an unpublished event. Recovery SHALL preserve the claimed order and original event time. Source identifiers are pagination keys, not commit timestamps.
 
 #### Scenario: Event persisted before publication
 
@@ -13,6 +13,11 @@ Accounting SHALL wait for a completed weekly reveal with a publication time befo
 
 - **WHEN** the weekly batch becomes public and the accounting worker runs multiple times
 - **THEN** eligible events SHALL settle once in original order and previous public results SHALL remain available
+
+#### Scenario: Out-of-order commit and pending delivery
+
+- **WHEN** an earlier source ID is inserted after a later page was consumed, or a completed job still has a delivery list
+- **THEN** the worker SHALL finish the claimed page, recheck earlier IDs and settle each eligible event once at its original time. No provisional event may change a balance or redeem a shield.
 
 ### Requirement: Resume interrupted weekly publication
 
@@ -57,3 +62,8 @@ An interrupted weekly reveal SHALL be recoverable under the existing scheduler s
 
 - **WHEN** a prior release left a reward with no corresponding post or a notification with the wrong recipient
 - **THEN** recovery MUST NOT generate a replacement confession or deliver an unverified notice
+
+#### Scenario: Eligibility is fixed at settlement
+
+- **WHEN** delivery resumes after the bounty state changed or the target was archived or removed
+- **THEN** the service SHALL use the original badge eligibility and MUST confirm elimination of that target before releasing its confession or rewards. An unavailable target SHALL leave delivery pending.

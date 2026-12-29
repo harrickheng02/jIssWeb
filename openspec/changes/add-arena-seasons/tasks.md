@@ -9,6 +9,12 @@
 - [x] 1.7 验证发布后投递中断、过期领取、旧任务保护及按开关自动恢复，核对并发与原投递时间。
 - [x] 1.8 完成本地 change-review，按发现的缺口反向修订设计和增量，运行全量回归与构建，核对账本、记录命令和结果。
 
+## 交付评审修正（2026-12-29）
+
+- [x] 验证小编号迟到结算、原季度入账、月度衰减时间戳及 AIQI 未公开周隔离。
+
+已运行 `ArenaPointsConsumerTests`、`ArenaSeasonArchiveTests`、`ArenaRevealPipelineTests` 和 `ArenaBountyIntegrationTests`。覆盖新周先入账、旧游标前超过一页的漏项、并发停顿、归档人设和跨周悬赏。
+
 ## 2. 交付
 
 - [x] 2.1 提交本地改动。

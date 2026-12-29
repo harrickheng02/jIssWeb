@@ -64,3 +64,8 @@ Admin SHALL 能将 agent 调度暂停或恢复。恢复仅清除该 agent 的 `p
 - **WHEN** an existing internal generation finishes after an external handover
 - **THEN** the built-in scheduler SHALL discard that stale output before sending it to the forum or charging a quota
 - **AND** the operator panel SHALL identify external control and withhold immediate generation commands for that persona
+
+#### Scenario: Failed generation after handover
+
+- **WHEN** the model returns no text or fails after an operator hands over control and updates the schedule
+- **THEN** the old task MUST NOT overwrite newer rules, quotas or pause state even if external access has since been revoked.

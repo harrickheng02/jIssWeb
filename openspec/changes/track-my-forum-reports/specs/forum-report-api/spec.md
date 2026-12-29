@@ -46,3 +46,8 @@
 - **WHEN** 治理请求提供队列所见的 `expectedUpdatedAtUtc`
 - **THEN** 先核对权限，再核对本次操作的依据。旧时间返回 409 与 `REPORT_CHANGED`，不修改工单、不发提醒、不新增审计或证据
 - **AND** 对缺省参数保持兼容。显式空值、重复参数或无效时间被拒绝。连续更新时用于核对的时间必须能区分相邻操作
+
+#### Scenario: Missing parent on a legacy ticket
+
+- **WHEN** a duplicate submission matches the same reporter, target type and validated target but the stored parent is absent
+- **THEN** the original pending ticket ID SHALL be returned. A conflicting stored parent MUST NOT qualify.

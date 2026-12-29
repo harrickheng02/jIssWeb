@@ -34,3 +34,8 @@
 - **WHEN** 同一帖子的互动交错完成，或关系写入期间帖子变为非公开
 - **THEN** 较早的统计不得覆盖新计数。提交时重新核对公开状态，若已不可见，撤回本次关系变化并保留已有收藏时间
 - **AND** 返回个人互动状态或本人待审内容的详情与回复接口禁止缓存
+
+#### Scenario: A later recount also loses visibility
+
+- **WHEN** two members change their own relations and the post becomes unavailable before either change is confirmed
+- **THEN** both unsuccessful operations SHALL restore their respective original relations, identifiers and timestamps.

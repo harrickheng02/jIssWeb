@@ -19,6 +19,11 @@ Only the author of a successfully published post, reply, published draft, public
 - **WHEN** the private inbox has durably received a reminder
 - **THEN** the source post or reply SHALL keep only the opaque version association and delivery state, without classification details
 
+#### Scenario: Content disappears during reminder insertion
+
+- **WHEN** erasure or another revision intervenes between reading the ticket and confirming delivery
+- **THEN** the worker SHALL compensate a newly inserted stale reminder without restoring an erased identifier or discarding an existing review or decision.
+
 ### Requirement: Author feedback and reconsideration
 
 Only the signed-in recipient SHALL be able to submit feedback through POST /api/forum/reminders/{id}/feedback or request review through POST /api/forum/reminders/{id}/request-review. Feedback SHALL be helpful or unhelpful and review reasons SHALL be context, quotation or disagree. The service SHALL record the decision and reaction timestamps, preserve the original read time, reject invalid input and return no other author's record.
@@ -70,3 +75,8 @@ The moderation workspace SHALL expose the status, matching public text, decision
 
 - **WHEN** the same account receives a refreshed access token with a different moderator role or board scope
 - **THEN** the workspace SHALL clear the prior list, reject late responses for the old scope and reload only within the new grant
+
+#### Scenario: Withdrawal while a filter is still loading
+
+- **WHEN** the operator changes filters during withdrawal and an earlier read remains in flight
+- **THEN** the client SHALL reject the stale snapshot and reload the current selection.

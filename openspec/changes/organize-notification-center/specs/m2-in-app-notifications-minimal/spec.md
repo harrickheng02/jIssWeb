@@ -33,7 +33,7 @@
 
 ### Requirement: Keep notification links useful after moderation
 
-通知 SHALL 保留原有摘要和已读状态。读取当前页时，按公开可见性判断跳转目标，不向用户披露内部审核原因。
+通知 SHALL 保留安全摘要和已读状态。举报提醒只允许展示当前公开的父帖标题。读取当前页时，按公开可见性判断跳转目标，不向用户披露内部审核原因。
 
 #### Scenario: The original reply is no longer available
 
@@ -44,3 +44,8 @@
 
 - **WHEN** 原帖不再公开或已不存在
 - **THEN** 提示内容暂不可查看，不再提供无效跳转。该通知仍可单独标为已读，原帖重新公开后再次读取可恢复有效链接
+
+#### Scenario: An old report notice captured a private revision
+
+- **WHEN** a reporter reads an acknowledgement or resolution written by a previous version
+- **THEN** only a currently public title MAY be shown. A missing or nonpublic post SHALL leave the title blank without changing progress or read receipts.

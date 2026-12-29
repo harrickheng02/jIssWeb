@@ -96,3 +96,4 @@
 - 2026-12-29 [外部 Agent 与研究授权](../../../openspec/changes/open-agent-and-research-access/tasks.md) 接入和研究页面新增 42 项测试。管理编号筛选不展示旧查询或错配结果。身份切换后不展示迟到的明文或保存迟到的文件。57 个测试文件、634 项回归及生产构建通过。
 - 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 登记提案，尚未实现。首页、名人堂和个人赛季链接到公开战报，支持按周回看自白和仅本人可见的命中、误判汇总。
 - 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。首页、名人堂、赛季、登录及原帖支持周报导航和回跳。兼容旧服务，清除过期成绩与名单，验证窄屏、换号与撤帖。前端 706 项、两套类型检查及构建通过。
+- 2026-12-29 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 交付评审修正。前端 714 项、两份 TypeScript 配置与生产构建通过，包含缩权、换号后旧证据包失效及撤销交错。

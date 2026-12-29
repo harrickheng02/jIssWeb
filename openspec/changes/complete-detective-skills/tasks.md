@@ -14,6 +14,12 @@
 - [x] 1.12 再次验收隔离双账号浏览器流程，运行构建、受影响项目及流程检查。
 - [x] 1.13 完成 change-review，同步修订设计、delta 规格、账本并登记验证命令和结果。
 
+## 交付评审修正（2026-12-29）
+
+- [x] 核对淘汰确认、跨周恢复的徽章资格和待投递状态。
+
+已运行 `ArenaAiqiBatchTests`、`ArenaPointsConsumerTests`、`ArenaPointsDecayTests`、`HallOfTuringServiceTests` 与 `ArenaDashboardServiceIntegrationTests`。验证发布中断时无指标或扣盾、迟到修正只有一份指标且不重复发热身包。
+
 ## 2. 交付
 
 - [x] 2.1 提交本地改动。

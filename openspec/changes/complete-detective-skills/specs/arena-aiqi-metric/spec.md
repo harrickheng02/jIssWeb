@@ -13,3 +13,28 @@
 
 - **WHEN** 候选人在发放前被扣款且仍符合低余额条件
 - **THEN** 本次热身包流水仅记入规定额度，更新后余额包含该次扣款
+
+## MODIFIED Requirements
+
+### Requirement: Weekly AIQI metric batch
+
+系统 SHALL 于每周日 00:00 自动计算 AIQI 指标，公式 SHALL 为 `(1 - 检测成功率) × min(本周指认次数 / (活跃用户数 × 0.5), 1.0)`。检测成功率 SHALL 以本周成功指认次数占本周总指认次数的比例计算；本周指认次数 SHALL 取自图灵场指认事实源；活跃用户数 SHALL 取本周活跃侦探数。计算结果 SHALL 写入运营仪表盘数据源。
+
+当猎手参与修正系数低于 0.3（样本不足）时，结果 SHALL 标注「样本不足」，SHALL NOT 作为可信指标对外使用。周报 SHALL 按周密钥幂等。同一份输入 SHALL NOT 重复计算。旧结果经核实后方可展示，迟到事件仅修正原周结果，不重新触发热身包。
+
+#### Scenario: AIQI computed from weekly accusation ratios
+
+- **WHEN** 周日跑批执行
+- **THEN** 系统 SHALL 按公式产出当周 AIQI 并写入数据源
+- **AND** 同一周 SHALL NOT 产生重复结果
+
+#### Scenario: Insufficient sample is flagged
+
+- **WHEN** 本周指认样本不足以支撑可信检测成功率
+- **THEN** 结果 SHALL 标注「样本不足」
+- **AND** SHALL NOT 被计入可信指标
+
+#### Scenario: Publication precedes the first metric and a correction
+
+- **WHEN** a source job is unpublished or still delivering, or the event count changes while publication is checked
+- **THEN** the service MUST NOT publish intermediate counts. A later complete input SHALL correct the original result without creating a second row or granting a second pack.

@@ -33,6 +33,11 @@ Report SHALL expose GET /api/report/arena/weekly to guests and signed-in readers
 - **THEN** other valid entries SHALL remain readable and a malformed nickname SHALL use a neutral public label
 - **AND** removing a post from public view SHALL remove it from subsequent counts without changing the caller's personal results
 
+#### Scenario: A legacy release is not yet complete
+
+- **WHEN** a completed legacy job has an unreleased batch notification or a linked private confession
+- **THEN** public and personal reads, navigation, announcements and export SHALL skip that week. An ordinary subsequent withdrawal SHALL affect only the visible cards. Blank titles or bodies MUST NOT take an author or pagination slot.
+
 ### Requirement: Private weekly results
 
 GET /api/report/arena/weekly/me SHALL require an authenticated human and an explicit week. It SHALL return only the selected week and the caller's settled hit and miss counts. No role SHALL expand this scope.

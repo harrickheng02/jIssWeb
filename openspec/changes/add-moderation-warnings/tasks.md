@@ -9,6 +9,12 @@
 - [x] 1.7 在隔离环境使用受控分类响应、真实服务与浏览器验收两个账号和移动端操作。
 - [x] 1.8 核对永久删除与待复核记录，完成 change-review 和设计核对，执行全量回归、构建及工作流检查，更新账本和验证证据。
 
+## 交付评审修正（2026-12-29）
+
+- [x] 核对提醒补投与删除、撤销与列表切换交错后的最终状态。
+
+已运行 `DiscussionReminderDeliveryTests`、`DiscussionReminderRetentionTests`、`ModerationRemindersView.test.ts`。在实际写入前暂停补发，分别执行作者永久删除和过期清理，并验证撤销时的筛选切换。
+
 ## 2. 交付
 
 - [x] 2.1 提交本地改动。

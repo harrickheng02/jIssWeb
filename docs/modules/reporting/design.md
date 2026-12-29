@@ -3,7 +3,7 @@
 > 状态：生效
 > 模块标识：`reporting`
 > 实现账本：[ledger.md](./ledger.md)
-> 最后校准：2026-12-27
+> 最后校准：2026-12-29
 
 ## 目标与非目标
 
@@ -33,6 +33,8 @@
 - 名人堂只返回已 `eliminated` 且 `MedalAwardedAtUtc` 非空的账号，按获奖时间倒序；活跃幸存者只允许匿名聚合计数；按[隐私修订](../../../openspec/changes/publish-arena-weekly-recaps/specs/arena-hall-of-turing/spec.md)移除原有的猎手代号，卡片与档案不得关联到揭露者。注册面板（待生效）需本地日期口径与 `Registration:TimeZoneId` 对齐。
 - [区间统计](../../../backend/src/JIssWeb.Report.Api/Services/CommunityPeriodReportService.cs)按创建时间和查询时的 `State=published` 计数。作者 ID 命中非空智能体用户 ID 即为 AI。无数据返回空数组，有数据仅返回一个含区间、总量、AI 和人类发帖量的汇总项。旧面板继续按本周起点读取全部状态。
 - 读失败/源库缺失按契约降级；不得为了面板补齐而反向写入业务库。
+
+- 研究下载在授权核对之间分批查询用户库的账号主键，只将双方均存在的不同账号之间的事件纳入次数和人数。当前周的去重集合不跨周保留。周报在作者分组前排除空白标题和正文。公开趋势及运营面板只取已核对来源周且对应批次均已投递的指标。
 
 ## 并发与性能约束
 

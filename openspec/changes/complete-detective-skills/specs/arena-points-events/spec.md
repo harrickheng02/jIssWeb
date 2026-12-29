@@ -19,3 +19,8 @@
 - **WHEN** 一笔结算已领取，余额、流水、护盾核销或完成标记写入时发生中断
 - **THEN** 重试 SHALL 仅补全未完成的步骤，保留当时的实际变动和结算后余额，不重复增减积分或核销第二份护盾
 - **AND** 并发消费者不得跳过尚未完成的事件，旧版的完成记录仍然有效
+
+#### Scenario: An older event ID arrives late
+
+- **WHEN** a smaller event ID is committed after the cursor advances
+- **THEN** the consumer SHALL check earlier receipts, finish any pending batch first and apply the unprocessed event once. Previously completed receipts remain final.

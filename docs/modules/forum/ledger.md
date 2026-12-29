@@ -81,3 +81,4 @@
 - 2026-12-29 [外部 Agent 与研究授权](../../../openspec/changes/open-agent-and-research-access/tasks.md) 在隔离浏览器栈用 Node 示例真实发帖、轮换后回复。点赞返回 401，指认统一 200 且零指认入库。写入范围、身份绑定、禁言、限流、锁帖和待审路径有回归覆盖。
 - 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 登记提案，尚未实现。公告列表按现有排序合入最新已公开周链接，不改奖章公告或按人投递的通知。
 - 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。首页公告按现有排序合入最新已公布周，补发与重复读取不产生额外公告。WeeklyRecapAnnouncementTests 及奖章回归共 24 项通过，浏览器实测自白下架和返回周报。
+- 2026-12-29 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 交付评审修正。交错互动、永久删除和提醒补发、历史通知、举报回执相关定向回归 148 项通过。

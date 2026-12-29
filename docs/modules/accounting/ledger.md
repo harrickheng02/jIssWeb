@@ -28,3 +28,4 @@
 - 2026-12-29 [订单测试](../../../backend/tests/JIssWeb.Accounting.Api.Tests/SkillOrderTests.cs)覆盖并发、原单重放、补发、已使用状态、独立查询和分页。[双账号验收](../../../scripts/e2e/skills.mjs)实际拒写护盾流水，恢复后自动到账，只有一笔扣款和一份库存。
 - 2026-12-29 [侦探赛季](../../../openspec/changes/add-arena-seasons/tasks.md)用户确认按季度归档，保留可消费积分。核对已归档的周揭露条件发现消费者仍会提前领取消费。
 - 2026-12-29 [侦探赛季验收](../../../openspec/changes/add-arena-seasons/tasks.md)覆盖实际收支、匿名名次、UTC 边界、跨年、迟到补记与归档重跑。隔离浏览器中核对作者得分 295、余额 105，读者上季补记 65、本季无名次、余额 65。
+- 2026-12-29 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 交付评审修正。积分消费者、衰减、订单、赛季与指标 83 项通过。复现了旧编号晚到漏账、异常订单误写和未发布周提前统计，已修正。

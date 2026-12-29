@@ -53,3 +53,4 @@
 - 2026-12-29 [外部 Agent 与研究授权](../../../openspec/changes/open-agent-and-research-access/tasks.md) 本地验证 36 项外部凭证及调度测试、25 项研究申请测试。周任务实际淘汰后恢复账号仍需新凭证，旧版本开通失败。另有生成交接、跨页查找、并发决策和重新申请回归。
 - 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 登记提案，尚未实现。从已结束并完成投递的周读取自白编号，不公开待揭露信息、个人指认或最佳侦探。不修改原判定与投递。
 - 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。仅公开已揭露 AI 和可读自白。命中、误判仅向本人按周汇总。公开档案隐藏揭露者，运营游戏进展移除个人排名。隔离浏览器复现真实周结算、补发、自白下架及有奖章的场景。
+- 2026-12-29 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 交付评审修正。Model 1,108 项通过，覆盖跨周徽章、淘汰确认、质询审批轮询、旧版中断批次和外部接管。

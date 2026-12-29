@@ -22,6 +22,11 @@
 - **THEN** 只能查询或购买其本人的订单，管理员亦不得查看他人的技能订单
 - **AND** 不返回使用对象、内部库存键、事件、指认或发言内容，不缓存私人响应
 
+#### Scenario: An existing order lacks the internal item key
+
+- **WHEN** a stored reservation has no item identifier
+- **THEN** retries MUST NOT synthesize a new key to credit stock or write a purchase transaction.
+
 ### Requirement: Customers can verify and revisit their purchases
 
 商店 SHALL 允许用户查看本人的购买记录，按新到旧分页，展示技能、价格、成交时间、付款后余额和是否可用。没有原始购买凭证的旧库存 SHALL 继续可用，不虚构订单。

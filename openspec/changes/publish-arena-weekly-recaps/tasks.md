@@ -10,6 +10,12 @@
 - [x] 1.8 在隔离浏览器中验证真实揭露和有指认样本时的名人堂、档案与运营汇总。
 - [x] 1.9 完成 change-review。核对规格与非目标，必要时修订同一变更的设计和 delta，执行全量回归、构建和流程门禁，记录命令和结果并同步模块账本。
 
+## 交付评审修正（2026-12-29）
+
+- [x] 验证旧批次仍有待投递内容时不可见，滤除空白自白。
+
+已运行 `ArenaWeeklyRecapTests`、`WeeklyRecapAnnouncementTests`、`ResearchWeeklyExportTests` 和 `ArenaRevealPipelineTests`。验证旧版投递中断、矛盾回执、正常空周、同作者异常自白及恢复后的访问。
+
 ## 2. 交付
 
 - [x] 2.1 提交变更。

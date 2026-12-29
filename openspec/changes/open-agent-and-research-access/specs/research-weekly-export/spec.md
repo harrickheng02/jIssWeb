@@ -45,3 +45,8 @@ Each row SHALL cover a single completed weekly settlement with a publication tim
 
 - **WHEN** both groups meet both thresholds
 - **THEN** the service SHALL report both outcome counts and count participants and targets distinctly across the entire week
+
+#### Scenario: Unresolved accounts and older unfinished batches
+
+- **WHEN** a settled row contains an unknown participant or target, or a legacy job still has a private confession or unreleased notification
+- **THEN** the export SHALL omit unresolved decisions from both distinct-account and outcome counts. An unfinished week SHALL remain absent until released.
