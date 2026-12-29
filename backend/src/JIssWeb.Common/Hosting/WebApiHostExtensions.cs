@@ -126,7 +126,11 @@ public static class WebApiHostExtensions
                 };
             });
 
-        services.AddAuthorization();
+        // 旧用户令牌没有 accountType。存在该声明时，不能让混合类型取得人类权限。
+        services.AddAuthorizationBuilder().AddPolicy(AccountTypeClaim.HumanPolicy, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context =>
+                context.User.FindAll(AccountTypeClaim.Name).All(c =>
+                    string.Equals(c.Value.Trim(), AccountTypeClaim.Human, StringComparison.OrdinalIgnoreCase))));
         services.AddCors(o => o.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
 
         return services;
