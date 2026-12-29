@@ -14,7 +14,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { forumAuthorLabel } from '@/utils/forumPostDisplay'
 import { ElMessage } from 'element-plus'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, reactive, ref, watch } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 
 type ReportPreviewIdle = {
@@ -48,7 +48,7 @@ export function useModerationReportsQueue() {
   const page = ref(1)
   const pageSize = ref(20)
   const statusFilter = ref<string>('pending')
-  const busyId = ref<string | null>(null)
+  const busyIds = reactive(new Set<string>())
   const exportBusyId = ref<string | null>(null)
 
   let listRequestId = 0
@@ -72,6 +72,10 @@ export function useModerationReportsQueue() {
   ]
 
   const canModerate = computed(() => auth.canModerate)
+  const owner = auth.sub
+  let disposed = false
+  const isCurrentSession = (version: number) => !disposed && canModerate.value && auth.sub === owner &&
+    auth.isCurrentSession(version)
 
   function formatUtc(iso: string) {
     const d = new Date(iso)
@@ -163,6 +167,8 @@ export function useModerationReportsQueue() {
   }
 
   async function load() {
+    const version = auth.sessionVersion
+    if (!isCurrentSession(version)) return
     const requestId = ++listRequestId
     loading.value = true
     previewByReportId.value = {}
@@ -174,7 +180,7 @@ export function useModerationReportsQueue() {
         pageSize.value,
         statusFilter.value || undefined,
       )
-      if (requestId !== listRequestId) return
+      if (requestId !== listRequestId || !isCurrentSession(version)) return
       if (!res.success || !res.data) {
         expandedReportId.value = null
         ElMessage.error(res.message ?? '加载失败')
@@ -240,20 +246,39 @@ export function useModerationReportsQueue() {
     return '已设为已处置'
   }
 
-  async function applyStatus(row: ForumReportQueueItem, next: ForumReportModStatus) {
-    if (row.status === next) return
-    busyId.value = row.id
+  async function saveDecision(row: ForumReportQueueItem, next?: ForumReportModStatus) {
+    const version = auth.sessionVersion
+    if (!isCurrentSession(version) || loading.value || busyIds.has(row.id)) return
+    if (!row.updatedAtUtc?.trim()) {
+      ElMessage.error('举报更新时间缺失，请刷新后重试')
+      return
+    }
+    busyIds.add(row.id)
     try {
-      const res = await patchModerationForumReportStatus(row.id, next)
-      if (!res.success) {
+      const res = next
+        ? await patchModerationForumReportStatus(row.id, next, row.updatedAtUtc)
+        : await postModReportAcknowledge(row.id, row.updatedAtUtc)
+      if (!isCurrentSession(version)) return
+      if (res.success) {
+        ElMessage.success(next ? statusSuccessLabel(next) : '已标记受理')
+      } else if (res.code === 'REPORT_CHANGED' || res.code === 'REPORT_NOT_PENDING' || res.code === 'NOT_FOUND') {
+        ElMessage.error('举报状态已变更，正在刷新列表，请核对后再操作')
+      } else {
         ElMessage.error(res.message ?? '操作失败')
         return
       }
-      ElMessage.success(statusSuccessLabel(next))
       await load()
     } finally {
-      busyId.value = null
+      if (isCurrentSession(version)) busyIds.delete(row.id)
     }
+  }
+
+  function applyStatus(row: ForumReportQueueItem, next: ForumReportModStatus) {
+    if (row.status !== next) return saveDecision(row, next)
+  }
+
+  function acknowledgeReport(row: ForumReportQueueItem) {
+    if (row.status === 'pending' && !row.acknowledgedAtUtc) return saveDecision(row)
   }
 
   function isClosedReport(row: ForumReportQueueItem) {
@@ -285,22 +310,6 @@ export function useModerationReportsQueue() {
       ElMessage.success('证据包已开始下载')
     } finally {
       exportBusyId.value = null
-    }
-  }
-
-  async function acknowledgeReport(row: ForumReportQueueItem) {
-    if (row.status !== 'pending' || row.acknowledgedAtUtc) return
-    busyId.value = row.id
-    try {
-      const res = await postModReportAcknowledge(row.id)
-      if (!res.success) {
-        ElMessage.error(res.message ?? '操作失败')
-        return
-      }
-      ElMessage.success('已标记受理')
-      await load()
-    } finally {
-      busyId.value = null
     }
   }
 
@@ -416,6 +425,25 @@ export function useModerationReportsQueue() {
     void load()
   }, { flush: 'sync' })
 
+  watch([() => auth.sessionVersion, canModerate], () => {
+    listRequestId++
+    items.value = []
+    totalCount.value = 0
+    expandedReportId.value = null
+    previewByReportId.value = {}
+    confirmedByPostId.value.clear()
+    busyIds.clear()
+    sanctionDialogOpen.value = false
+    sanctionTargetRow.value = null
+    sanctionReason.value = ''
+    void load()
+  })
+
+  onScopeDispose(() => {
+    disposed = true
+    listRequestId++
+  })
+
   onMounted(() => {
     void load()
   })
@@ -429,7 +457,7 @@ export function useModerationReportsQueue() {
     page,
     pageSize,
     statusFilter,
-    busyId,
+    busyIds,
     exportBusyId,
     expandedReportId,
     previewByReportId,

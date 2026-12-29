@@ -1,123 +1,76 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
-import { forumAuthorLabel, formatPublishedUtc } from '@/utils/forumPostDisplay'
+import { formatPublishedUtc } from '@/utils/forumPostDisplay'
+import { isLocalContentId } from '@/utils/forumLocalContent'
 import { useMeReplies } from '@/composables/useMeReplies'
+import MeContentList from './MeContentList.vue'
 
-const router = useRouter()
-const { loading, error, items, page, totalPages } = useMeReplies()
-
-function previewBody(body: string) {
-  const t = body.trim().replace(/\s+/g, ' ')
-  return t.length > 160 ? `${t.slice(0, 160)}…` : t
-}
-
-function goPost(postId: string) {
-  void router.push({ name: 'post-detail', params: { id: postId } })
-}
-
-function prevPage() {
-  if (page.value > 1) page.value -= 1
-}
-
-function nextPage() {
-  if (page.value < totalPages.value) page.value += 1
-}
+const { items, status, load } = useMeReplies()
 </script>
 
 <template>
-  <div class="me-section">
-    <h1 class="me-title">我的回复</h1>
-    <el-skeleton v-if="loading" :rows="6" animated />
-    <div v-else-if="error" class="list-error">{{ error }}</div>
-    <div v-else-if="!items.length" class="list-empty">暂无回复</div>
-    <div v-else class="reply-list">
-      <el-card v-for="r in items" :key="r.id" class="reply-card" shadow="hover">
-        <div class="reply-meta">
-          <span class="reply-time">{{ formatPublishedUtc(r.createdAtUtc) }}</span>
-          <el-link underline="never" type="primary" @click="goPost(r.postId)">查看帖子</el-link>
-        </div>
-        <p class="reply-body">{{ previewBody(r.body) }}</p>
-        <div class="reply-foot">
-          {{ forumAuthorLabel(r.authorDisplayName, r.authorId) }}
-        </div>
-      </el-card>
-    </div>
-    <div v-if="!loading && !error && items.length" class="pager">
-      <el-button :disabled="page <= 1" @click="prevPage">上一页</el-button>
-      <el-button type="primary" plain>第 {{ page }} / {{ totalPages }} 页</el-button>
-      <el-button :disabled="page >= totalPages" @click="nextPage">下一页</el-button>
-    </div>
-  </div>
+  <MeContentList noun="回复" :status="status" @reload="load">
+    <el-card v-for="r in items" :key="r.id" class="reply-card" shadow="hover">
+      <div class="reply-meta">
+        <el-tag v-if="isLocalContentId(r.id) || r.localOnly" size="small" type="info">仅本机</el-tag>
+        <el-tag v-else-if="r.pendingReview || r.state === 'pending_review'" size="small" type="warning">审核中</el-tag>
+        <time :datetime="r.createdAtUtc">{{ formatPublishedUtc(r.createdAtUtc) }}</time>
+        <span v-if="r.updatedAtUtc">已编辑</span>
+      </div>
+      <p class="reply-body">{{ r.body }}</p>
+      <span v-if="r.postAvailable === false" class="unavailable">原帖暂不可见</span>
+      <RouterLink
+        v-else
+        class="reply-link"
+        :to="{ name: 'post-detail', params: { id: r.postId }, query: { reply: r.id } }"
+      >
+        {{ r.postTitle || '查看原帖' }}
+      </RouterLink>
+    </el-card>
+  </MeContentList>
 </template>
 
 <style scoped>
-.me-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-
-.me-title {
-  margin: 0;
-  font-size: var(--font-xl);
-  font-weight: 700;
-  line-height: 1.4;
-}
-
-.list-error {
-  color: var(--text-secondary);
-  padding: var(--space-md);
-}
-
-.list-empty {
-  color: var(--text-secondary);
-  padding: var(--space-md);
-  font-size: var(--font-sm);
-  line-height: var(--line-height);
-}
-
-.reply-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-
 .reply-card {
   border-radius: var(--radius-lg);
+  min-width: 0;
+}
+
+.reply-meta,
+.unavailable {
+  font-size: var(--font-xs);
+  line-height: var(--line-height);
+  color: var(--text-secondary);
 }
 
 .reply-meta {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: var(--space-12);
-  margin-bottom: var(--space-12);
+  gap: var(--space-sm);
+  flex-wrap: wrap;
 }
 
-.reply-time {
-  font-size: var(--font-xs);
-  color: var(--text-secondary);
+.reply-body,
+.reply-link {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: var(--font-sm);
   line-height: var(--line-height);
 }
 
 .reply-body {
-  margin: 0 0 var(--space-12);
+  margin: var(--space-12) 0;
   color: var(--text-primary);
-  font-size: var(--font-sm);
-  line-height: var(--line-height);
-  white-space: pre-wrap;
 }
 
-.reply-foot {
-  font-size: var(--font-xs);
-  color: var(--text-secondary);
-  line-height: var(--line-height);
+.reply-link {
+  color: var(--color-primary-active);
+  text-decoration: none;
 }
 
-.pager {
-  display: flex;
-  justify-content: center;
-  gap: var(--space-12);
-  flex-wrap: wrap;
+.reply-link:hover {
+  text-decoration: underline;
 }
 </style>

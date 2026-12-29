@@ -58,6 +58,43 @@ describe('页头未读徽标归属', () => {
     expect(getForumUnreadNotificationCount).not.toHaveBeenCalled()
   })
 
+  it('标记已读后旧轮询响应不能恢复旧数字，异常返回也不清空未读', async () => {
+    const badge = mountBadge()
+    await vi.waitFor(() => expect(badge.unreadCount.value).toBe(7))
+    let resolveOld!: () => void
+    vi.mocked(getForumUnreadNotificationCount)
+      .mockImplementationOnce(() => new Promise(resolve => {
+        resolveOld = () => resolve({ success: true, data: { count: 7 } })
+      }))
+      .mockResolvedValueOnce({ success: true, data: { count: 3 } })
+      .mockResolvedValueOnce({ success: false })
+    badge.refresh()
+    window.dispatchEvent(new CustomEvent('jiss-forum-notifications-changed'))
+    await nextTick()
+    expect(badge.unreadCount.value).toBe(3)
+    resolveOld()
+    await nextTick()
+    expect(badge.unreadCount.value).toBe(3)
+    badge.refresh()
+    await nextTick()
+    expect(badge.unreadCount.value).toBe(3)
+  })
+
+  it('更晚返回的初始摘要不能覆盖已读操作后的实时计数', async () => {
+    let finish!: () => void
+    vi.mocked(getMe).mockReset().mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve(summary(11))
+    }))
+    const badge = mountBadge()
+    vi.mocked(getForumUnreadNotificationCount).mockResolvedValueOnce({ success: true, data: { count: 0 } })
+    badge.refresh()
+    await nextTick()
+    finish()
+    await nextTick()
+    await nextTick()
+    expect(badge.unreadCount.value).toBe(0)
+  })
+
   it.each(['退出', '换账号'])('%s后旧账号的刷新结果不能还原未读数', async action => {
     const auth = useAuthStore()
     const badge = mountBadge()

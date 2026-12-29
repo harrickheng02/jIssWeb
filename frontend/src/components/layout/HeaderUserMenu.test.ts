@@ -20,7 +20,7 @@ async function mountMenu(loggedIn: boolean) {
   document.body.appendChild(root)
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: ['/', '/auth', '/me'].map(path => ({ path, component: { render: () => null } })),
+    routes: ['/', '/auth', '/me', '/me/points', '/skills'].map(path => ({ path, component: { render: () => null } })),
   })
   const app = createApp(HeaderUserMenu).use(createPinia()).use(router).use(ElementPlus)
   app.mount(root)
@@ -60,5 +60,21 @@ it('显式打开的账号菜单不会因移出头像而收起，Escape 和外部
   expect(trigger.getAttribute('aria-expanded')).toBe('true')
   document.body.click()
   await nextTick()
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+})
+
+it.each([
+  ['侦探积分', '/me/points'],
+  ['技能商店', '/skills'],
+])('账号菜单提供%s，选中后收起菜单', async (label, path) => {
+  const { trigger, router } = await mountMenu(true)
+  trigger.click()
+  await nextTick()
+  const menu = document.querySelector('.user-pop')!
+  const link = menu.querySelector<HTMLAnchorElement>('a[href="' + path + '"]')
+  expect(link?.textContent).toContain(label)
+  expect(menu.textContent).not.toContain('即将推出')
+  link!.click()
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(path))
   expect(trigger.getAttribute('aria-expanded')).toBe('false')
 })

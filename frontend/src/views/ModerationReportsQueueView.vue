@@ -10,7 +10,7 @@ const {
   page,
   pageSize,
   statusFilter,
-  busyId,
+  busyIds,
   exportBusyId,
   expandedReportId,
   previewByReportId,
@@ -224,7 +224,7 @@ const {
                   type="primary"
                   plain
                   class="mod-reports__ack-btn"
-                  :disabled="busyId === row.id || Boolean(row.acknowledgedAtUtc)"
+                  :disabled="loading || busyIds.has(row.id) || Boolean(row.acknowledgedAtUtc)"
                   @click="acknowledgeReport(row)"
                 >
                   {{ row.acknowledgedAtUtc ? '已受理' : '标记已受理' }}
@@ -234,7 +234,7 @@ const {
                     size="small"
                     :type="row.status === 'pending' ? 'primary' : 'default'"
                     plain
-                    :disabled="busyId === row.id || row.status === 'pending'"
+                    :disabled="loading || busyIds.has(row.id) || row.status === 'pending'"
                     @click="applyStatus(row, 'pending')"
                   >
                     待处理
@@ -243,7 +243,7 @@ const {
                     size="small"
                     :type="row.status === 'rejected' ? 'primary' : 'default'"
                     plain
-                    :disabled="busyId === row.id || row.status === 'rejected'"
+                    :disabled="loading || busyIds.has(row.id) || row.status === 'rejected'"
                     @click="applyStatus(row, 'rejected')"
                   >
                     已驳回
@@ -252,7 +252,7 @@ const {
                     size="small"
                     :type="row.status === 'resolved' ? 'primary' : 'default'"
                     plain
-                    :disabled="busyId === row.id || row.status === 'resolved'"
+                    :disabled="loading || busyIds.has(row.id) || row.status === 'resolved'"
                     @click="applyStatus(row, 'resolved')"
                   >
                     已处置

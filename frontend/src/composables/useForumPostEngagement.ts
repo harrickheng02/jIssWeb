@@ -1,7 +1,6 @@
-import { computed, onUnmounted, ref, type MaybeRefOrGetter, toValue } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
-  type ForumPostEngagementSnapshot,
   type ForumPostListItem,
   type ForumPostListPatch,
   favoriteForumPost,
@@ -9,200 +8,91 @@ import {
   unfavoriteForumPost,
   unlikeForumPost,
 } from '@/api/clients'
+import { useAuthStore } from '@/stores/auth'
 import { isLocalPostId } from '@/utils/forumLocalContent'
 
-const DEFAULT_COOLDOWN_MS = 250
-
-type EngagementCapture = Pick<ForumPostListItem, 'id' | 'likes' | 'likedByMe' | 'favoritedByMe' | 'favoriteCount'>
-
-function captureEngagement(p: ForumPostListItem): EngagementCapture {
-  return {
-    id: p.id,
-    likes: p.likes,
-    likedByMe: p.likedByMe,
-    favoritedByMe: p.favoritedByMe,
-    favoriteCount: p.favoriteCount,
-  }
+export function canEngagePost(post: ForumPostListItem) {
+  return post.state === 'published' && !post.pendingReview && !isLocalPostId(post.id)
 }
 
-function rollbackPatch(base: EngagementCapture): ForumPostListPatch {
-  return {
-    id: base.id,
-    likes: base.likes,
-    likedByMe: Boolean(base.likedByMe),
-    favoritedByMe: Boolean(base.favoritedByMe),
-    favoriteCount: base.favoriteCount ?? 0,
-  }
-}
-
-function optimisticLikeToggle(p: ForumPostListItem): ForumPostListPatch {
-  const liked = Boolean(p.likedByMe)
-  return {
-    id: p.id,
-    likedByMe: !liked,
-    likes: Math.max(0, p.likes + (liked ? -1 : 1)),
-  }
-}
-
-function optimisticFavoriteToggle(p: ForumPostListItem): ForumPostListPatch {
-  const fav = Boolean(p.favoritedByMe)
-  const fc = p.favoriteCount ?? 0
-  return {
-    id: p.id,
-    favoritedByMe: !fav,
-    favoriteCount: Math.max(0, fc + (fav ? -1 : 1)),
-  }
-}
-
-export function mapEngagementSnapshot(s: ForumPostEngagementSnapshot): ForumPostListPatch {
-  return {
-    id: s.postId,
-    likes: s.likeCount,
-    favoriteCount: s.favoriteCount,
-    likedByMe: s.likedByMe,
-    favoritedByMe: s.favoritedByMe,
-  }
-}
-
-export interface UseForumPostEngagementOptions {
-  cooldownMs?: number
-  isAuthed: () => boolean
-  onUnauthenticated?: () => void
-}
-
-/**
- * 乐观更新 + 本地快照回滚 + 异步对齐服务端。
- *
- * 与归档 `post-like-favorite-foundation/design.md` 中「请求进行中禁用按钮」的表述略有取舍：`busy*` 仅用于
- * **冷却期** 的 `:disabled`/`--busy`，避免 wait 光标盖住乐观 UI；**请求在飞** 时仍靠 `*OperationLocked()`
- * 在入口短路，防止重复提交。
- */
 export function useForumPostEngagement(
-  post: MaybeRefOrGetter<ForumPostListItem>,
+  post: () => ForumPostListItem,
   emitPatch: (patch: ForumPostListPatch) => void,
-  options: UseForumPostEngagementOptions,
+  onFavoriteRemoved: () => void,
+  onUnauthenticated: () => void,
 ) {
-  const cooldownMs = options.cooldownMs ?? DEFAULT_COOLDOWN_MS
+  const auth = useAuthStore()
 
-  const likePending = ref(false)
-  const likeCooldown = ref(false)
-  const favPending = ref(false)
-  const favCooldown = ref(false)
+  // 乐观状态仅属于当前按钮，不写到列表里。失败时去掉预览即可恢复最新服务端值。
+  function operation(kind: 'like' | 'favorite') {
+    const like = kind === 'like'
+    const busy = ref(false)
+    const preview = ref<{ active: boolean; count: number }>()
+    const display = computed(() => preview.value ?? {
+      active: Boolean(like ? post().likedByMe : post().favoritedByMe),
+      count: (like ? post().likes : post().favoriteCount) ?? 0,
+    })
+    let sequence = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
 
-  let likeCooldownTimer: ReturnType<typeof setTimeout> | undefined
-  let favCooldownTimer: ReturnType<typeof setTimeout> | undefined
-
-  function armLikeCooldown() {
-    likeCooldown.value = true
-    if (likeCooldownTimer) clearTimeout(likeCooldownTimer)
-    likeCooldownTimer = setTimeout(() => {
-      likeCooldown.value = false
-      likeCooldownTimer = undefined
-    }, cooldownMs)
-  }
-
-  function armFavCooldown() {
-    favCooldown.value = true
-    if (favCooldownTimer) clearTimeout(favCooldownTimer)
-    favCooldownTimer = setTimeout(() => {
-      favCooldown.value = false
-      favCooldownTimer = undefined
-    }, cooldownMs)
-  }
-
-  onUnmounted(() => {
-    if (likeCooldownTimer) clearTimeout(likeCooldownTimer)
-    if (favCooldownTimer) clearTimeout(favCooldownTimer)
-  })
-
-  /** 网络进行中 + 冷却期：用于防重复提交（不用于按钮 loading 态）。 */
-  function likeOperationLocked() {
-    return likePending.value || likeCooldown.value
-  }
-  function favOperationLocked() {
-    return favPending.value || favCooldown.value
-  }
-
-  /**
-   * 仅冷却期为 true：请求进行中不置 disabled，避免 wait 光标与灰显盖住乐观 UI。
-   */
-  const busyLike = computed(() => likeCooldown.value)
-  const busyFavorite = computed(() => favCooldown.value)
-
-  async function toggleLike() {
-    if (!options.isAuthed()) {
-      options.onUnauthenticated?.()
-      return
+    function reset() {
+      sequence++
+      clearTimeout(timer)
+      preview.value = undefined
+      busy.value = false
     }
-    if (likeOperationLocked()) return
+    watch([() => auth.sessionVersion, () => post().id, () => canEngagePost(post())], reset, { flush: 'sync' })
+    onScopeDispose(reset)
 
-    const p = toValue(post)
-    const snap = captureEngagement(p)
-
-    emitPatch(optimisticLikeToggle(p))
-
-    if (isLocalPostId(p.id)) {
-      armLikeCooldown()
-      return
-    }
-
-    likePending.value = true
-    try {
-      const wasLiked = Boolean(snap.likedByMe)
-      const res = wasLiked ? await unlikeForumPost(p.id) : await likeForumPost(p.id)
-      if (res.success && res.data) emitPatch(mapEngagementSnapshot(res.data))
-      else {
-        emitPatch(rollbackPatch(snap))
-        ElMessage.error(res.message ?? '操作失败')
+    async function toggle() {
+      const row = post()
+      if (busy.value || !canEngagePost(row) || !auth.isCurrentSession(auth.sessionVersion)) return
+      if (!auth.token) {
+        onUnauthenticated()
+        return
       }
-    } catch {
-      emitPatch(rollbackPatch(snap))
-      ElMessage.error('网络异常')
-    } finally {
-      likePending.value = false
-      armLikeCooldown()
-    }
-  }
+      const version = auth.sessionVersion
+      const ticket = ++sequence
+      const id = row.id
+      const current = () => sequence === ticket && auth.isCurrentSession(version) && post().id === id
+      const desired = !display.value.active
+      const request = like
+        ? (desired ? likeForumPost : unlikeForumPost)
+        : (desired ? favoriteForumPost : unfavoriteForumPost)
 
-  async function toggleFavorite() {
-    if (!options.isAuthed()) {
-      options.onUnauthenticated?.()
-      return
-    }
-    if (favOperationLocked()) return
-
-    const p = toValue(post)
-    const snap = captureEngagement(p)
-
-    emitPatch(optimisticFavoriteToggle(p))
-
-    if (isLocalPostId(p.id)) {
-      armFavCooldown()
-      return
-    }
-
-    favPending.value = true
-    try {
-      const wasFav = Boolean(snap.favoritedByMe)
-      const res = wasFav ? await unfavoriteForumPost(p.id) : await favoriteForumPost(p.id)
-      if (res.success && res.data) emitPatch(mapEngagementSnapshot(res.data))
-      else {
-        emitPatch(rollbackPatch(snap))
-        ElMessage.error(res.message ?? '操作失败')
+      busy.value = true
+      preview.value = { active: desired, count: Math.max(0, display.value.count + (desired ? 1 : -1)) }
+      try {
+        const { success, data } = await request(id)
+        if (!current()) return
+        const total = like ? data?.likeCount : data?.favoriteCount
+        if (!success || data?.postId !== id || (like ? data.likedByMe : data.favoritedByMe) !== desired ||
+            total === undefined || !Number.isSafeInteger(total) || total < 0) {
+          throw new Error('Unexpected engagement response')
+        }
+        // 两项操作可以并行，整份回执可能包含另一项较早的结果。
+        emitPatch(like ? { id, likedByMe: desired, likes: total } : { id, favoritedByMe: desired, favoriteCount: total })
+        if (!like && !desired) onFavoriteRemoved()
+      } catch {
+        if (current()) ElMessage.error('操作未成功，请重试')
+      } finally {
+        if (current()) {
+          preview.value = undefined
+          timer = setTimeout(reset, 250)
+        }
       }
-    } catch {
-      emitPatch(rollbackPatch(snap))
-      ElMessage.error('网络异常')
-    } finally {
-      favPending.value = false
-      armFavCooldown()
     }
+    return { display, busy, toggle }
   }
 
+  const like = operation('like')
+  const favorite = operation('favorite')
   return {
-    busyLike,
-    busyFavorite,
-    toggleLike,
-    toggleFavorite,
+    liked: like.display,
+    saved: favorite.display,
+    busyLike: like.busy,
+    busyFavorite: favorite.busy,
+    toggleLike: like.toggle,
+    toggleFavorite: favorite.toggle,
   }
 }

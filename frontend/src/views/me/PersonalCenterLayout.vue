@@ -39,16 +39,20 @@ onMounted(() => {
               <el-badge v-if="badgeCount > 0" :value="badgeCount" class="draft-badge" />
             </el-menu-item>
             <el-menu-item index="/me/replies">我的回复</el-menu-item>
+            <el-menu-item index="/me/inquiries">收到的质询</el-menu-item>
+            <el-menu-item index="/me/reports">我的举报</el-menu-item>
             <el-menu-item index="/me/favorites">我的收藏</el-menu-item>
             <el-menu-item index="/me/profile">个人资料</el-menu-item>
             <el-menu-item index="/me/points">侦探积分</el-menu-item>
+            <el-menu-item index="/me/seasons">侦探赛季</el-menu-item>
             <el-menu-item index="/me/hunter-badge">图灵猎手</el-menu-item>
             <el-menu-item index="/skills">技能商店</el-menu-item>
+            <el-menu-item index="/me/research">研究数据</el-menu-item>
             <el-menu-item index="/me/settings">设置</el-menu-item>
           </el-menu>
         </el-card>
       </aside>
-      <main class="me-main">
+      <main class="me-main" :class="{ 'inbox-first': route.name === 'me-inquiries' || route.name === 'me-reports' || route.name === 'me-seasons' || route.name === 'me-research' }">
         <router-view />
       </main>
     </div>
@@ -100,6 +104,26 @@ onMounted(() => {
 @media (max-width: 900px) {
   .me-inner {
     flex-direction: column;
+  }
+
+  .me-main {
+    width: 100%;
+  }
+
+  .me-menu {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+    --el-menu-item-height: calc(var(--space-xl) + var(--space-sm));
+    --el-menu-base-level-padding: var(--space-sm);
+  }
+
+  .me-menu::before,
+  .me-menu::after {
+    display: none;
+  }
+
+  .inbox-first {
+    order: -1;
   }
 
   .me-aside {

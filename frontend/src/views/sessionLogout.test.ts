@@ -6,11 +6,11 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import App from '@/App.vue'
 import { useAuthStore } from '@/stores/auth'
-import { markAllForumNotificationsRead } from '@/api/clients'
+import { listForumNotifications, markAllForumNotificationsRead } from '@/api/clients'
 import NotificationsView from './NotificationsView.vue'
 import MeSettingsView from './me/MeSettingsView.vue'
 
-// 保留两个实际入口、App 的身份监听和通知页的离开守卫。
+// 保留两个实际入口、App 的身份监听和通知页的切换流程。
 vi.mock('@/components/layout/AppHeader.vue', () => import('@/components/layout/HeaderUserMenu.vue'))
 vi.mock('@/components/layout/AppFooter.vue', () => ({ default: () => null }))
 vi.mock('@/components/legal/LegalDialogs.vue', () => ({ default: () => null }))
@@ -18,7 +18,7 @@ vi.mock('element-plus', () => ({ ElMessage: { success: vi.fn(), warning: vi.fn()
 vi.mock('@/api/clients', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/clients')>(),
   getMe: async () => ({ success: false }),
-  listForumNotifications: async () => ({ success: true, data: { items: [], totalCount: 0 } }),
+  listForumNotifications: vi.fn(async () => ({ success: true, data: { items: [], totalCount: 0, page: 1, pageSize: 20 } })),
   markAllForumNotificationsRead: vi.fn(async () => ({ success: true })),
 }))
 
@@ -46,8 +46,12 @@ async function mountPage(path: string) {
     history: createMemoryHistory(),
     routes: [
       { path: '/', name: 'home', component: { render: () => null } },
+      { path: '/posts/:id', name: 'post-detail', component: { render: () => null } },
       { path: '/notifications', component: NotificationsView, meta: { requiresAuth: true } },
+      { path: '/me/inquiries', name: 'me-inquiries', component: { render: () => null }, meta: { requiresAuth: true } },
       { path: '/me', redirect: '/me/settings' },
+      { path: '/me/points', component: { render: () => null } },
+      { path: '/skills', component: { render: () => null } },
       { path: '/me/settings', component: MeSettingsView, meta: { requiresAuth: true } },
     ],
   })
@@ -70,6 +74,25 @@ async function mountPage(path: string) {
 }
 
 describe('浏览器退出入口与受限页面', () => {
+  it('奖励呈现实付悬赏，历史金额缺失时不默认加分，质询显示发起人', async () => {
+    const notice = { type: 'ArenaRevealHit', postId: 'p1', actorId: 'private', actorDisplayName: 'hidden',
+      replyId: null, postTitle: '自白', read: false, createdAtUtc: '2026-12-29T00:00:00Z' }
+    vi.mocked(listForumNotifications).mockResolvedValueOnce({ success: true, data: {
+      items: [
+        { ...notice, id: 'one', pointsAwarded: 275 }, { ...notice, id: 'two' },
+        { ...notice, id: 'three', type: 'ArenaInquiry', actorDisplayName: '提问者' },
+      ], totalCount: 3, page: 1, pageSize: 20,
+    } })
+    const { root } = await mountPage('/notifications')
+    await nextTick()
+    const [first, second, third] = root.querySelectorAll('.notification-text')
+    expect(first?.textContent).toContain('获得 275 积分')
+    expect(second?.textContent).not.toContain('积分')
+    expect(third?.textContent).toContain('提问者 向你发起了公开质询')
+    expect(root.textContent).not.toContain('hidden')
+    expect(root.textContent).not.toContain('private')
+  })
+
   it.each([
     ['头像菜单', '/notifications', '.user-pop button'],
     ['个人设置', '/me/settings', '.me-section button'],
@@ -87,6 +110,15 @@ describe('浏览器退出入口与受限页面', () => {
     expect(markAllForumNotificationsRead).not.toHaveBeenCalled()
   })
 
+  it('从通知打开收到的质询不批量标为已读', async () => {
+    const { router, root } = await mountPage('/notifications')
+    const link = root.querySelector<HTMLAnchorElement>('a[href*="/me/inquiries"]')
+    expect(link?.textContent).toBe('收到的质询')
+    link!.click()
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('me-inquiries'))
+    expect(markAllForumNotificationsRead).not.toHaveBeenCalled()
+  })
+
   it('通知页切换到另一账号时不把新账号的消息全部标为已读', async () => {
     const { auth, router } = await mountPage('/notifications')
     auth.applyAuthSession(token('b'))
@@ -94,12 +126,11 @@ describe('浏览器退出入口与受限页面', () => {
     expect(markAllForumNotificationsRead).not.toHaveBeenCalled()
   })
 
-  it('同账号续期后正常离开仍尝试标为已读，服务失败不阻断导航', async () => {
+  it('同账号续期后普通离页也不再自动批量已读', async () => {
     const { auth, router } = await mountPage('/notifications')
-    vi.mocked(markAllForumNotificationsRead).mockRejectedValueOnce(new Error('offline'))
     auth.applyAuthSession(token('a', 'renewed'), true)
     await router.push('/')
-    expect(markAllForumNotificationsRead).toHaveBeenCalledTimes(1)
+    expect(markAllForumNotificationsRead).not.toHaveBeenCalled()
     expect(router.currentRoute.value.name).toBe('home')
   })
 })

@@ -8,6 +8,7 @@ import type { RegistrationStatusDto } from '@/api/clients'
 import { useAuthStore } from '@/stores/auth'
 import { useLegalUiStore } from '@/stores/legalUi'
 import { isStrongPassword, PASSWORD_STRONG_HINT } from '@/utils/passwordPolicy'
+import { weeklyReturnLocation } from '@/utils/weeklyLinks'
 import './auth-view.css'
 
 const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
@@ -203,14 +204,19 @@ async function doLogin() {
   const passwordOk = validateLoginPassword()
   if (!emailOk || !passwordOk) return
 
+  const source = router.currentRoute.value
+  const weekly = weeklyReturnLocation(source.query)
   loading.value = true
   try {
     const res = await bffLogin(loginForm.email, loginForm.password)
     if (!res.success || !res.data?.accessToken) throw new Error(res.message ?? '登录失败')
     auth.setPendingVerifyEmail(null)
+    if (router.currentRoute.value !== source) return
     ElMessage.success('登录成功')
-    void router.push('/')
+    if (weekly) void router.replace(weekly)
+    else void router.push('/')
   } catch (e: any) {
+    if (router.currentRoute.value !== source) return
     const code = e?.response?.data?.code
     const message = getAuthErrorMessage(code, e?.response?.data?.message ?? e?.message ?? '登录失败')
     requestError.value = message

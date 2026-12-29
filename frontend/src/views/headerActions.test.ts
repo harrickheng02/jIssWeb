@@ -39,6 +39,7 @@ async function mount(path: string, signedIn = true) {
     history: createMemoryHistory(),
     routes: [
       { path: '/', name: 'home', component: HomeView },
+      { path: '/arena/weekly', name: 'arena-weekly', component: stub },
       { path: '/posts/:id', name: 'post-detail', component: stub },
       { path: '/auth', name: 'auth', component: stub },
       { path: '/notifications', component: stub },
@@ -80,6 +81,14 @@ async function mount(path: string, signedIn = true) {
 const dialog = () => document.querySelector('[role=dialog][aria-label="发帖"]')
 const hot = (root: HTMLElement) => root.querySelector('.filter-list button[aria-pressed=true]')?.textContent
 const detail = '/posts/123'
+
+it('首页主栏保留公开周报入口，访客不依赖侧栏公告', async () => {
+  const { root, router } = await mount('/', false)
+  const link = root.querySelector<HTMLAnchorElement>('.center-panel a[href="/arena/weekly"]')
+  expect(link?.textContent?.trim()).toBe('图灵场周报')
+  link!.click()
+  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('arena-weekly'))
+})
 
 describe.each(['/', detail])('在 %s 使用页头', path => {
   it('访客发帖跳转登录，不打开编辑器', async () => {

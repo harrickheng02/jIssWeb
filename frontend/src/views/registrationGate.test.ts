@@ -100,7 +100,7 @@ function result(registration: RegistrationPanelDto) {
     data: {
       systemHealth: { llmProfiles: [], pendingReveal: [] },
       economy: { netFlowRatioPct: 0, aiqi: 0 },
-      gameplay: { nextRevealAtUtc: '2026-11-20T14:00:00Z', legendaryPrey: [], topDetectives: [] },
+      gameplay: { nextRevealAtUtc: '2026-11-20T14:00:00Z', weeklyAccusations: 19, legendaryPreyCount: 7 },
       queue: { pendingReports: [], agentAlerts: [] },
       community: {},
       registration,

@@ -1,0 +1,93 @@
+.access-panel {
+  color: var(--text-primary);
+  font-size: var(--font-sm);
+  line-height: var(--line-height);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.access-panel :is(h1, h2, h3, p) { margin: 0; }
+.access-panel h1 { font-size: var(--font-xl); }
+.access-panel h2 { font-size: var(--font-lg); }
+.access-panel h3 { font-size: var(--font-md); }
+
+.access-panel :is(.access-line, .access-actions, .access-tabs, .access-filters) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-12);
+}
+
+.access-panel .access-line { justify-content: space-between; }
+.access-panel .access-line > div { min-width: 0; }
+.access-panel .access-actions .el-button + .el-button { margin-left: 0; }
+
+.access-panel :is(.access-tabs, .access-filters) { margin-bottom: var(--space-md); }
+.access-panel .access-tabs { border-bottom: 1px solid var(--border-color); }
+.access-panel .access-tabs a {
+  color: var(--text-secondary);
+  text-decoration: none;
+  padding: var(--space-sm) var(--space-xs);
+  border-bottom: 2px solid transparent;
+}
+.access-panel .access-tabs a.selected { border-color: var(--color-primary); font-weight: 600; }
+.access-panel :is(.access-tabs a:hover, .access-tabs a.selected, .access-notice) { color: var(--color-primary); }
+.access-panel :is(.access-note, .access-detail) { color: var(--text-secondary); margin-top: var(--space-xs); }
+.access-panel :is(.access-notice, .access-note) { margin-bottom: var(--space-md); }
+.access-panel .access-notice { font-weight: 500; }
+
+.access-panel .access-filters button {
+  font: inherit;
+  color: var(--text-secondary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  padding: var(--space-sm) var(--space-12);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+.access-panel .access-filters button[aria-pressed=true] {
+  color: var(--color-primary);
+  border-color: currentColor;
+  font-weight: 600;
+}
+
+.access-panel .access-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-block: var(--space-md);
+}
+.access-panel .access-search input { flex: 1 1 15rem; max-width: min(24rem, 100%); }
+
+.access-panel .access-row {
+  padding: var(--space-md) 0;
+  border-top: 1px solid var(--border-color);
+}
+.access-panel .access-state {
+  color: var(--text-secondary);
+  font-weight: 400;
+  font-size: var(--font-sm);
+  margin-left: var(--space-xs);
+}
+.access-panel code { color: var(--text-primary); font-size: var(--font-sm); user-select: all; }
+.access-panel .access-confirm, .access-panel .access-empty {
+  padding: var(--space-md);
+  background: var(--bg-main);
+  border-radius: var(--radius-md);
+  margin-top: var(--space-sm);
+}
+.access-panel .access-confirm .access-actions { margin-top: var(--space-12); }
+.access-panel .access-empty { color: var(--text-secondary); text-align: center; }
+.access-panel :is(input, textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: var(--space-sm) var(--space-12);
+  color: var(--text-primary);
+  font-size: var(--font-sm);
+  background: var(--bg-card);
+}
+.access-panel :is(a, button, input, textarea):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }

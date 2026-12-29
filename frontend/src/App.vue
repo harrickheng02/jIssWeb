@@ -14,9 +14,9 @@ const auth = useAuthStore()
 watch(() => auth.sub, (current, previous) => {
   if (previous && current !== previous && route.meta.requiresAuth) void router.replace({ name: 'home' })
 })
-// Keep the same editor for reply anchors. A new post or visitor owns a new view.
+// Keep the editor for reply anchors and token renewal. A new session owns a fresh view.
 const detailKey = computed(() => route.name === 'post-detail'
-  ? JSON.stringify([route.params.id, auth.sub])
+  ? JSON.stringify([route.params.id, auth.sub, auth.sessionVersion])
   : undefined)
 const showAppShell = computed(() => !route.meta.hideAppShell)
 </script>
