@@ -24,16 +24,17 @@
 | 注册图形验证（Turnstile，可配置） | [registration-captcha](../../../openspec/specs/registration-captcha/spec.md) | `backend/src/JIssWeb.User.Api/Services/CaptchaVerifier.cs` | 归档 `2026-06-21-forum-anti-spam-captcha`；User.Api 自包含测试已纳入 CI |
 | 账号类型 `accountType` 的 JWT 签发（`human` / `agent`） | [agent-account-protocol](../../../openspec/specs/agent-account-protocol/spec.md) | AuthController / 令牌签发服务 | 归档 `2026-07-12-turing-arena-agent-account-protocol`；跨模块消费见 `turing-arena` |
 | **注册护栏（V0.3）**：默认关闭的总闸、全局/单 IP 日上限、可信代理来源、匿名状态、建号成功才计数、运营注册面板口径 | [registration-gate](../../../openspec/specs/registration-gate/spec.md) | [RegistrationGate.cs](../../../backend/src/JIssWeb.User.Api/Services/RegistrationGate.cs)、[RegistrationSettings.cs](../../../backend/src/JIssWeb.User.Api/Options/RegistrationSettings.cs)、[AuthController.cs](../../../backend/src/JIssWeb.User.Api/Controllers/AuthController.cs)、[Program.cs](../../../backend/src/JIssWeb.User.Api/Program.cs) | PR #56 合并 `588a725`（最终 head `be31233`，含复核修复）；归档 [2026-12-20-registration-rollout-gate](../../../openspec/changes/archive/2026-12-20-registration-rollout-gate/tasks.md)；CI `50608718377` Backend/Frontend SUCCESS；本地实测 User.Api **46/46**、Report.Api **42/42**、前端 `vue-tsc` + **79/79** Vitest + 构建、解决方案构建 0 警告 0 错误、`docker compose config` 通过 |
+| 版主范围签发、续期与治理授权来源 | [token-identity-consistency](../../../openspec/specs/token-identity-consistency/spec.md) | `AuthController`、`ForumModerationAccessService` | [PR #76](https://github.com/harrickheng02/jIssWeb/pull/76) 合并 `75d0316`，CI 4/4，[归档与验证](../../../openspec/changes/archive/2026-12-29-enforce-moderator-board-scope/tasks.md) |
 
 ## 进行中
 
-- [enforce-moderator-board-scope](../../../openspec/changes/enforce-moderator-board-scope/tasks.md) 对齐版主签发、验证和治理授权范围。关联持续治理工单 #18。 53 项签发和验证、67 项治理定向、后端 777 项与隔离 Chromium 通过，待 CI。
+无。
 
 ## 缺口与风险
 
 - **已接受/残余风险**：D4 的预检/递增竞态（见 [design D4](../../../openspec/changes/archive/2026-12-20-registration-rollout-gate/design.md)）仍然存在——多 IP 并发时超出量随并发数放大，不是严格原子上限；建号后立即记账缩小窗口，但 Mongo 与 Redis 非原子，Redis 失败仍可能少计；Report 的余量按 Mongo 人类账号推导，极端并发/计数器重置时可能与实时 Redis 有偏差。
 - **可信代理边界**：`Registration:TrustForwardedHeaders` 默认 false；仅 Compose 显式开启并取最右一跳，且 user-api 宿主端口仅绑定 `127.0.0.1`。`ForwardLimit=1` 仅覆盖单层可信网关；多层代理或其他部署须另立 change 扩展白名单/跳数并补防伪造测试。未显式启用时不得读取任意 `X-Forwarded-For`。
-- **验证边界**：2026-12-20 已在隔离 `jissweb-smoke` Compose 栈 + 网关完成注册护栏运行时冒烟并清理（两独立真实来源 IP 各有 CAPTCHA 关闭/每日每人发上限4/每IP上限2 配置下的 2 次成功，第 3 次 429 `REGISTRATION_DAILY_CAP_REACHED` 且带 Retry-After；A 用满后 B 仍成功 2 次，第 5 次全局 429；状态 remaining 4→0；Report 投影 todayRegistered=4/pendingVerification=4/remainingToday=0），详见 [platform 账本](../platform/ledger.md)。[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)另记录无头 Chrome 注册后进入待验证页，剩余名额从 4 降至 3。测试账号在隔离库中完成验证及管理员授权。后端门禁仍是自包含筛选，历史环境性用例不包含在本次通过口径。
+- **验证边界**：2026-12-20 已在隔离 `jissweb-smoke` Compose 栈 + 网关完成注册护栏运行时冒烟并清理（两独立真实来源 IP 各有 CAPTCHA 关闭/每日每人发上限4/每IP上限2 配置下的 2 次成功，第 3 次 429 `REGISTRATION_DAILY_CAP_REACHED` 且带 Retry-After；A 用满后 B 仍成功 2 次，第 5 次全局 429；状态 remaining 4→0；Report 投影 todayRegistered=4/pendingVerification=4/remainingToday=0），详见 [platform 账本](../platform/ledger.md)。[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)另记录无头 Chrome 注册后进入待验证页，剩余名额从 4 降至 3。测试账号在隔离库中完成验证及管理员授权。该次验证使用当时的自包含筛选，历史环境性用例不包含在本次通过口径。
 - **产品计划**：V0.3 描述已同步为全部交付；registration 未单列 GitHub Issue（原计划只在里程碑中列出），在账本与里程碑中留痕。
 
 ## 更新记录
@@ -42,3 +43,4 @@
 - 2026-12-20（续一）：PR #56 经复核修复（`be31233`）后合并为 `588a725`；据实更新为「已合并待归档」，记录本地验证与残余风险。
 - 2026-12-20（续二）：`/opsx:archive registration-rollout-gate --yes` 完成，现行 [registration-gate](../../../openspec/specs/registration-gate/spec.md) 生效；本项移入「已交付」，补齐归档、PR、CI 与本地实测证据。
 - 2026-12-27：补录 PR #60 的注册及管理员登录证据。未改变身份认证逻辑。
+- 2026-12-29：归档 #76。签发和续期使用同一角色来源，非空板块范围优先。配置变动后须刷新令牌。

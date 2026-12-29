@@ -12,6 +12,8 @@
 
 ## 模块边界与公共接口
 
+[研究下载](../../../openspec/changes/open-agent-and-research-access/design.md)只读核对获批的人类申请，周任务完成、到达公开时间且投递名单已移除后，才输出该周指认结果汇总。按上海周一查询，最多 52 周。不同指认者、被指认账号均至少 5 个才公开一行，命中与误判分组任一不足则同时隐藏两列。
+
 - **所有权**：`backend/src/JIssWeb.Report.Api` 的 [AdminArenaDashboardController.cs](../../../backend/src/JIssWeb.Report.Api/Controllers/AdminArenaDashboardController.cs)、[ArenaHallOfTuringController.cs](../../../backend/src/JIssWeb.Report.Api/Controllers/ArenaHallOfTuringController.cs)、[ArenaDashboardService.cs](../../../backend/src/JIssWeb.Report.Api/Services/ArenaDashboardService.cs)、[ArenaHallOfTuringService.cs](../../../backend/src/JIssWeb.Report.Api/Services/ArenaHallOfTuringService.cs)、`Models/`。
 - **依赖边界**：项目只引用 `JIssWeb.Common` / `Application` / `Infrastructure`，不得引用 `JIssWeb.User.Api` 或 `JIssWeb.Model.Api` 程序集，也不得为这些投影引入服务间 HTTP 客户端。
 - **公共接口**：
@@ -23,10 +25,12 @@
 
 ## 数据与一致性
 
+[图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/design.md)提供公开周报和人类账号本人战绩两个只读接口。公开结果只含已投递的周与可读自白，独立查询的本人汇总不返回目标。名人堂不读取积分事件生成揭露者代号或人数。游戏进展按本周指认总次数和传说级猎物总数直接计数，保留下次揭露时间。
+
 - 只读投影可配置地读取各业务库的集合（如 `jissweb_model`、`Mongo:UserDatabaseName` 默认 `jissweb_user`）；以 DTO 字段投影，不把其他服务的完整领域模型当依赖。
 - 最小 DTO 必须显式忽略未映射字段（如 `[BsonIgnoreExtraElements]`），避免用户文档附加字段导致驱动反序列化失败后静默降级为零值。新增投影 DTO 要有对应缺失/额外字段回归测试。
 - [名人堂](../../../backend/src/JIssWeb.Report.Api/Services/ArenaHallOfTuringService.cs)时间线、卡片和互动统计只读已发布的帖子。展示回复时同时检查自身和父帖的公开状态。父帖可以属于其他作者。
-- 名人堂只返回已 `eliminated` 且 `MedalAwardedAtUtc` 非空的账号，按获奖时间倒序；活跃幸存者只允许匿名聚合计数；猎手展示名默认脱敏，不泄露原始 `UserId`。注册面板（待生效）需本地日期口径与 `Registration:TimeZoneId` 对齐。
+- 名人堂只返回已 `eliminated` 且 `MedalAwardedAtUtc` 非空的账号，按获奖时间倒序；活跃幸存者只允许匿名聚合计数；按[隐私修订](../../../openspec/changes/publish-arena-weekly-recaps/specs/arena-hall-of-turing/spec.md)移除原有的猎手代号，卡片与档案不得关联到揭露者。注册面板（待生效）需本地日期口径与 `Registration:TimeZoneId` 对齐。
 - [区间统计](../../../backend/src/JIssWeb.Report.Api/Services/CommunityPeriodReportService.cs)按创建时间和查询时的 `State=published` 计数。作者 ID 命中非空智能体用户 ID 即为 AI。无数据返回空数组，有数据仅返回一个含区间、总量、AI 和人类发帖量的汇总项。旧面板继续按本周起点读取全部状态。
 - 读失败/源库缺失按契约降级；不得为了面板补齐而反向写入业务库。
 

@@ -6,10 +6,10 @@
 
 ## 当前状态
 
-- **阶段**：共享运行时、BFF/网关、容器本地依赖、CI、pm-sync 与文档驱动流程均已合并并纳入现行规范；当前变更见下。
+- **阶段**：共享运行时、BFF/网关、容器本地依赖、CI、pm-sync 与文档驱动流程均已合并并纳入现行规范。
 - **已交付基线**：共享核心、Gateway/BFF、Compose 本地栈、周边服务骨架、GitHub pm-sync、PR 模板与自包含 CI 门禁；本轮新交付文档驱动流程、六模块账本与 CI 文档校验 job。
-- **进行中**：后端五项目回归门禁、GitHub 里程碑描述同步与双后端契约校准。
-- **主要缺口**：后端覆盖范围扩展中（见下），历史规范/归档存在少量漂移；流程结构校验不能替代事实与语义 review。
+- **进行中**：校验活动变更是否在账本“进行中”章节登记。
+- **主要缺口**：完整后端回归依赖 Docker，历史规范/归档存在少量漂移；流程结构校验不能替代事实与语义 review。
 
 ## 已交付
 
@@ -26,21 +26,23 @@
 | **文档驱动开发流程（工程效能）**：流程唯一权威、六模块 `design.md`+`ledger.md`、证据化进度、闭环同步、测试护栏、零依赖校验器与 CI 文档 job | [development-workflow](../../../openspec/specs/development-workflow/spec.md) | [WORKFLOW.md](../../development/WORKFLOW.md)、[模块地图](../README.md)、[module-design.md](../../development/templates/module-design.md)、[module-ledger.md](../../development/templates/module-ledger.md)、[check-docs.mjs](../../../scripts/workflow/check-docs.mjs)、[check-docs.test.mjs](../../../scripts/workflow/check-docs.test.mjs)、[ci.yml](../../../.github/workflows/ci.yml) | PR #57 合并 `dab00d8`（最终 head `6529e34`，含首版流程 `ef10ec8`、账本刷新 `1270245`、任务状态 `6529e34`）；CI run `50609425200` 的 Backend、Frontend、**Workflow docs (ledger + links)** 全绿；本地 `workflow:test` **7/7**、`workflow:check` 通过、`openspec validate --strict` 通过；归档 [2026-12-20-docs-driven-development-workflow](../../../openspec/changes/archive/2026-12-20-docs-driven-development-workflow/tasks.md) |
 | **注册护栏的跨模块交付闭环**：PR #56 复核修复（可信代理来源、面板服务端计数/人工账号口径、Compose 映射）与归档同步 | [registration-gate](../../../openspec/specs/registration-gate/spec.md)、[development-workflow](../../../openspec/specs/development-workflow/spec.md) | [docker-compose.yml](../../../docker-compose.yml)、[.env.example](../../../.env.example)、[AuthController.cs](../../../backend/src/JIssWeb.User.Api/Controllers/AuthController.cs)、[ArenaDashboardService.cs](../../../backend/src/JIssWeb.Report.Api/Services/ArenaDashboardService.cs) | PR #56 合并 `588a725`（修复提交 `be31233`）；本地 User.Api 46/46、Report.Api 42/42、前端 79/79、构建与 Compose 静态校验；归档 [2026-12-20-registration-rollout-gate](../../../openspec/changes/archive/2026-12-20-registration-rollout-gate/tasks.md)；主责证据在各模块账本 |
 | 论坛规范概述校准及审计、趋势 CI 覆盖 | [development-workflow](../../../openspec/specs/development-workflow/spec.md) | [ci.yml](../../../.github/workflows/ci.yml) | [PR #62](https://github.com/harrickheng02/jIssWeb/pull/62) 合并 `38c692c`，[归档](../../../openspec/changes/archive/2026-12-27-clarify-forum-spec-purposes/tasks.md)，规范严格校验 72/72，Model 筛选 313/313。 |
+| 含 Redis 的五项目后端回归 | [development-workflow](../../../openspec/specs/development-workflow/spec.md) | `scripts/workflow/test-backend.sh` | [PR #67](https://github.com/harrickheng02/jIssWeb/pull/67) 合并 `bc753f4`，CI 3/3，[归档与验证](../../../openspec/changes/archive/2026-12-29-full-backend-regression/tasks.md) |
+| GitHub 里程碑描述同步与 Gitee 兼容 | [github-pm-sync](../../../openspec/specs/github-pm-sync/spec.md) | `scripts/github-sync/index.mjs` | [PR #68](https://github.com/harrickheng02/jIssWeb/pull/68) 合并 `eb43c83`，CI 3/3，[归档与验证](../../../openspec/changes/archive/2026-12-29-sync-github-milestone-descriptions/tasks.md) |
+| 浏览器退出、BFF 撤销与隔离浏览器门禁 | [bff-cookie-session](../../../openspec/specs/bff-cookie-session/spec.md) | `BffAuthController`、`scripts/e2e` | [PR #69](https://github.com/harrickheng02/jIssWeb/pull/69) 合并 `205029f`，CI 4/4，[归档与验证](../../../openspec/changes/archive/2026-12-29-unify-browser-logout/tasks.md) |
+| 容器镜像预取与临时故障重试 | [development-workflow](../../../openspec/specs/development-workflow/spec.md) | `scripts/workflow/pull-test-images.sh` | [PR #72](https://github.com/harrickheng02/jIssWeb/pull/72) 合并 `1b7d152`，CI 4/4，[归档与验证](../../../openspec/changes/archive/2026-12-29-retry-transient-test-image-pulls/tasks.md) |
 
 ## 进行中
 
-- [enforce-moderator-board-scope](../../../openspec/changes/enforce-moderator-board-scope/tasks.md) 共享认证管道验证单一角色、版主范围和兼容编码。 53 项签发和验证、67 项治理定向、后端 777 项与隔离 Chromium 通过，待 CI。
-- [retry-transient-test-image-pulls](../../../openspec/changes/retry-transient-test-image-pulls/tasks.md) 针对主线 52053828048 首次 Ryuk 授权 502，增加镜像准备与临时拉取重试。离线回归 4 项通过，待 CI。
-- [unify-browser-logout](../../../openspec/changes/unify-browser-logout/tasks.md) 已补齐 BFF 撤销结果校验、失败响应和[隔离浏览器回归](../../../scripts/e2e/README.md)。BFF 34 项通过，浏览器栈离线测试 2 项通过，待 PR 与 CI。
-
-- [full-backend-regression](../../../openspec/changes/full-backend-regression/tasks.md) 已实现统一入口并校正本地工作树引用，保留三个检查名。基于 PR #64 合并提交 `38a8fe7` 的五项目本地回归 697/697，待 PR、远端 CI、合并及归档。
-- [sync-github-milestone-descriptions](../../../openspec/changes/sync-github-milestone-descriptions/tasks.md) 校准双后端契约，补齐已有 GitHub 里程碑描述同步。[离线 CLI 回归](../../../scripts/github-sync/milestones.test.mjs) 通过 15/15，已接入 workflow-docs，待 PR、CI、合并与归档。
+- [publish-arena-weekly-recaps](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。Model 和 Report 共用公开周查询。实际 BFF 会话验证跨标签切换与续期失败。后端 1,424 项、四套隔离浏览器、构建、OpenSpec 和工作流检查通过。
+- [open-agent-and-research-access](../../../openspec/changes/open-agent-and-research-access/tasks.md) 共享人类账号策略、独立 Agent 示例和四套隔离浏览器环境已就绪。后端 1,378 项、前端 634 项、示例 4 项和 66 个浏览器检查点通过。未验证远端 CI，待交付。
+- [complete-detective-skills](../../../openspec/changes/complete-detective-skills/tasks.md) 为业务回归补齐 Windows 的离线 Bash 检查和高并发环境下的测试隔离，不修改线上限流配置。
+- [check-active-ledger-entries](../../../openspec/changes/check-active-ledger-entries/tasks.md) 校验活动变更是否在账本“进行中”章节登记。本地工作流测试 11/11，待提交、评审、CI、合并和归档。
 
 ## 缺口与风险
 
 - **后端运行依赖**：完整门禁需要 Docker、Testcontainers 镜像以及 Linux x64 兼容库。上游包变更时需重新核对签名索引和摘要。仓库外若有从 CI 文件提取旧筛选条件的脚本，须改用统一入口。
-- **容器与浏览器验证边界**：隔离 Compose 栈已验证注册 API 和仪表盘投影。[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)另记录注册、仪表盘和屏蔽词管理的 Chrome 验收以及真实 Redis 下的重复发帖拦截。未建立持续 E2E 门禁。原验证主机的临时栈清理结果未核实。
-- **规范/历史漂移**：现行 github-pm-sync 仍采用 Gitee 单后端措辞，双后端契约见进行中变更。3 个历史归档目录有未勾选任务（bounty-medal、hall-of-turing、experience-inheritance）；4 个旧归档缺少 `.openspec.yaml`（frontend-data-access-layering、bounty-medal、hall-of-turing、ops-dashboard）。这些不影响「以现行有效契约与 git 事实为准」，后续如清理应单开变更。
+- **容器与浏览器验证边界**：隔离 Compose 栈已验证注册 API 和仪表盘投影。[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)另记录注册、仪表盘和屏蔽词管理的 Chrome 验收以及真实 Redis 下的重复发帖拦截。PR #69 已将[隔离浏览器回归](../../../scripts/e2e/README.md)纳入 CI。原验证主机的临时栈清理结果未核实。
+- **规范/历史漂移**：PR #68 已同步双后端契约。PR #66、#67 未查到独立评审通过记录，另有 5 个旧归档目录存在未勾选项（forum-report-governance-full、bounty-medal、hall-of-turing、experience-inheritance、fix-arena-report-raw-responses）；4 个旧归档缺少 `.openspec.yaml`（frontend-data-access-layering、bounty-medal、hall-of-turing、ops-dashboard）。这些不影响「以现行有效契约与 git 事实为准」，后续如清理应单开变更。
 - **规范校验**：草稿、搜索、软删除三份 Purpose 已补全。逐字核对三份 Requirements 未改动，现行 72 份规范严格校验全部通过。
 - **流程落地风险**：规则/提示词不是强制力，必须靠 `npm run workflow:check` + CI 文档 job + reviewers 执行；校验器只验证结构/链接/active change 登记，不判断叙述真实性。历史归档/存量文档未全部按新模板重写。
 - **规划推送验证边界**：GitHub 已有里程碑描述同步使用临时计划和模拟 HTTP 验证。未连接 GitHub 或 Gitee 验证实际权限、限流或并发编辑。混合计划保留完整 Issue 推送规则，预览不读取远端差异。
@@ -62,6 +64,12 @@
 - 2026-12-27 本地回归。按 [ci.yml](../../../.github/workflows/ci.yml) 的筛选条件运行 Model.Api，纳入九个论坛测试类后为 371/371，原 313 项保留。在 Docker 可用的环境逐个执行 `dotnet test backend/tests/JIssWeb.<项目>.Tests`，不加筛选的 Model.Api 542、User.Api 48、Report.Api 55、Accounting.Api 28、Frontend.Bff 24 均通过，无跳过。故障复现和隔离措施见[论坛账本](../forum/ledger.md)。
 - 2026-12-27：登记后端五项目回归门禁，核对旧筛选表达式、Docker 依赖与兼容库来源。
 - 2026-12-27：后端入口回归先失败 3 项，新增统一脚本后 3/3 通过。三个 Actions 固定至 Node 24 版本，开源依赖经摘要核验，actionlint 1.7.9 检查通过。
-- 2026-12-27：本地运行与 Actions 相同的后端步骤，Model 542、User 48、Report 55、Accounting 28、BFF 24，共 697/697，0 跳过。Redis 子集 4/4 单独复核，零发现按预期失败。解决方案构建 0 警告 0 错误，前端 120/120、类型检查与构建通过，文档工具 7/7。命令和验证边界见[任务证据](../../../openspec/changes/full-backend-regression/tasks.md)。
+- 2026-12-27：本地运行与 Actions 相同的后端步骤，Model 542、User 48、Report 55、Accounting 28、BFF 24，共 697/697，0 跳过。Redis 子集 4/4 单独复核，零发现按预期失败。解决方案构建 0 警告 0 错误，前端 120/120、类型检查与构建通过，文档工具 7/7。命令和验证边界见[任务证据](../../../openspec/changes/archive/2026-12-29-full-backend-regression/tasks.md)。
 - 2026-12-27：提交 `6349dd6` 取消跟踪两个无映射的 `.claude/worktrees/` Git 链接，未改用户工作树文件。独立检出实测 `git submodule status` 和 `git submodule foreach --recursive true` 均从退出码 128 恢复为 0。VS Code 的 DotRush 与 .NET 配置均解析到仓库内的 `backend/src/JIssWeb.sln`。本轮未变更应用和测试，回归数量以 `38a8fe7` 基线为准。
-- 2026-12-27 GitHub 里程碑描述同步通过离线回归。基线 3/12，补齐分页失败、异常响应和关联保护后 15/15。接入 workflow-docs 后，在清空凭据的环境使用缓存安装依赖并重跑 15/15。命令和证据见[规划同步任务](../../../openspec/changes/sync-github-milestone-descriptions/tasks.md)。
+- 2026-12-27 GitHub 里程碑描述同步通过离线回归。基线 3/12，补齐分页失败、异常响应和关联保护后 15/15。接入 workflow-docs 后，在清空凭据的环境使用缓存安装依赖并重跑 15/15。命令和证据见[规划同步任务](../../../openspec/changes/archive/2026-12-29-sync-github-milestone-descriptions/tasks.md)。
+- 2026-12-29：归档 #67–#69、#72。#76 的共享 JWT 校验配合[身份模块](../identity/ledger.md)的范围签发。模块地图曾报告零项，归档前实际有 14 项，已改用实时清单。
+- 2026-12-29：补测历史记录、相似名称及围栏示例误判，修复前 3 项失败。修复后 `npm run workflow:test` 11/11，`npm run workflow:check` 通过，`openspec validate --all --strict` 73/73。详见[本轮验证](../../../openspec/changes/check-active-ledger-entries/tasks.md)。
+- 2026-12-29 五个后端项目共 1,032 项通过，含十万帖基准。离线验证 24 项通过，覆盖镜像准备、测试入口、规划同步和隔离浏览器栈。见[本地记录](../../../openspec/changes/complete-detective-skills/tasks.md)。
+- 2026-12-29 [外部 Agent 与研究授权](../../../openspec/changes/open-agent-and-research-access/tasks.md) 接入授权联测纳入浏览器回归。Docker 后端五项目 1,378 项无跳过，Model 和 Report 的 Release 构建通过。示例离线检查 4 项、四套隔离环境 66 个检查点通过。仅使用合成账号和测试数据。
+- 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 登记提案，尚未实现。Model 和 Report 共用判断已投递周的只读查询，BFF 沿用公告字段，浏览器回归核对匿名与个人数据隔离。
+- 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。Model 和 Report 共用公开周查询。实际 BFF 会话验证跨标签切换与续期失败。后端 1,424 项、四套隔离浏览器、构建、OpenSpec 和工作流检查通过。
