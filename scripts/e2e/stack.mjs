@@ -73,7 +73,7 @@ async function stop(child) {
 }
 
 // All writes target containers created for this run. Never read an existing Mongo/Redis URL.
-export async function withStack(test) {
+export async function withStack(test, { seed, recoverReveals = false, localModeration = false } = {}) {
   const docker = localDocker()
   const directory = mkdtempSync(join(tmpdir(), 'jissweb-browser-'))
   const containers = []
@@ -149,6 +149,8 @@ export async function withStack(test) {
       try { return query("db.adminCommand('ping').ok", 5000) === '1' } catch { return false }
     })
 
+    await seed?.(query)
+
     const port = {}
     for (const name of [...services, 'Vite']) {
       let next
@@ -166,6 +168,11 @@ export async function withStack(test) {
       InternalService__ApiKey: secret(),
       UserService__BaseUrl: url('User.Api'),
       SmtpEmail__Enabled: 'false',
+      ArenaReveal__Enabled: recoverReveals ? 'true' : 'false',
+      ArenaReveal__CatchUpEnabled: 'false',
+      Forum__ContentModeration__Enabled: localModeration ? 'true' : 'false',
+      Forum__ContentModeration__RemindersEnabled: localModeration ? 'true' : 'false',
+      AgentRotation__Enabled: 'false',
       AgentScheduler__Enabled: 'false',
       Captcha__Enabled: 'false',
       Registration__Enabled: 'true',
