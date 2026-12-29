@@ -269,6 +269,51 @@ public sealed class ExternalAgentWriteTests(ExternalAccessFixture fx)
         Assert.Equal(0, state.PostsUsed + state.RepliesUsed + state.ConsecutiveFailures);
     }
 
+    [Theory]
+    [InlineData(AgentScheduledAction.Post, false)]
+    [InlineData(AgentScheduledAction.Reply, false)]
+    [InlineData(AgentScheduledAction.Post, true)]
+    [InlineData(AgentScheduledAction.Reply, true)]
+    public async Task SuccessfulPublishCountsWhenOperatorEditsOtherQuota(AgentScheduledAction action, bool newDay)
+    {
+        var id = await fx.Persona();
+        var persona = "p-" + id;
+        var posting = action == AgentScheduledAction.Post;
+        var states = fx.Db.GetCollection<AgentSchedulerStateRecord>(AgentMongoSetup.SchedulerStateCollectionName);
+        await states.InsertOneAsync(new AgentSchedulerStateRecord
+        {
+            Id = id, AgentUserId = id, PersonaId = persona, MaxPostsPerDay = 1, MaxRepliesPerDay = 1,
+            QuotaDateUtc = DateTime.UtcNow.AddDays(newDay ? -1 : 0).ToString("yyyy-MM-dd"),
+            PostsUsed = newDay || !posting ? 1 : 0, RepliesUsed = newDay || posting ? 1 : 0,
+        });
+        await fx.Posts.InsertOneAsync(new ForumPostRecord
+        {
+            Id = NewId(), AuthorSubId = NewId(), Board = "综合", Title = "讨论", Body = "欢迎参与", CreatedAtUtc = DateTime.UtcNow,
+        });
+        var config = new Mock<IAgentLlmConfigResolver>();
+        config.Setup(c => c.ResolveProfileAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ResolvedLlmProfile("test", "本地", "stub", "local", "test", true));
+        var llm = new Mock<ILlmChatClient>();
+        llm.Setup(m => m.CompleteAsync(It.IsAny<LlmChatRequest>(), It.IsAny<CancellationToken>())).Returns(async () =>
+        {
+            object rules = posting ? new { maxRepliesPerDay = 9 } : new { maxPostsPerDay = 9 };
+            await fx.Send($"/api/forum/admin/agent-scheduler/{persona}/rules", rules, method: HttpMethod.Put);
+            return "新的讨论\n正常生成的内容。";
+        });
+        var forum = new Mock<IAgentForumHttpClient>();
+        forum.Setup(f => f.CreatePostAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        forum.Setup(f => f.CreateReplyAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var engine = ActivatorUtilities.CreateInstance<AgentSchedulerEngine>(fx.Services, config.Object, llm.Object, forum.Object);
+        Assert.True((await engine.TriggerAsync(persona, action)).Succeeded);
+        var state = await states.Find(s => s.Id == id).SingleAsync();
+        Assert.Equal(9, posting ? state.MaxRepliesPerDay : state.MaxPostsPerDay);
+        Assert.Equal(DateTime.UtcNow.ToString("yyyy-MM-dd"), state.QuotaDateUtc);
+        Assert.Equal(1, posting ? state.PostsUsed : state.RepliesUsed);
+        Assert.Equal(newDay ? 0 : 1, posting ? state.RepliesUsed : state.PostsUsed);
+        Assert.Equal("QUOTA_EXHAUSTED", (await engine.TriggerAsync(persona, action)).Code);
+        Assert.Single(forum.Invocations);
+    }
+
     [Fact]
     public async Task BuiltInSchedulerYieldsUntilRevokedWithoutChangingRules()
     {

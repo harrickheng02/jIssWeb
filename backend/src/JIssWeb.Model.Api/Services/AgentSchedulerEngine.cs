@@ -4,6 +4,7 @@ using JIssWeb.Model.Api.Models;
 using JIssWeb.Model.Api.Mongo;
 using JIssWeb.Model.Api.Options;
 using Microsoft.Extensions.Options;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace JIssWeb.Model.Api.Services;
@@ -148,7 +149,7 @@ public sealed class AgentSchedulerEngine
                 await ScheduleNextAsync(state, now, outcome.Code, ct);
                 return new(false, outcome.Code ?? "SCHEDULER_FAILED");
             }
-            if (action == AgentScheduledAction.Post) state.PostsUsed++; else state.RepliesUsed++;
+            await CountPublishedAsync(state, action.Value);
             await ScheduleNextAsync(state, now, null, ct);
             try
             {
@@ -272,6 +273,34 @@ public sealed class AgentSchedulerEngine
             .ToList();
     }
 
+    private Task CountPublishedAsync(AgentSchedulerStateRecord state, AgentScheduledAction action)
+    {
+        // 论坛已确认发布。按落账日原子累加，规则变更、同时成功的其他请求和旧任务都不能冲掉用量。
+        var today = new BsonDocument("$dateToString", new BsonDocument
+        {
+            { "date", "$$NOW" }, { "format", "%Y-%m-%d" },
+        });
+        BsonDocument Count(string field, AgentScheduledAction kind) => new("$add", new BsonArray
+        {
+            new BsonDocument("$cond", new BsonArray
+            {
+                new BsonDocument("$eq", new BsonArray { "$QuotaDateUtc", today }),
+                new BsonDocument("$ifNull", new BsonArray { "$" + field, 0 }), 0,
+            }),
+            kind == action ? 1 : 0,
+        });
+        var update = Builders<AgentSchedulerStateRecord>.Update.Pipeline(new[]
+        {
+            new BsonDocument("$set", new BsonDocument
+            {
+                { nameof(state.QuotaDateUtc), today },
+                { nameof(state.PostsUsed), Count(nameof(state.PostsUsed), AgentScheduledAction.Post) },
+                { nameof(state.RepliesUsed), Count(nameof(state.RepliesUsed), AgentScheduledAction.Reply) },
+            }),
+        });
+        return _states.UpdateOneAsync(s => s.Id == state.Id && s.PersonaId == state.PersonaId, update);
+    }
+
     private async Task ScheduleNextAsync(AgentSchedulerStateRecord state, DateTime now, string? error, CancellationToken ct)
     {
         var failures = error is null ? 0 : state.ConsecutiveFailures + 1;
@@ -281,8 +310,6 @@ public sealed class AgentSchedulerEngine
         var update = Builders<AgentSchedulerStateRecord>.Update
             .Set(x => x.NextDueAtUtc, next).Set(x => x.ConsecutiveFailures, failures)
             .Set(x => x.LastError, error).Set(x => x.LastErrorAtUtc, error is null ? (DateTime?)null : now)
-            .Set(x => x.QuotaDateUtc, state.QuotaDateUtc)
-            .Set(x => x.PostsUsed, state.PostsUsed).Set(x => x.RepliesUsed, state.RepliesUsed)
             .CurrentDate(x => x.UpdatedAtUtc);
         await _states.UpdateOneAsync(x => x.Id == state.Id && x.UpdatedAtUtc == state.UpdatedAtUtc &&
             x.NextDueAtUtc == state.NextDueAtUtc, update, cancellationToken: ct);

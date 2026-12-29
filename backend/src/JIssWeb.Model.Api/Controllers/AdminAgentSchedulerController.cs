@@ -34,20 +34,17 @@ public sealed class AdminAgentSchedulerController : ControllerBase
     [HttpPut("{personaId}/rules")]
     public async Task<ActionResult<ApiResult<AgentSchedulerStatusDto>>> Rules(string personaId, [FromBody] UpdateAgentSchedulerRulesRequest request, CancellationToken ct)
     {
-        var state = await Find(personaId).FirstOrDefaultAsync(ct);
-        if (state is null) return NotFound(ApiResult<AgentSchedulerStatusDto>.Fail("调度状态不存在", "PERSONA_NOT_FOUND"));
         if (request.MaxPostsPerDay is < 0 || request.MaxRepliesPerDay is < 0 || request.MinIntervalMinutes is <= 0 || request.JitterMinutes is < 0)
             return BadRequest(ApiResult<AgentSchedulerStatusDto>.Fail("调度规则无效", "INVALID_INPUT"));
-        if (request.MaxPostsPerDay is not null) state.MaxPostsPerDay = request.MaxPostsPerDay;
-        if (request.MaxRepliesPerDay is not null) state.MaxRepliesPerDay = request.MaxRepliesPerDay;
-        if (request.MinIntervalMinutes is not null) state.MinIntervalMinutes = request.MinIntervalMinutes;
-        if (request.JitterMinutes is not null) state.JitterMinutes = request.JitterMinutes;
-        if (request.AllowAutoPost is not null) state.AllowAutoPost = request.AllowAutoPost.Value;
-        if (request.AllowAutoReply is not null) state.AllowAutoReply = request.AllowAutoReply.Value;
-        if (request.Paused is not null) state.Paused = request.Paused.Value;
-        state.UpdatedAtUtc = DateTime.UtcNow;
-        await _states.ReplaceOneAsync(x => x.Id == state.Id, state, cancellationToken: ct);
-        return Ok(ApiResult<AgentSchedulerStatusDto>.Ok(ToDto(state)));
+        var update = Builders<AgentSchedulerStateRecord>.Update.CurrentDate(x => x.UpdatedAtUtc);
+        if (request.MaxPostsPerDay is { } maxPostsPerDay) update = update.Set(x => x.MaxPostsPerDay, maxPostsPerDay);
+        if (request.MaxRepliesPerDay is { } maxRepliesPerDay) update = update.Set(x => x.MaxRepliesPerDay, maxRepliesPerDay);
+        if (request.MinIntervalMinutes is { } minIntervalMinutes) update = update.Set(x => x.MinIntervalMinutes, minIntervalMinutes);
+        if (request.JitterMinutes is { } jitterMinutes) update = update.Set(x => x.JitterMinutes, jitterMinutes);
+        if (request.AllowAutoPost is { } allowAutoPost) update = update.Set(x => x.AllowAutoPost, allowAutoPost);
+        if (request.AllowAutoReply is { } allowAutoReply) update = update.Set(x => x.AllowAutoReply, allowAutoReply);
+        if (request.Paused is { } paused) update = update.Set(x => x.Paused, paused);
+        return await UpdateRulesAsync(personaId, update, ct);
     }
     [HttpPost("{personaId}/pause")]
     public Task<ActionResult<ApiResult<AgentSchedulerStatusDto>>> Pause(string personaId, CancellationToken ct) => SetPause(personaId, true, ct);
@@ -57,12 +54,18 @@ public sealed class AdminAgentSchedulerController : ControllerBase
     public Task<ActionResult<ApiResult<object>>> TriggerPost(string personaId, CancellationToken ct) => Trigger(personaId, AgentScheduledAction.Post, ct);
     [HttpPost("{personaId}/trigger/reply")]
     public Task<ActionResult<ApiResult<object>>> TriggerReply(string personaId, CancellationToken ct) => Trigger(personaId, AgentScheduledAction.Reply, ct);
-    private async Task<ActionResult<ApiResult<AgentSchedulerStatusDto>>> SetPause(string personaId, bool paused, CancellationToken ct)
+    private Task<ActionResult<ApiResult<AgentSchedulerStatusDto>>> SetPause(string personaId, bool paused, CancellationToken ct)
+        => UpdateRulesAsync(personaId, Builders<AgentSchedulerStateRecord>.Update
+            .Set(x => x.Paused, paused).CurrentDate(x => x.UpdatedAtUtc), ct);
+
+    private async Task<ActionResult<ApiResult<AgentSchedulerStatusDto>>> UpdateRulesAsync(
+        string personaId, UpdateDefinition<AgentSchedulerStateRecord> update, CancellationToken ct)
     {
-        var state = await Find(personaId).FirstOrDefaultAsync(ct);
+        // 只改请求中的规则，保留发布和调度并发写入的运行字段。
+        var state = await _states.FindOneAndUpdateAsync(s => s.PersonaId == personaId.Trim(), update,
+            new FindOneAndUpdateOptions<AgentSchedulerStateRecord> { ReturnDocument = ReturnDocument.After }, ct);
         if (state is null) return NotFound(ApiResult<AgentSchedulerStatusDto>.Fail("调度状态不存在", "PERSONA_NOT_FOUND"));
-        state.Paused = paused; state.UpdatedAtUtc = DateTime.UtcNow;
-        await _states.ReplaceOneAsync(x => x.Id == state.Id, state, cancellationToken: ct);
+        AgentSchedulerQuota.ResetForUtcDate(state, DateTime.UtcNow);
         return Ok(ApiResult<AgentSchedulerStatusDto>.Ok(ToDto(state)));
     }
     private async Task<ActionResult<ApiResult<object>>> Trigger(string personaId, AgentScheduledAction action, CancellationToken ct)
