@@ -29,6 +29,8 @@ public class UserPointsLedgerRecord
 /// <summary>扣款时一并持久化的发货依据。ItemId 只在服务内部使用。</summary>
 public sealed class PendingSkillPurchase
 {
+    // 新订单分配固定编号。BSON 缺失字段时不能用构造器生成的随机值补写旧单。
+    [BsonDefaultValue("")]
     public string ItemId { get; set; } = ObjectId.GenerateNewId().ToString();
     public string OrderId { get; set; } = "";
     public string SkillId { get; set; } = "";
@@ -80,13 +82,19 @@ public class ArenaPointsConsumedEventRecord
 }
 
 /// <summary>
-/// 消费游标（单例文档）。记录最后处理的事件 _id（ObjectId 字符串，按时间序），用于高效分页扫描。
-/// 正确性由 ArenaPointsConsumedEventRecord 唯一索引保证，本游标仅为性能优化。
+/// 消费游标（单例文档）。保存正向位点、轮转核对位置和正在处理的有序源文档编号。
+/// 领取版本固定同一页的处理顺序，唯一回执防止重放。
 /// </summary>
 public class ArenaPointsConsumerStateRecord
 {
     public string Id { get; set; } = "singleton";
     public string LastProcessedId { get; set; } = "";
+    [BsonIgnoreIfNull]
+    public string? Version { get; set; }
+    [BsonIgnoreIfNull]
+    public string[]? ActiveIds { get; set; }
+    [BsonIgnoreIfNull]
+    public string? ReviewBeforeId { get; set; }
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
@@ -119,6 +127,8 @@ public class ArenaMetricRunRecord
 /// </summary>
 public class ArenaAiqiResultRecord
 {
+    // 只记来源周，不保存个人信息。旧版没有此字段的结果先核验再公开。
+    [BsonIgnoreIfNull] public string[]? SourceWeeks { get; set; }
     [BsonId]
     [BsonRepresentation(BsonType.ObjectId)]
     public string Id { get; set; } = ObjectId.GenerateNewId().ToString();

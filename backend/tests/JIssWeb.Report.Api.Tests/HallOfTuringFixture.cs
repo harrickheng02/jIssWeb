@@ -110,7 +110,7 @@ public sealed class HallOfTuringFixture : IAsyncLifetime
         // arena_reveal_jobs（completed，ConfessionPostIds 指向自白帖）
         await db.GetCollection<BsonDocument>("arena_reveal_jobs").InsertOneAsync(new BsonDocument
         {
-            { "_id", "rj1" }, { "State", "completed" }, { "ConfessionPostIds", new BsonArray(new[] { confId }) },
+            { "_id", "rj1" }, { "State", "completed" }, { "WeekKey", "2024-10-14" }, { "PublishedAtUtc", now }, { "ConfessionPostIds", new BsonArray(new[] { confId }) },
         });
 
         // arena_target_tallies（agent-sub-1：近危险时刻；含越界/非active 排除项）
@@ -127,10 +127,10 @@ public sealed class HallOfTuringFixture : IAsyncLifetime
         var aiqi = db.GetCollection<BsonDocument>("arena_aiqi_results");
         await aiqi.InsertManyAsync(new[]
         {
-            new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "WeekKey", "2026-10-20" }, { "Aiqi", 0.75 }, { "ActiveUsers", 120 } },
-            new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "WeekKey", "2026-10-27" }, { "Aiqi", 0.80 }, { "ActiveUsers", 130 } },
-            new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "WeekKey", "2026-11-03" }, { "Aiqi", 0.85 }, { "ActiveUsers", 140 } },
-            new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "WeekKey", "2026-11-10" }, { "Aiqi", 0.82 }, { "ActiveUsers", 150 } },
+            new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "WeekKey", "2026-10-20" }, { "SourceWeeks", new BsonArray { "2024-10-14" } }, { "Aiqi", 0.75 }, { "ActiveUsers", 120 } },
+            new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "WeekKey", "2026-10-27" }, { "SourceWeeks", new BsonArray { "2024-10-14" } }, { "Aiqi", 0.80 }, { "ActiveUsers", 130 } },
+            new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "WeekKey", "2026-11-03" }, { "SourceWeeks", new BsonArray { "2024-10-14" } }, { "Aiqi", 0.85 }, { "ActiveUsers", 140 } },
+            new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "WeekKey", "2026-11-10" }, { "SourceWeeks", new BsonArray { "2024-10-14" } }, { "Aiqi", 0.82 }, { "ActiveUsers", 150 } },
         });
     }
 }

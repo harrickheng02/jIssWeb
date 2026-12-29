@@ -94,6 +94,10 @@ public static class ArenaMongoSetup
             new CreateIndexOptions { Unique = true, Name = "uniq_week" }));
 
         var events = db.GetCollection<ArenaPointsEventRecord>(PointsEventsCollectionName);
+        // 周指标按不可变事件发生时间核对迟到样本。
+        events.Indexes.CreateOne(new CreateIndexModel<ArenaPointsEventRecord>(
+            Builders<ArenaPointsEventRecord>.IndexKeys.Ascending(x => x.OccurredAt),
+            new CreateIndexOptions { Name = "points_by_occurrence" }));
         // eventId 由 (weekId,userId,targetUserId,type) 确定性派生；此四字段唯一索引是重放幂等真护盾。
         events.Indexes.CreateOne(new CreateIndexModel<ArenaPointsEventRecord>(
             Builders<ArenaPointsEventRecord>.IndexKeys

@@ -381,6 +381,25 @@ public class SkillOrderTests(AccountingIntegrationFixture fx)
     }
 
     [Fact]
+    public async Task Missing_reserved_item_id_never_creates_a_transaction_on_retries()
+    {
+        await ResetAsync(70);
+        var key = Guid.NewGuid().ToString();
+        var pending = new BsonDocument
+        {
+            { "OrderId", key }, { "SkillId", Scan }, { "Price", 30 }, { "BalanceAfter", 70 },
+            { "PurchasedAtUtc", DateTime.UtcNow }, { "Reserved", true },
+        };
+        await Db.GetCollection<BsonDocument>(AccountingMongoSetup.LedgerCollectionName)
+            .UpdateOneAsync(x => x["UserId"] == Buyer, Builders<BsonDocument>.Update.Set("PendingPurchase", pending));
+        Assert.Equal("ORDER_PENDING", (await Purchase(key)).Code);
+        Assert.Equal("ORDER_PENDING", (await Purchase(key)).Code);
+        Assert.False(await Transactions.Find(_ => true).AnyAsync());
+        Assert.False(await Items.Find(_ => true).AnyAsync());
+        Assert.Equal(70, await Balance());
+    }
+
+    [Fact]
     public async Task A_bad_pending_item_id_cannot_stop_recovery_or_create_a_grant()
     {
         await ResetAsync(70);

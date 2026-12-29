@@ -173,6 +173,125 @@ public class ArenaPointsConsumerTests(AccountingIntegrationFixture fx)
         Assert.DoesNotContain(ev.TargetUserId, earned.ToJson());
     }
 
+    private static ArenaSourceEventRecord Delayed(string type, int delta) => new()
+    {
+        Id = ObjectId.GenerateNewId().ToString(), EventId = "old|late|private|" + type,
+        UserId = "late", TargetUserId = "private", WeekId = "old", Type = type, Delta = delta,
+        OccurredAtUtc = new DateTime(2025, 12, 26, 14, 0, 0, DateTimeKind.Utc),
+    };
+
+    [Fact]
+    public async Task Delivery_must_finish_before_spending_rewards_or_consuming_a_shield()
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        var jobs = db.GetCollection<BsonDocument>("arena_reveal_jobs");
+        var inventory = db.GetCollection<UserSkillInventoryRecord>(AccountingMongoSetup.SkillInventoryCollectionName);
+        await inventory.InsertOneAsync(new UserSkillInventoryRecord { UserId = "me", SkillId = DetectiveSkillCatalog.DeathShield });
+        await SeedEventAsync("me", ArenaSourceEventType.Hit, 50);
+        await SeedEventAsync("me", ArenaSourceEventType.Miss, -5);
+        await jobs.UpdateOneAsync(new BsonDocument(), Builders<BsonDocument>.Update.Set("Deliveries", new BsonArray()));
+        await Create().RunOnceAsync();
+        Assert.Equal(0, await BalanceOfAsync("me"));
+        Assert.False(await inventory.Find(x => x.Consumed).AnyAsync());
+        await jobs.UpdateOneAsync(new BsonDocument(), Builders<BsonDocument>.Update.Unset("Deliveries"));
+        await Create().RunOnceAsync();
+        Assert.Equal(50, await BalanceOfAsync("me"));
+        Assert.True(await inventory.Find(x => x.Consumed).AnyAsync());
+    }
+
+    [Fact]
+    public async Task Legacy_cursor_revisits_late_events_beyond_the_first_review_page()
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        var late = Delayed(ArenaSourceEventType.Hit, 70);
+        var previous = Enumerable.Range(0, 205).Select(i => new ArenaSourceEventRecord
+        {
+            Id = ObjectId.GenerateNewId().ToString(), EventId = "paid" + i, UserId = "late",
+            WeekId = "new", Type = ArenaSourceEventType.Hit, Delta = 5,
+        }).ToList();
+        await EventsCol().InsertManyAsync(previous);
+        var paid = db.GetCollection<BsonDocument>(AccountingMongoSetup.ConsumedEventsCollectionName);
+        await paid.InsertManyAsync(previous.Select(e => new BsonDocument("EventId", e.EventId)));
+        await fx.PublishWeekAsync("new");
+        await db.GetCollection<BsonDocument>(AccountingMongoSetup.ConsumerStateCollectionName).InsertOneAsync(
+            new BsonDocument { { "_id", "singleton" }, { "LastProcessedId", previous[^1].Id } });
+        await EventsCol().InsertOneAsync(late);
+        await fx.PublishWeekAsync("old");
+        for (var i = 0; i < 3; i++) await Create().RunOnceAsync();
+        Assert.Equal(70, await BalanceOfAsync("late"));
+    }
+
+    [Fact]
+    public async Task Lower_id_committed_after_the_checkpoint_is_paid_once_in_its_original_quarter()
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        var late = Delayed(ArenaSourceEventType.Hit, 70);
+        var later = await SeedEventAsync("late", ArenaSourceEventType.Hit, 50, "new");
+        await Create().RunOnceAsync();
+        await EventsCol().InsertOneAsync(late);
+        await Create().RunOnceAsync();
+        Assert.Equal(50, await BalanceOfAsync("late"));
+        await fx.PublishWeekAsync("old");
+        await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => Create().RunOnceAsync()));
+        await Create().RunOnceAsync();
+        Assert.Equal(120, await BalanceOfAsync("late"));
+        var tx = db.GetCollection<UserPointsTransactionRecord>(AccountingMongoSetup.TransactionsCollectionName);
+        Assert.Equal(2, await tx.CountDocumentsAsync(_ => true));
+        Assert.Equal(120, (await tx.Find(t => t.Delta == 70).SingleAsync()).BalanceAfter);
+        var season = new ArenaSeasonService(db, TimeProvider.System);
+        Assert.Equal(70, (await season.ReadAsync("late", "2025-Q4"))!.Mine!.Score);
+        var cursor = db.GetCollection<ArenaPointsConsumerStateRecord>(AccountingMongoSetup.ConsumerStateCollectionName);
+        Assert.Equal(later.Id, (await cursor.Find(x => x.Id == "singleton").SingleAsync()).LastProcessedId);
+    }
+
+    [Fact]
+    public async Task Backfill_cannot_displace_an_unfinished_snapshot_or_reuse_a_shield()
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        var miss = Delayed(ArenaSourceEventType.Miss, -5);
+        var late = Delayed(ArenaSourceEventType.Hit, 70);
+        await SeedEventAsync("late", ArenaSourceEventType.Hit, 50, "new");
+        var inventory = db.GetCollection<UserSkillInventoryRecord>(AccountingMongoSetup.SkillInventoryCollectionName);
+        await inventory.InsertManyAsync(Enumerable.Range(0, 2).Select(_ =>
+            new UserSkillInventoryRecord { UserId = "late", SkillId = DetectiveSkillCatalog.DeathShield }));
+        await RejectWriteAsync(AccountingMongoSetup.TransactionsCollectionName, new BsonDocument("Delta", 70));
+        await EventsCol().InsertManyAsync([miss, late]);
+        await fx.PublishWeekAsync("old");
+        await Create().RunOnceAsync();
+        await Create().RunOnceAsync();
+        Assert.Equal(120, await BalanceOfAsync("late"));
+        var tx = db.GetCollection<UserPointsTransactionRecord>(AccountingMongoSetup.TransactionsCollectionName);
+        Assert.Equal(50, (await tx.Find(t => t.Delta == 50).SingleAsync()).BalanceAfter);
+        Assert.Equal(120, (await tx.Find(t => t.Delta == 70).SingleAsync()).BalanceAfter);
+        Assert.Equal(1, await inventory.CountDocumentsAsync(t => t.Consumed));
+    }
+
+    [Fact]
+    public async Task A_late_append_during_a_stalled_write_cannot_reorder_the_claimed_batch()
+    {
+        await fx.ClearAsync();
+        var late = Delayed(ArenaSourceEventType.Hit, 70);
+        await SeedEventAsync("late", ArenaSourceEventType.Hit, 50, "new");
+        await SeedEventAsync("late", ArenaSourceEventType.Miss, -5, "new");
+        await fx.BeforeFirstLedgerWriteAsync(
+            d => new ArenaPointsConsumerService(d, NullLogger<ArenaPointsConsumerService>.Instance).RunOnceAsync(),
+            async () =>
+            {
+                await EventsCol().InsertOneAsync(late);
+                await fx.PublishWeekAsync("old");
+                await Create().RunOnceAsync();
+            });
+        await Create().RunOnceAsync();
+        Assert.Equal(115, await BalanceOfAsync("late"));
+        var tx = fx.GetDatabase().GetCollection<UserPointsTransactionRecord>(AccountingMongoSetup.TransactionsCollectionName);
+        Assert.Equal(50, (await tx.Find(t => t.Delta == 50).SingleAsync()).BalanceAfter);
+        Assert.Equal(115, (await tx.Find(t => t.Delta == 70).SingleAsync()).BalanceAfter);
+    }
+
     [Fact]
     public async Task A_stalled_consumer_cannot_apply_an_earlier_event_twice_or_skip_it()
     {

@@ -2,6 +2,7 @@ using JIssWeb.Accounting.Api.Mongo;
 using JIssWeb.Accounting.Api.Models;
 using JIssWeb.Accounting.Api.Services;
 using Microsoft.Extensions.Logging.Abstractions;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Xunit;
 
@@ -37,6 +38,8 @@ public class ArenaPointsDecayTests(AccountingIntegrationFixture fx)
 
         Assert.Equal(90, await BalanceOfAsync("u1"));
         Assert.Equal(1, await DecayTxCountAsync("u1"));
+        var raw = fx.GetDatabase().GetCollection<BsonDocument>(AccountingMongoSetup.LedgerCollectionName);
+        Assert.True((await raw.Find(_ => true).SingleAsync()).GetValue("UpdatedAtUtc", BsonNull.Value).IsBsonDateTime);
     }
 
     [Theory]

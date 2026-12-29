@@ -78,7 +78,7 @@ public class ArenaDashboardServiceIntegrationTests
         var jobs = db.GetCollection<BsonDocument>("arena_reveal_jobs");
         await jobs.InsertManyAsync(new[]
         {
-            new BsonDocument { { "_id", "j-done" }, { "State", "completed" } },
+            new BsonDocument { { "_id", "j-done" }, { "State", "completed" }, { "WeekKey", oldWeek }, { "PublishedAtUtc", sow } },
             new BsonDocument { { "_id", "j-pending" }, { "State", "pending" } },
         });
 
@@ -93,7 +93,8 @@ public class ArenaDashboardServiceIntegrationTests
         var aiqi = db.GetCollection<BsonDocument>("arena_aiqi_results");
         await aiqi.InsertManyAsync(new[]
         {
-            new BsonDocument { { "WeekKey", weekKey }, { "Aiqi", 0.85 }, { "SampleSufficient", true } },
+            new BsonDocument { { "WeekKey", AddDays(weekKey, 7) }, { "Aiqi", 0.99 }, { "SampleSufficient", true } },
+            new BsonDocument { { "WeekKey", weekKey }, { "SourceWeeks", new BsonArray { oldWeek } }, { "Aiqi", 0.85 }, { "SampleSufficient", true } },
             new BsonDocument { { "WeekKey", oldWeek }, { "Aiqi", 0.1 }, { "SampleSufficient", false } },
         });
 

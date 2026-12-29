@@ -96,16 +96,6 @@ internal sealed class HallTargetTally
     public DateTime UpdatedAtUtc { get; set; }
 }
 
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1812", Justification = "反序列化目标")]
-[BsonIgnoreExtraElements]
-internal sealed class HallAiqiResult
-{
-    [BsonId, BsonRepresentation(BsonType.ObjectId)] public string Id { get; set; } = "";
-    public string WeekKey { get; set; } = "";
-    public double Aiqi { get; set; }
-    public int ActiveUsers { get; set; }
-}
-
 internal static class HallCollectionNames
 {
     public const string AgentPersonas = "agent_personas";

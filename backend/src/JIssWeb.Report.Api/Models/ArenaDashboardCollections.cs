@@ -67,6 +67,7 @@ internal sealed class DashboardNetflowResult
 [BsonIgnoreExtraElements]
 internal sealed class DashboardAiqiResult
 {
+    public string[]? SourceWeeks { get; set; }
     [BsonId, BsonRepresentation(BsonType.ObjectId)] public string Id { get; set; } = "";
     public string WeekKey { get; set; } = "";
     public double Aiqi { get; set; }

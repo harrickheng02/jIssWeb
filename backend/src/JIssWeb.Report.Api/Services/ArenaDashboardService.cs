@@ -223,10 +223,7 @@ public sealed class ArenaDashboardService : IArenaDashboardService
         p.PointsInjectionDensity = await SumDeltaAsync(thisWeekFilter);
         p.LastWeekDensity = await SumDeltaAsync(lastWeekFilter);
 
-        var aiqi = _db.GetCollection<DashboardAiqiResult>(DashboardCollectionNames.AiqiResults);
-        var latestAiqi = await aiqi.Find(Builders<DashboardAiqiResult>.Filter.Empty)
-            .Sort(Builders<DashboardAiqiResult>.Sort.Descending(x => x.WeekKey)).Limit(1)
-            .FirstOrDefaultAsync(ct);
+        var latestAiqi = (await PublishedAiqiResults.LatestAsync(_db, 1, ct)).FirstOrDefault();
         p.Aiqi = latestAiqi?.Aiqi ?? 0;
         p.AiqiConfident = latestAiqi?.SampleSufficient ?? false;
     }

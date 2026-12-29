@@ -74,7 +74,7 @@ public sealed class ArenaPointsDecayService : BackgroundService
             new BsonDocument("$set", new BsonDocument
             {
                 { "Balance", new BsonDocument("$toInt", remaining) },
-                { "UpdatedAtUtc", "$NOW" },
+                { "UpdatedAtUtc", "$$NOW" },
             }),
         });
         var count = 0;

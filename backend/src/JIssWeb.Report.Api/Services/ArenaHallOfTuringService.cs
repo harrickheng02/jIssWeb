@@ -265,11 +265,7 @@ public sealed class ArenaHallOfTuringService : IHallOfTuringService
 
     public async Task<List<AiqiTrendPoint>> AiqiTrendAsync(int limitWeeks = 12, CancellationToken ct = default)
     {
-        var aiqi = _db.GetCollection<HallAiqiResult>(HallCollectionNames.AiqiResults);
-        var docs = await aiqi.Find(Builders<HallAiqiResult>.Filter.Empty)
-            .Sort(Builders<HallAiqiResult>.Sort.Descending(x => x.WeekKey))
-            .Limit(limitWeeks)
-            .ToListAsync(ct);
+        var docs = await PublishedAiqiResults.LatestAsync(_db, limitWeeks, ct);
         return docs
             .OrderBy(x => x.WeekKey)
             .Select(x => new AiqiTrendPoint { WeekKey = x.WeekKey, Aiqi = x.Aiqi, ActiveUsers = x.ActiveUsers })

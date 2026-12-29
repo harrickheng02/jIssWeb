@@ -1,5 +1,6 @@
 using JIssWeb.Report.Api.Models;
 using JIssWeb.Report.Api.Services;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Xunit;
 
@@ -100,6 +101,39 @@ public sealed class HallOfTuringServiceTests
         Assert.Equal(0.75, trend[0].Aiqi);
         Assert.Equal("2026-11-10", trend[3].WeekKey);
         Assert.Equal(150, trend[3].ActiveUsers);
+    }
+
+    [Fact]
+    public async Task Trend_omits_unverified_legacy_counts_and_unfinished_source_weeks_before_limiting()
+    {
+        var db = _fx.Database();
+        var metrics = db.GetCollection<BsonDocument>("arena_aiqi_results");
+        var jobs = db.GetCollection<BsonDocument>("arena_reveal_jobs");
+        var job = new BsonDocument
+        {
+            { "_id", "partial" }, { "WeekKey", "2024-10-21" }, { "State", "completed" },
+            { "PublishedAtUtc", DateTime.UtcNow.AddDays(-1) }, { "Deliveries", new BsonArray() },
+        };
+        var legacy = new BsonDocument { { "WeekKey", "2026-12-28" }, { "ActiveUsers", 7 } };
+        var incomplete = new BsonDocument
+        {
+            { "WeekKey", "2026-12-21" }, { "ActiveUsers", 8 }, { "SourceWeeks", new BsonArray { "2024-10-21" } },
+        };
+        await jobs.InsertOneAsync(job);
+        await metrics.InsertManyAsync([legacy, incomplete]);
+        try
+        {
+            var trend = await CreateService().AiqiTrendAsync(1);
+            Assert.Equal("2026-11-10", Assert.Single(trend).WeekKey);
+            await jobs.UpdateOneAsync(new BsonDocument("_id", "partial"), Builders<BsonDocument>.Update.Unset("Deliveries"));
+            Assert.Equal("2026-12-21", Assert.Single(await CreateService().AiqiTrendAsync(1)).WeekKey);
+        }
+        finally
+        {
+            await jobs.DeleteOneAsync(new BsonDocument("_id", "partial"));
+            await metrics.DeleteOneAsync(new BsonDocument("_id", legacy["_id"]));
+            await metrics.DeleteOneAsync(new BsonDocument("_id", incomplete["_id"]));
+        }
     }
 
     [Fact]

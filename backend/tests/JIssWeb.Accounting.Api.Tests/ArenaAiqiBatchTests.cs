@@ -3,6 +3,7 @@ using JIssWeb.Accounting.Api.Models;
 using JIssWeb.Accounting.Api.Services;
 using JIssWeb.Common;
 using Microsoft.Extensions.Logging.Abstractions;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Xunit;
 
@@ -50,6 +51,67 @@ public class ArenaAiqiBatchTests(AccountingIntegrationFixture fx)
             .InsertOneAsync(new UserPointsLedgerRecord { UserId = userId, Balance = balance });
     }
 
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("revealing")]
+    [InlineData("delivering")]
+    [InlineData("future")]
+    public async Task A_partial_week_cannot_claim_metrics_or_disclose_intermediate_counts(string status)
+    {
+        await fx.ClearAsync();
+        var week = new DateTime(2026, 2, 2, 0, 0, 0, DateTimeKind.Utc);
+        var jobs = Db().GetCollection<BsonDocument>("arena_reveal_jobs");
+        var metrics = Db().GetCollection<ArenaAiqiResultRecord>(AccountingMongoSetup.AiqiResultsCollectionName);
+        var runs = Db().GetCollection<ArenaMetricRunRecord>(AccountingMongoSetup.MetricRunsCollectionName);
+        var svc = new ArenaAiqiBatchService(Db(), NullLogger<ArenaAiqiBatchService>.Instance);
+        await SeedEventAsync("one", ArenaSourceEventType.Hit, week.AddDays(4));
+        if (status != "missing")
+        {
+            var job = new BsonDocument
+            {
+                { "WeekKey", "wk" }, { "State", status == "revealing" ? status : "completed" },
+                { "PublishedAtUtc", DateTime.UtcNow.AddDays(status == "future" ? 1 : -1) },
+            };
+            if (status == "delivering") job["Deliveries"] = new BsonArray();
+            await jobs.InsertOneAsync(job);
+        }
+        await svc.RunWeekAsync("2026-02-02", week, week.AddDays(7));
+        Assert.False(await metrics.Find(_ => true).AnyAsync());
+        Assert.False(await runs.Find(_ => true).AnyAsync());
+
+        await SeedEventAsync("two", ArenaSourceEventType.Miss, week.AddDays(4), -5);
+        await fx.PublishWeekAsync("wk");
+        await jobs.UpdateOneAsync(new BsonDocument("WeekKey", "wk"), Builders<BsonDocument>.Update.Unset("Deliveries"));
+        await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => svc.RunWeekAsync("2026-02-02", week, week.AddDays(7))));
+        var result = await metrics.Find(_ => true).SingleAsync();
+        Assert.Equal(2, result.ActiveUsers);
+        Assert.Equal(0.5, result.Aiqi);
+    }
+
+    [Fact]
+    public async Task Late_events_repair_the_original_metric_without_reissuing_packs()
+    {
+        await fx.ClearAsync();
+        var week = new DateTime(2026, 2, 2, 0, 0, 0, DateTimeKind.Utc);
+        var svc = new ArenaAiqiBatchService(Db(), NullLogger<ArenaAiqiBatchService>.Instance);
+        await SeedLedgerAsync("poor", 5);
+        await SeedTransactionAsync("poor", -30, week);
+        await SeedEventAsync("one", ArenaSourceEventType.Hit, week.AddDays(4));
+        await fx.PublishWeekAsync("wk");
+        await svc.RunWeekAsync("2026-02-02", week, week.AddDays(7));
+        await SeedLedgerAsync("another", 5);
+        await SeedEventAsync("two", ArenaSourceEventType.Miss, week.AddDays(4), -5);
+        await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => svc.RunWeekAsync("2026-02-02", week, week.AddDays(7))));
+        var result = await Db().GetCollection<ArenaAiqiResultRecord>(AccountingMongoSetup.AiqiResultsCollectionName)
+            .Find(_ => true).SingleAsync();
+        Assert.Equal(2, result.TotalAccusations);
+        Assert.Equal(0.5, result.Aiqi);
+        var tx = Db().GetCollection<UserPointsTransactionRecord>(AccountingMongoSetup.TransactionsCollectionName);
+        Assert.Equal("poor", (await tx.Find(t => t.Type == "warmup_pack").SingleAsync()).UserId);
+        Assert.Equal(1, await Db().GetCollection<ArenaNetflowResultRecord>(AccountingMongoSetup.NetflowResultsCollectionName)
+            .CountDocumentsAsync(_ => true));
+    }
+
     [Fact]
     public async Task RunWeekAsync_computes_success_rate_and_aiqi()
     {
@@ -61,6 +123,7 @@ public class ArenaAiqiBatchTests(AccountingIntegrationFixture fx)
         await SeedEventAsync("u1", ArenaSourceEventType.Hit, start.AddDays(2));
         await SeedEventAsync("u2", ArenaSourceEventType.Miss, start.AddDays(3), -5);
 
+        await fx.PublishWeekAsync("wk");
         var svc = new ArenaAiqiBatchService(Db(), NullLogger<ArenaAiqiBatchService>.Instance);
         await svc.RunWeekAsync("2026-02-02", start, end);
 
@@ -98,6 +161,7 @@ public class ArenaAiqiBatchTests(AccountingIntegrationFixture fx)
         var start = new DateTime(2026, 2, 2, 0, 0, 0, DateTimeKind.Utc);
         var end = start.AddDays(7);
         await SeedEventAsync("u1", ArenaSourceEventType.Hit, start.AddDays(1));
+        await fx.PublishWeekAsync("wk");
 
         var svc = new ArenaAiqiBatchService(Db(), NullLogger<ArenaAiqiBatchService>.Instance);
         await svc.RunWeekAsync("2026-02-02", start, end);
