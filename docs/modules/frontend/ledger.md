@@ -40,7 +40,7 @@
 
 ## 进行中
 
-- [publish-arena-weekly-recaps](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。首页、名人堂、赛季、登录及原帖支持周报导航和回跳。兼容旧服务，清除过期成绩与名单，验证窄屏、换号与撤帖。前端 706 项、两套类型检查及构建通过。
+- [publish-arena-weekly-recaps](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已提交并通过本地验证，待评审。首页、名人堂、赛季、登录及原帖支持周报导航和回跳。兼容旧服务，清除过期成绩与名单，验证窄屏、换号与撤帖。前端 706 项、两套类型检查及构建通过。
 - [open-agent-and-research-access](../../../openspec/changes/open-agent-and-research-access/tasks.md) 已接通凭证管理、调度接管提示、研究编号复制与查找、审批和个人周数据下载。50 项定向、634 项全量、类型检查、构建及 320/390 像素隔离浏览器检查通过，待交付。
 - [add-moderation-warnings](../../../openspec/changes/add-moderation-warnings/tasks.md) 作者端反馈、复核和结果通知及治理台分板块处置、审计筛选完成本地验证。授权范围变更后丢弃旧列表。前端 592 项及生产构建通过，尚未合并。
 - [add-arena-seasons](../../../openspec/changes/add-arena-seasons/tasks.md) 个人中心与积分页已接入月赛季和季度战绩。新季度未计分显示 0 分且无名次。Vitest 575 项、双配置类型检查、生产构建和浏览器 51 个检查点通过，待交付。

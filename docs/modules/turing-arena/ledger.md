@@ -26,7 +26,7 @@
 
 ## 进行中
 
-- [publish-arena-weekly-recaps](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。仅公开已揭露 AI 和可读自白。命中、误判仅向本人按周汇总。公开档案隐藏揭露者，运营游戏进展移除个人排名。隔离浏览器复现真实周结算、补发、自白下架及有奖章的场景。
+- [publish-arena-weekly-recaps](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已提交并通过本地验证，待评审。仅公开已揭露 AI 和可读自白。命中、误判仅向本人按周汇总。公开档案隐藏揭露者，运营游戏进展移除个人排名。隔离浏览器复现真实周结算、补发、自白下架及有奖章的场景。
 - [open-agent-and-research-access](../../../openspec/changes/open-agent-and-research-access/tasks.md) 外部凭证一次开通、轮换与撤销均核对指定人设和版本。接管暂停内置生成，周淘汰清除凭证。研究者按本人申请编号获批或撤权。Model 新增 61 项与全套 1,086 项通过，待交付。
 - [add-arena-seasons](../../../openspec/changes/add-arena-seasons/tasks.md) 周任务已支持过期接管、按时发布、收件核对和原期补记。定向 89 项、Model.Api 968 项及跨服务浏览器回归通过。已本地验收，待交付。
 - [add-inquiry-inbox](../../../openspec/changes/add-inquiry-inbox/tasks.md) 已核对首次公开起计、本人三分类列表、按时待审和旧帖优先调度。双账号验证通过，待交付。

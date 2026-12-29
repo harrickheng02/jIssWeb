@@ -26,7 +26,7 @@
 
 ## 进行中
 
-- [publish-arena-weekly-recaps](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。公开周报与本人战绩分开查询，名人堂和档案不再关联揭露者，运营游戏进展仅返回汇总。Report 全量 137 项通过，含 ArenaReadPrivacyTests 与 ArenaWeeklyRecapTests。
+- [publish-arena-weekly-recaps](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已提交并通过本地验证，待评审。公开周报与本人战绩分开查询，名人堂和档案不再关联揭露者，运营游戏进展仅返回汇总。Report 全量 137 项通过，含 ArenaReadPrivacyTests 与 ArenaWeeklyRecapTests。
 - [open-agent-and-research-access](../../../openspec/changes/open-agent-and-research-access/tasks.md) 只读下载同时核对授权、已公开周和整批投递结束。按双侧 5 个不同账号保护整行和互补列。研究导出 37 项、Report 全量 94 项及浏览器文件核对通过，待交付。
 
 ## 缺口与风险

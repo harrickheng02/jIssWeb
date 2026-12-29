@@ -14,6 +14,10 @@
 | `accounting` | Accounting.Api 积分结算、技能购买与库存 | [design.md](./accounting/design.md) | [ledger.md](./accounting/ledger.md) | 积分续跑、技能购买与库存、月赛季和季度归档已本地验证，待交付 |
 | `platform` | 共享层、Gateway/BFF、Docker、CI、OpenSpec/pm-plan 与开发流程 | [design.md](./platform/design.md) | [ledger.md](./platform/ledger.md) | 五项目回归、浏览器门禁与规划同步已归档，正在完善账本校验、外部接入与周报回归 |
 
+## V1.0 功能冻结
+
+2026-12-29 起，本批 11 项变更进入交付阶段。仅修复阻止验收或上线的问题。请按[交付清单](../development/V1-RELEASE.md)核对发布顺序、试运行和回退。候选代码已提交，合并和正式归档后再更新已交付范围。
+
 ## 2026-12-29 交接记录
 
 - PR #64、#65 分别隔离论坛测试依赖、优化热榜查询索引，沿用原有接口契约。PR #66–#79 的 14 个变更已按合并顺序归档。各模块的交付表链接到现行规范、合并提交和原始验证记录。

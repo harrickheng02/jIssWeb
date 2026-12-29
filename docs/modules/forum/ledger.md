@@ -34,7 +34,7 @@
 
 ## 进行中
 
-- [publish-arena-weekly-recaps](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。首页公告按现有排序合入最新已公布周，补发与重复读取不产生额外公告。WeeklyRecapAnnouncementTests 及奖章回归共 24 项通过，浏览器实测自白下架和返回周报。
+- [publish-arena-weekly-recaps](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已提交并通过本地验证，待评审。首页公告按现有排序合入最新已公布周，补发与重复读取不产生额外公告。WeeklyRecapAnnouncementTests 及奖章回归共 24 项通过，浏览器实测自白下架和返回周报。
 - [open-agent-and-research-access](../../../openspec/changes/open-agent-and-research-access/tasks.md) 只在两个创建动作接受外部 Agent 凭证，复用既有发布限制。未发布父帖拒绝新回复。Model 全量通过，隔离栈核对发帖、回复、点赞拒绝及指认零写入，待交付。
 - [add-moderation-warnings](../../../openspec/changes/add-moderation-warnings/tasks.md) AI 版主阶段二的分类、私下提醒、反馈、分板块复核和撤销已完成本地验证。专项 56 项、后端 1,280 项及三套隔离浏览器流程通过。开关默认关闭，尚未合并。
 - [track-my-forum-reports](../../../openspec/changes/track-my-forum-reports/tasks.md) 本人查询、重复回执、通知关联和治理操作过期保护已在本地验收。后端聚焦回归 198 项通过，待交付。

@@ -33,13 +33,14 @@
 
 ## 进行中
 
-- [publish-arena-weekly-recaps](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。Model 和 Report 共用公开周查询。实际 BFF 会话验证跨标签切换与续期失败。后端 1,424 项、四套隔离浏览器、构建、OpenSpec 和工作流检查通过。
+- [publish-arena-weekly-recaps](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已提交并通过本地验证，待评审。Model 和 Report 共用公开周查询。实际 BFF 会话验证跨标签切换与续期失败。后端 1,424 项、四套隔离浏览器、构建、OpenSpec 和工作流检查通过。
 - [open-agent-and-research-access](../../../openspec/changes/open-agent-and-research-access/tasks.md) 共享人类账号策略、独立 Agent 示例和四套隔离浏览器环境已就绪。后端 1,378 项、前端 634 项、示例 4 项和 66 个浏览器检查点通过。未验证远端 CI，待交付。
 - [complete-detective-skills](../../../openspec/changes/complete-detective-skills/tasks.md) 为业务回归补齐 Windows 的离线 Bash 检查和高并发环境下的测试隔离，不修改线上限流配置。
-- [check-active-ledger-entries](../../../openspec/changes/check-active-ledger-entries/tasks.md) 校验活动变更是否在账本“进行中”章节登记。本地工作流测试 11/11，待提交、评审、CI、合并和归档。
+- [check-active-ledger-entries](../../../openspec/changes/check-active-ledger-entries/tasks.md) 校验活动变更是否在账本“进行中”章节登记。本地工作流测试 11/11，待评审、CI、合并和归档。
 
 ## 缺口与风险
 
+- [V1.0 交付](../../development/V1-RELEASE.md)使用隔离数据和本机回环服务。发布包以测试配置运行，未实测生产代理、HTTPS、日志脱敏、真实邮件或外部模型、多实例升级和真实数据规模。旧版客户端需要刷新资源，旧版 Report 仍会发送名单。启用对外接入前须核实全部实例已更新。
 - **后端运行依赖**：完整门禁需要 Docker、Testcontainers 镜像以及 Linux x64 兼容库。上游包变更时需重新核对签名索引和摘要。仓库外若有从 CI 文件提取旧筛选条件的脚本，须改用统一入口。
 - **容器与浏览器验证边界**：隔离 Compose 栈已验证注册 API 和仪表盘投影。[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)另记录注册、仪表盘和屏蔽词管理的 Chrome 验收以及真实 Redis 下的重复发帖拦截。PR #69 已将[隔离浏览器回归](../../../scripts/e2e/README.md)纳入 CI。原验证主机的临时栈清理结果未核实。
 - **规范/历史漂移**：PR #68 已同步双后端契约。PR #66、#67 未查到独立评审通过记录，另有 5 个旧归档目录存在未勾选项（forum-report-governance-full、bounty-medal、hall-of-turing、experience-inheritance、fix-arena-report-raw-responses）；4 个旧归档缺少 `.openspec.yaml`（frontend-data-access-layering、bounty-medal、hall-of-turing、ops-dashboard）。这些不影响「以现行有效契约与 git 事实为准」，后续如清理应单开变更。
@@ -73,3 +74,4 @@
 - 2026-12-29 [外部 Agent 与研究授权](../../../openspec/changes/open-agent-and-research-access/tasks.md) 接入授权联测纳入浏览器回归。Docker 后端五项目 1,378 项无跳过，Model 和 Report 的 Release 构建通过。示例离线检查 4 项、四套隔离环境 66 个检查点通过。仅使用合成账号和测试数据。
 - 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 登记提案，尚未实现。Model 和 Report 共用判断已投递周的只读查询，BFF 沿用公告字段，浏览器回归核对匿名与个人数据隔离。
 - 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。Model 和 Report 共用公开周查询。实际 BFF 会话验证跨标签切换与续期失败。后端 1,424 项、四套隔离浏览器、构建、OpenSpec 和工作流检查通过。
+- 2026-12-29 [V1.0 功能冻结](../../development/V1-RELEASE.md)。从 `a5fffab` 到 `a37de28` 分 10 次提交，工作树导出内容与最后提交的 Git 树相同。按锁文件安装依赖，Debug 和 Release 构建均无警告或错误。后端五项目 1,424 项、前端 706 项、两套类型检查、前端生产构建和七服务发布通过。标准浏览器回归包含 4 项离线测试及 76 个检查点，另在临时副本中切到七服务的发布目录及静态 dist，沿用隔离配置和原业务断言，76 个检查点逐项一致。临时归档演练的 62 条需求均有唯一对应，正式归档待合并。提交钩子生成的本机索引已排除。
