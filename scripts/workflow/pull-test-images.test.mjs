@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { runTestBash } from './bash-fixture.mjs'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 // Only shell builtins are reachable. Trace commands on fd 3, separately from Docker output.
 function run(group, cached, ...results) {
-  const result = spawnSync('/bin/bash', ['-c', `
+  const result = runTestBash(`
     exec 3>&1
     sleep() { echo "sleep $*" >&3; }
     timeout() { shift 2; "$@"; }
@@ -23,8 +23,8 @@ function run(group, cached, ...results) {
       return 17
     }
     source scripts/workflow/pull-test-images.sh "$1"
-  `, 'test', group], {
-    encoding: 'utf8', env: { PATH: '/nonexistent', CACHED: cached }, input: results.join('\n') + '\n',
+  `, ['test', group], {
+    env: { PATH: '/nonexistent', CACHED: cached }, input: results.join('\n') + '\n',
   })
   assert.doesNotMatch(result.stdout + result.stderr, /synthetic-secret/)
   return result

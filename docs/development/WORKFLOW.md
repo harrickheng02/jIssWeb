@@ -70,7 +70,7 @@
 ### 4.2 提案（`/opsx:propose`）
 
 1. 创建或更新 `openspec/changes/<change>/`：`proposal.md`（含非目标）、`design.md`、行为 delta `specs/<capability>/spec.md`、`tasks.md`。
-2. 在受影响模块 `ledger.md` 的「进行中」登记 change、范围与当前事实。提案阶段只算「提出」，不算实现完成。
+2. 在受影响模块 `ledger.md` 的「进行中」章节登记完整变更目录名、范围与当前事实。可以使用普通文本、行内代码或链接。历史提及和围栏代码示例不算登记。提案阶段只算「提出」，不算实现完成。
 3. 若会改变模块边界、数据所有权、并发或性能约束，同一变更内更新对应 `design.md`。
 4. `tasks.md` 必须包含：回归测试、验证命令/结果记录、账本更新、审查、PR、合并后的归档与 pm-plan 同步。任务粒度和证据要求见 `openspec/config.yaml` 与模板。
 
