@@ -12,7 +12,7 @@
 ## 2. 交付
 
 - [x] 2.1 提交本地改动。
-- [ ] 2.2 提交 PR 和验证证据。
+- [x] 2.2 提交 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 和验证证据。
 - [ ] 2.3 核对 CI 与评审结果。
 - [ ] 2.4 合并至 master。
 - [ ] 2.5 合并后归档、同步现行规范与模块账本，核对 pm-plan 和 Issue。
