@@ -13,6 +13,10 @@
 
 ## 2. 交付
 
-- [ ] 2.1 提交并创建 PR。
-- [ ] 2.2 四项 CI 通过后合并。
-- [ ] 2.3 归档、同步规范和长期规划。
+- [x] 2.1 提交并创建 PR。
+- [x] 2.2 四项 CI 通过后合并。
+- [x] 2.3 归档、同步规范和长期规划。
+
+## 2026-12-29 归档核对
+
+[PR #77](https://github.com/harrickheng02/jIssWeb/pull/77) 已合并至 `master`（`573e9a7`），GitHub 检查通过 4/4。已补录本地规划，[长期事项 #18](https://github.com/harrickheng02/jIssWeb/issues/18) 保持开放，未推送远端。

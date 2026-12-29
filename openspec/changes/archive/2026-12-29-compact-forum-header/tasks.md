@@ -7,9 +7,9 @@
 
 ## 2. 交付
 
-- [ ] 2.1 提交与 PR。
-- [ ] 2.2 CI 通过后合并主线。
-- [ ] 2.3 归档、同步账本并核对规划。
+- [x] 2.1 提交与 PR。
+- [x] 2.2 CI 通过后合并主线。
+- [x] 2.3 归档、同步账本并核对规划。
 
 ## 验证记录
 
@@ -17,3 +17,7 @@
 - `cd frontend` 后运行 `npx vue-tsc --noEmit -p tsconfig.app.json`、`npx vue-tsc --noEmit -p tsconfig.json`、`npm test` 211/211、`npm run build -- --manifest`。组件覆盖检查在实验中删除 ElTable 或 ElLoading 均会失败。
 - `node scripts/workflow/measure-home.mjs <前一版产物> <本版产物>`。前版来自 54465ca，之后 #72 仅改变 CI。相同构建条件，首页 JS gzip 362764→246331 字节，CSS 51515→51639，合计 414279→297970，减少约 28.1%。文件数 24→25，最大 JS 块约 392 kB，未调整警告阈值。未宣称真实网络提速。
 - Chromium 打开两版生产构建，在 390、1370 宽度以受控 API 验证注册开关、名额、管理员区间查询和周报故障隔离。注册页关闭和余量截图 4 组逐字节相同。新构建复测换帖、过期删除确认及举报分页通过。触屏测试使用 Chromium 模拟设备，未覆盖所有真机浏览器。
+
+## 2026-12-29 归档核对
+
+[PR #73](https://github.com/harrickheng02/jIssWeb/pull/73) 已合并至 `master`（`dbf713e`），GitHub 检查通过 4/4。已核对规划，无需变更产品事项状态。

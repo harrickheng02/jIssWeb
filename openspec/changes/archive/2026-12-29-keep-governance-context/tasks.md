@@ -8,9 +8,9 @@
 
 ## 2. 交付
 
-- [ ] 2.1 提交并建立 PR。
-- [ ] 2.2 CI 检查通过后合并主线。
-- [ ] 2.3 归档并同步规范、账本和 #18 规划。
+- [x] 2.1 提交并建立 PR。
+- [x] 2.2 CI 检查通过后合并主线。
+- [x] 2.3 归档并同步规范、账本和 #18 规划。
 
 ## 验证记录
 
@@ -18,3 +18,7 @@
 - `cd frontend` 后运行 `npx vue-tsc --noEmit -p tsconfig.app.json`、`npx vue-tsc --noEmit -p tsconfig.json`、`npm test` 194/194、`npm run build` 全部通过。仍有已有的单块超过 500 kB 提示。
 - Chromium 控制响应顺序。A 帖迟到时只展示 B 正文和回复，定位同帖回复仍保留输入，切帖再确认删除未发请求。21 条举报处置末条时请求页码顺序 1、2、2、1，回到剩余 20 条；从队列删除目标时携带原举报编号，留在队列且只刷新一次。无页面异常。
 - `CHROMIUM_PATH=/usr/bin/chromium node scripts/e2e/forum.mjs` 双账号真实本地服务复验注册、发帖、趋势、举报、置顶、处置、审计 CSV、区间统计与两个退出入口。未修改后端接口、权限或真实业务数据。
+
+## 2026-12-29 归档核对
+
+[PR #70](https://github.com/harrickheng02/jIssWeb/pull/70) 已合并至 `master`（`5e42b6b`），GitHub 检查通过 4/4。已补录本地规划，[长期事项 #18](https://github.com/harrickheng02/jIssWeb/issues/18) 保持开放，未推送远端。

@@ -10,6 +10,10 @@
 
 ## 2. 交付
 
-- [ ] 2.1 提交并创建 PR。
-- [ ] 2.2 四项检查通过后合并。
-- [ ] 2.3 归档并同步长期治理规划。
+- [x] 2.1 提交并创建 PR。
+- [x] 2.2 四项检查通过后合并。
+- [x] 2.3 归档并同步长期治理规划。
+
+## 2026-12-29 归档核对
+
+[PR #79](https://github.com/harrickheng02/jIssWeb/pull/79) 已合并至 `master`（`a5fffab`），GitHub 检查通过 4/4。已补录本地规划，[长期事项 #18](https://github.com/harrickheng02/jIssWeb/issues/18) 保持开放，未推送远端。

@@ -8,12 +8,13 @@
 
 ## 集成与归档
 
-- [ ] 2.1 提交本地变更。
-- [ ] 2.2 推送并开 PR。
-- [ ] 2.3 确认必需 CI 与评审完成。
-- [ ] 2.4 合并到 master。
-- [ ] 2.5 归档并同步现行规范与账本。
-- [ ] 2.6 核对 pm-plan 与 Issue 同步范围，长期 #18 保持开放。
+- [x] 2.1 提交本地变更。
+- [x] 2.2 推送并开 PR。
+- [x] 2.3 核对必需 CI 结果。
+- [ ] 2.3a 核对独立评审通过记录。
+- [x] 2.4 合并到 master。
+- [x] 2.5 归档并同步现行规范与账本。
+- [x] 2.6 核对 pm-plan 与 Issue 同步范围，长期 #18 保持开放。
 
 ## 验证记录
 
@@ -26,3 +27,7 @@
 - 自查 delta 的三组场景，对照队列状态、治理面板与回归测试，未变更生产 API、权限、CSV、举报处置或处罚语义，无规格偏差。`openspec validate fix-report-queue-consistency --strict`、`npm run workflow:check` 和 `npm run workflow:test` 通过，6 个模块、1 个进行中变更、380 条链接、7 项文档测试。
 - 前端目录运行 `npx vue-tsc --noEmit -p tsconfig.json`、`npx vue-tsc --noEmit -p tsconfig.app.json`、`npm test` 和 `npm run build` 通过。24 个文件 133/133 项通过，Vite 有既有分包体积提示。
 - `dotnet build backend/src/JIssWeb.sln` 和 `dotnet build backend/tests/JIssWeb.Report.Api.Tests` 通过。按基线 CI 执行 `dotnet test --no-build`，Model 筛选 371/371、User 48/48、Report 55/55，均无跳过。未运行全部历史套件。
+
+## 2026-12-29 归档核对
+
+[PR #66](https://github.com/harrickheng02/jIssWeb/pull/66) 已合并至 `master`（`8be5b09`），GitHub 检查通过 3/3。未查到独立评审通过记录，保留该项待核实。已补录本地规划，[长期事项 #18](https://github.com/harrickheng02/jIssWeb/issues/18) 保持开放，未推送远端。

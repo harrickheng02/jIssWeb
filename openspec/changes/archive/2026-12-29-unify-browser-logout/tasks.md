@@ -8,9 +8,9 @@
 
 - [x] 2.1 验证前端类型、单元测试、生产构建及真实本地浏览器流程。
 - [x] 2.2 对照场景、非目标、模块账本、规范与测试审查。
-- [ ] 2.3 提交并创建 PR。
-- [ ] 2.4 CI 通过后合并主线。
-- [ ] 2.5 合并后归档、同步账本并核实 pm-plan 是否需要更新。
+- [x] 2.3 提交并创建 PR。
+- [x] 2.4 CI 通过后合并主线。
+- [x] 2.5 合并后归档、同步账本并核实 pm-plan 是否需要更新。
 
 ## 验证记录
 
@@ -18,3 +18,7 @@
 - `JISS_TRENDING_BENCH=1 bash scripts/workflow/test-backend.sh` 本机复跑，Model 546、User 48、Report 55、Accounting 28、BFF 34，共 711 通过，0 跳过。首次并行测试曾在 Redis 容器分配端口时冲突，错开浏览器栈后通过。
 - `cd frontend` 后运行 `npx vue-tsc --noEmit -p tsconfig.app.json`、`npx vue-tsc --noEmit -p tsconfig.json`、`npm test` 和 `npm run build`。两次类型检查、164 项 Vitest 和生产构建通过。保留既有大包提示。
 - `node --test scripts/e2e/stack.test.mjs` 2 项通过。`CHROMIUM_PATH=/usr/bin/chromium npm test --prefix scripts/e2e` 使用两个合成账户，覆盖邮箱验证、发帖、趋势、举报、关闭全部标签后恢复治理页、受理与处置、置顶、审计 CSV、区间报表、两种退出与另一标签页。未连接生产服务、外部邮件和 CAPTCHA。
+
+## 2026-12-29 归档核对
+
+[PR #69](https://github.com/harrickheng02/jIssWeb/pull/69) 已合并至 `master`（`205029f`），GitHub 检查通过 4/4。已核对规划，无需变更产品事项状态。

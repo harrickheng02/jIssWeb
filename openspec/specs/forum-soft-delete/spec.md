@@ -1,9 +1,7 @@
 ## Purpose
 
 规定作者与版主删除帖子及回复时的权限和软删除行为，说明作者永久删除零互动帖子的条件、后台定时清理策略，以及旧数据状态字段的迁移方式。
-
 ## Requirements
-
 ### Requirement: Moderator post delete is soft delete
 
 When a moderator deletes a post via the moderation API, the system SHALL set the post's `State` to `"deleted"` and record `DeletedAtUtc` and `DeletedBySub`, rather than removing the document from the database. The post SHALL NOT appear in any public-facing endpoint after soft deletion. Moderators and administrators SHALL see the full post content with a clear `State: "deleted"` indicator via moderation endpoints.
@@ -54,7 +52,7 @@ The system SHALL expose `DELETE /api/forum/posts/{postId}` for authenticated cli
 
 ### Requirement: Author self-delete reply (soft delete)
 
-The system SHALL expose `DELETE /api/forum/posts/{postId}/replies/{replyId}` for authenticated clients to soft-delete their own reply. Only the JWT `sub` matching the reply's `AuthorSubId` MAY perform this operation. The reply `State` SHALL be set to `"deleted"`, `DeletedAtUtc` and `DeletedBySub` SHALL be recorded, and the parent post `CommentCount` SHALL be decremented by 1.
+The system SHALL expose `DELETE /api/forum/posts/{postId}/replies/{replyId}` for authenticated clients to soft-delete their own reply. Only the JWT `sub` matching the reply's `AuthorSubId` MAY perform this operation. The reply `State` SHALL be set to `"deleted"`, `DeletedAtUtc` and `DeletedBySub` SHALL be recorded, and the parent post `CommentCount` SHALL be decremented once only if the removed reply was public, without going below zero.
 
 #### Scenario: Author self-deletes own reply
 
@@ -63,8 +61,13 @@ The system SHALL expose `DELETE /api/forum/posts/{postId}/replies/{replyId}` for
 
 #### Scenario: Non-author reply self-delete rejected
 
-- **WHEN** an authenticated client whose `sub` does NOT match the reply's `AuthorSubId` sends DELETE
+- **WHEN** an authenticated client without moderation privileges whose `sub` does NOT match the reply's `AuthorSubId` sends DELETE
 - **THEN** the response SHALL be 403 with error code `FORBIDDEN`
+
+#### Scenario: Author removes a pending reply
+
+- **WHEN** an author removes a pending reply on a post with other public replies
+- **THEN** the response SHALL be 200 and the public comment count SHALL remain unchanged
 
 ### Requirement: Author permanent hard-delete of zero-engagement self-deleted post
 
@@ -94,10 +97,20 @@ When a moderator deletes a reply via the moderation API, the system SHALL set th
 - **WHEN** a reply's `State` is `"deleted"`
 - **THEN** `GET /api/forum/posts/{postId}/replies` SHALL NOT include that reply
 
-#### Scenario: Soft-deleted reply count not adjusted retroactively
+#### Scenario: Only a public reply contributes to the count
 
 - **WHEN** a reply is soft-deleted
-- **THEN** the parent post's `CommentCount` SHALL be decremented by 1 to reflect the removal (consistent with previous hard-delete behavior)
+- **THEN** the parent post's `CommentCount` SHALL be decremented once only when the removed version was public and the count was positive
+
+#### Scenario: Repeated or concurrent deletion
+
+- **WHEN** one authorized author or moderator has already removed the reply
+- **THEN** a later deletion SHALL return 404 with no second decrement or second moderation audit
+
+#### Scenario: Pending counter adjustment
+
+- **WHEN** an authorized owner or moderator deletes a reply with a pending review counter adjustment
+- **THEN** the service SHALL refuse the change with 409 `TARGET_BUSY` until the adjustment is settled
 
 ### Requirement: Automated hard-delete cleanup
 

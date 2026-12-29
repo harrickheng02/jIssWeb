@@ -1,9 +1,7 @@
 ## Purpose
 
 本规范为 `forum-blocked-word-local-only` 能力的归档基线，汇总历次 OpenSpec 变更产出的 4 条需求及其验收场景（Scenario），作为后续变更的 MODIFIED / ADDED delta 的合并目标。
-
 ## Requirements
-
 ### Requirement: Local-only blocked content storage
 
 When blocked-word handling is `local`, the system SHALL NOT persist matched post or reply body content in the Model service database. The authenticated client SHALL store the full content in browser `localStorage`, scoped by JWT `sub`, and SHALL merge that content into the author's forum views on the same browser only.
@@ -75,3 +73,23 @@ Local-only posts and replies SHALL NOT participate in server-side search, notifi
 
 - **WHEN** a post or reply is handled as local-only due to blocked words
 - **THEN** the API success message SHALL NOT reference blocked words or moderation
+
+### Requirement: Local posts follow the active author session
+
+The forum home feed and editor SHALL scope local-only posts to the current author throughout an account change.
+
+#### Scenario: Leave a session with merged posts
+
+- **WHEN** a member signs out or switches accounts while viewing merged local and public posts
+- **THEN** the old author's items SHALL disappear before the replacement feed completes
+- **AND** previous results MUST NOT replace the new feed, remove the original stored items or change server totals
+
+#### Scenario: A local post creation finishes in another session
+
+- **WHEN** a pending local-only response arrives after the author session ends
+- **THEN** it MUST NOT store the submitted content in either account, affect the current editor or navigate away
+
+#### Scenario: Same author renews credentials
+
+- **WHEN** an access token renews without changing the session
+- **THEN** the editor SHALL keep its content and a valid local-only response SHALL use the submitted values
