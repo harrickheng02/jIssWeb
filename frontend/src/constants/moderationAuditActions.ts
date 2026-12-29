@@ -18,6 +18,8 @@ export const MODERATION_AUDIT_ACTION_OPTIONS: Array<{ value: ModerationAuditActi
   { value: 'user.warn', label: '账号警告' },
   { value: 'user.mute', label: '账号禁言' },
   { value: 'user.unmute', label: '解除禁言' },
+  { value: 'reminder.uphold', label: '维持交流提醒' },
+  { value: 'reminder.withdraw', label: '撤销交流提醒' },
   { value: 'report.acknowledge', label: '标记举报已受理' },
   { value: 'report.resolve', label: '结案举报' },
   { value: 'report.reject', label: '驳回举报' },

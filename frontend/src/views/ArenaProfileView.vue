@@ -18,13 +18,18 @@ const error = ref<string | null>(null)
 
 const trend = ref<AiqiTrendPointDto[]>([])
 
+let requestId = 0
+
 async function loadProfile() {
+  const current = ++requestId
+  const id = props.personaId
   loading.value = true
   notFound.value = false
   error.value = null
   try {
-    const res = await getArenaProfile(props.personaId)
-    if (res.success && res.data) {
+    const res = await getArenaProfile(id)
+    if (current !== requestId) return
+    if (res.success && res.data?.personaId === id) {
       profile.value = res.data
     } else if (!res.success && res.code === 'NOT_FOUND') {
       profile.value = null
@@ -34,10 +39,11 @@ async function loadProfile() {
       error.value = res.message ?? '档案加载失败'
     }
   } catch {
+    if (current !== requestId) return
     profile.value = null
     error.value = '档案加载失败'
   } finally {
-    loading.value = false
+    if (current === requestId) loading.value = false
   }
 }
 
@@ -236,6 +242,7 @@ const trendGeometry = computed(() => {
 
 <style scoped>
 .profile-page {
+  overflow-wrap: anywhere;
   max-width: var(--container-max);
   margin: 0 auto;
   padding: var(--space-lg) var(--space-md);
@@ -371,6 +378,11 @@ const trendGeometry = computed(() => {
   flex-direction: column;
   gap: var(--space-xs);
   min-width: 0;
+}
+
+@media (max-width: 600px) {
+  .timeline-item { flex-direction: column; }
+  .timeline-when { width: auto; }
 }
 
 .badge-confession {

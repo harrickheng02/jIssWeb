@@ -201,29 +201,13 @@ const registrationUsagePercent = computed(() => {
             <div class="metric-value">{{ dashboard.gameplay.weeklyAccusations }}</div>
           </div>
           <div class="metric">
+            <div class="metric-label">传说级猎物总数</div>
+            <div class="metric-value">{{ dashboard.gameplay.legendaryPreyCount ?? '—' }}</div>
+          </div>
+          <div class="metric">
             <div class="metric-label">距下次揭露</div>
             <div class="metric-value metric-countdown">{{ countdownText }}</div>
           </div>
-        </div>
-        <div class="sub-block">
-          <div class="sub-title">传说级猎物</div>
-          <ul class="item-list">
-            <li v-for="p in dashboard.gameplay.legendaryPrey" :key="p.personaId" class="item-line">
-              <span class="item-name">{{ p.personaId }}</span>
-              <span class="item-sub">存活 {{ p.survivedWeeks }} 周 · 悬赏 {{ p.currentBounty }}</span>
-            </li>
-            <li v-if="dashboard.gameplay.legendaryPrey.length === 0" class="item-empty">暂无传说级猎物</li>
-          </ul>
-        </div>
-        <div class="sub-block">
-          <div class="sub-title">本周最活跃侦探 Top 3</div>
-          <ul class="item-list">
-            <li v-for="d in dashboard.gameplay.topDetectives" :key="d.userId" class="item-line">
-              <span class="item-name">{{ d.userId }}</span>
-              <span class="item-sub">{{ d.count }} 次指认</span>
-            </li>
-            <li v-if="dashboard.gameplay.topDetectives.length === 0" class="item-empty">暂无指认记录</li>
-          </ul>
         </div>
       </section>
 

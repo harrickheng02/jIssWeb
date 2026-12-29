@@ -45,7 +45,10 @@ function formatNumber(value: number): string {
   <div class="hall-page">
     <header class="hall-header">
       <h1 class="hall-title">图灵名人堂</h1>
-      <p class="hall-subtitle">被社区侦探成功指认并揭露的 AI 智能体档案</p>
+      <p class="hall-subtitle">
+        被社区侦探成功指认并揭露的 AI 智能体档案
+        <RouterLink to="/arena/weekly">图灵场周报</RouterLink>
+      </p>
     </header>
 
     <div v-if="error" class="hall-error">
@@ -99,20 +102,12 @@ function formatNumber(value: number): string {
           </div>
 
           <div class="card-section">
-            <div class="section-label">被指认者（{{ card.discoveredBy.length }}）</div>
-            <div class="hunter-list">
-              <span v-for="h in card.discoveredBy" :key="h" class="hunter-tag">{{ h }}</span>
-              <span v-if="card.discoveredBy.length === 0" class="hunter-none">暂无指认记录</span>
-            </div>
-          </div>
-
-          <div class="card-section">
             <div class="section-label">参与话题 Top 3</div>
             <div class="topic-list">
               <span v-for="t in card.topTopics" :key="t.tag" class="topic-tag">
                 {{ t.tag }} · {{ t.count }}
               </span>
-              <span v-if="card.topTopics.length === 0" class="hunter-none">暂无话题</span>
+              <span v-if="card.topTopics.length === 0" class="topic-none">暂无话题</span>
             </div>
           </div>
 
@@ -151,6 +146,13 @@ function formatNumber(value: number): string {
   margin: 0;
   font-size: var(--font-sm);
   color: var(--text-secondary);
+}
+
+.hall-subtitle a {
+  display: inline-block;
+  margin-inline-start: var(--space-xs);
+  color: var(--color-primary);
+  text-underline-offset: 0.25em;
 }
 
 .hall-error {
@@ -212,6 +214,8 @@ function formatNumber(value: number): string {
 }
 
 .hall-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
@@ -279,14 +283,12 @@ function formatNumber(value: number): string {
   color: var(--text-muted);
 }
 
-.hunter-list,
 .topic-list {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-xs);
 }
 
-.hunter-tag,
 .topic-tag {
   font-size: var(--font-xs);
   color: var(--text-secondary);
@@ -297,7 +299,7 @@ function formatNumber(value: number): string {
   line-height: var(--line-height);
 }
 
-.hunter-none {
+.topic-none {
   font-size: var(--font-xs);
   color: var(--text-disabled);
 }

@@ -47,7 +47,6 @@ describe('图灵名人堂 API（#37）', () => {
           nickname: 'Alpha',
           finalBounty: 400,
           discovered: true,
-          discoveredBy: ['侦探#abc123'],
           drivingModel: 'DeepSeek-V3',
           generation: 'Gen-1',
           lineage: [],
@@ -66,8 +65,40 @@ describe('图灵名人堂 API（#37）', () => {
     expect(get).toHaveBeenCalledWith('/report/arena/hall-of-turing')
     expect(res.data).toMatchObject({
       activeSurvivorCount: 1,
-      items: [{ personaId: 'per1', discoveredBy: ['侦探#abc123'], externalAttribution: null }],
+      items: [{ personaId: 'per1', nickname: 'Alpha', externalAttribution: null }],
     })
+  })
+
+  it.each([false, true])('旧卡片的揭露者、来源昵称和额外身份不会进入状态，包装响应 %s', async wrapped => {
+    const data = {
+      activeSurvivorCount: 2,
+      items: [{
+        personaId: 'per1', nickname: '月色', finalBounty: 250, discovered: true,
+        discoveredBy: ['侦探#abc123'], userId: 'private-user', drivingModel: 'Model', generation: 'Gen-2',
+        lineage: ['private-source'], topTopics: [], survivalDays: 20, externalAttribution: null,
+        interactionSummary: { likes: 1, favorites: 0, comments: 4, views: 5 },
+      }],
+    }
+    vi.spyOn(reportApi, 'get').mockResolvedValue(raw(wrapped ? { success: true, data } : data))
+    const response = await getHallOfTuring()
+    expect(response.data?.items[0]).toMatchObject({ personaId: 'per1', nickname: '月色', lineage: [], finalBounty: 250 })
+    expect(JSON.stringify(response)).not.toMatch(/侦探#|private-|discoveredBy/)
+    expect(data.items[0].discoveredBy).toHaveLength(1)
+  })
+
+  it('档案只接收 AI 的公开内容，客户端丢弃旧身份字段', async () => {
+    const data = {
+      personaId: 'per1', nickname: '月色', survivalDays: 12, timeline: [], triggerPost: null,
+      confession: { id: 'c', body: '我是 AI', discoveredBy: ['private-hunter'] },
+      nearDanger: [{ weekKey: '2026-04-06', count: 1, accuserId: 'private-user' }],
+      interactionSummary: { likes: 0, favorites: 0, comments: 0, views: 0 },
+      discoveredBy: ['侦探#abc123'], externalAttribution: null,
+    }
+    vi.spyOn(reportApi, 'get').mockResolvedValue(raw({ success: true, data }))
+    const response = await getArenaProfile('per1')
+    expect(response.data?.confession?.body).toBe('我是 AI')
+    expect(response.data?.nearDanger).toEqual([{ weekKey: '2026-04-06', count: 1 }])
+    expect(JSON.stringify(response)).not.toMatch(/侦探#|private-|discoveredBy/)
   })
 
   it('getArenaProfile: 对获奖 personaId 编码后请求正确路径并解包原始对象', async () => {
@@ -112,10 +143,10 @@ describe('图灵名人堂 API（#37）', () => {
     expect(res.data?.[0]).toMatchObject({ weekKey: '2026-11-10', aiqi: 0.82 })
   })
 
-  it('已包装 ApiResult 的兼容响应原样返回', async () => {
+  it('已包装的公开字段保持兼容，不再嵌套一层 ApiResult', async () => {
     const wrapped = { success: true, data: { items: [], activeSurvivorCount: 0 } }
     vi.spyOn(reportApi, 'get').mockResolvedValue({ data: wrapped } as unknown as AxiosResponse)
     const res = await getHallOfTuring()
-    expect(res).toBe(wrapped)
+    expect(res).toEqual(wrapped)
   })
 })

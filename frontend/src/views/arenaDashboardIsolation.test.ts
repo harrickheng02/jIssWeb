@@ -14,7 +14,7 @@ const aggregate = {
   data: {
     systemHealth: { llmProfiles: [], pendingReveal: [] },
     economy: { netFlowRatioPct: 0, aiqi: 0 },
-    gameplay: { nextRevealAtUtc: '2026-11-20T14:00:00Z', legendaryPrey: [], topDetectives: [] },
+    gameplay: { nextRevealAtUtc: '2026-11-20T14:00:00Z', weeklyAccusations: 19, legendaryPreyCount: 7 },
     queue: { pendingReports: [], agentAlerts: [] },
     community: { weeklyPostsTotal: 13 },
   },
@@ -65,6 +65,18 @@ async function queryDates(root: HTMLElement) {
 }
 
 describe('仪表盘周报与管理员日期统计相互独立', () => {
+  it.each(['admin', 'moderator'] as const)('%s 游戏进展只有汇总，旧名单也不渲染', async role => {
+    weekly.mockResolvedValueOnce({ success: true, data: { ...aggregate.data, gameplay: {
+      ...aggregate.data.gameplay, topDetectives: [{ userId: 'private-player', count: 5 }],
+      legendaryPrey: [{ personaId: 'private-target', survivedWeeks: 9, currentBounty: 500 }],
+    } } })
+    const root = await mount(role)
+    const panel = [...root.querySelectorAll('section')].find(el => el.querySelector('h2')?.textContent === '游戏进展')!
+    expect(panel.textContent).toContain('本周指认次数19')
+    expect(panel.textContent).toContain('传说级猎物总数7')
+    expect(panel.textContent).not.toMatch(/private-|最活跃侦探|次指认|Top 3/)
+  })
+
   it('周报首次返回 500 时仍允许管理员按日期查询', async () => {
     weekly.mockRejectedValueOnce(failed(500))
     const root = await mount()
