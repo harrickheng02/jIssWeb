@@ -52,6 +52,22 @@ public class ArenaRevealScheduleTests
         Assert.Equal(currentWeek, AddDays(weekKey, 7));
     }
 
+    [Theory]
+    [InlineData("2026-06-08T05:00:00Z", "2026-05-25")]
+    [InlineData("2026-06-12T13:59:59.999Z", "2026-05-25")]
+    [InlineData("2026-06-12T14:00:00Z", "2026-06-01")]
+    [InlineData("2026-06-14T18:00:00Z", "2026-06-01")]
+    [InlineData("2027-01-01T13:59:59Z", "2026-12-14")]
+    [InlineData("2027-01-01T14:00:00Z", "2026-12-21")]
+    public void Startup_only_includes_weeks_whose_Friday_reveal_has_arrived(string instant, string latest)
+    {
+        var periods = ArenaRevealSchedule.DueWeeks(DateTimeOffset.Parse(instant), 22, Tz, 12);
+        Assert.Equal(12, periods.Count);
+        Assert.Equal(latest, periods[^1]);
+        Assert.Equal(AddDays(latest, -77), periods[0]);
+        Assert.True(periods.SequenceEqual(periods.Distinct().Order()));
+    }
+
     private static string AddDays(string yyyymmdd, int days)
     {
         var d = DateTime.ParseExact(yyyymmdd, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);

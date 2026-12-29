@@ -1,0 +1,103 @@
+using JIssWeb.Model.Api.Models;
+using JIssWeb.Model.Api.Mongo;
+using JIssWeb.Model.Api.Services;
+using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using static JIssWeb.Model.Api.Tests.DiscussionReminderFixture;
+
+namespace JIssWeb.Model.Api.Tests;
+
+[Collection("DiscussionReminders")]
+public class DiscussionReminderDeliveryTests(DiscussionReminderFixture fx)
+{
+    private DiscussionReminderDelivery Delivery => fx.Factory.Services.GetRequiredService<DiscussionReminderDelivery>();
+
+    [Fact]
+    public async Task An_outage_does_not_block_publication_and_concurrent_retries_keep_a_single_read_receipt()
+    {
+        var op = NewId();
+        var writer = NewId();
+        string postId, replyId;
+        await fx.Validate(ForumMongoSetup.NotificationsCollectionName, new("Type", new BsonDocument("$ne", "DiscussionReminder")));
+        try
+        {
+            postId = await fx.Post(op);
+            var reply = await fx.Send(writer, $"/api/forum/posts/{postId}/replies", new { body = "回复" });
+            replyId = reply.GetProperty("id").GetString()!;
+            Assert.False(await fx.Notices.Find(n => n.Type == "DiscussionReminder" && n.PostId == postId).AnyAsync());
+        }
+        finally { await fx.Validate(ForumMongoSetup.NotificationsCollectionName, new()); }
+
+        var pending = (await fx.Replies.Find(r => r.Id == replyId).SingleAsync()).Reminder;
+        Assert.True(pending!.Pending);
+        await Task.WhenAll(Delivery.RunOnceAsync(), Delivery.RunOnceAsync());
+        Assert.Equal(postId, (await fx.Notice(op)).PostId);
+        var notice = await fx.Notice(writer);
+        Assert.Equal(replyId, notice.Reminder!.ReplyId);
+        Assert.False((await fx.Posts.Find(p => p.Id == postId).SingleAsync()).Reminder!.Pending);
+        Assert.False((await fx.Replies.Find(r => r.Id == replyId).SingleAsync()).Reminder!.Pending);
+
+        // Simulate a restart after the insert but before acknowledging the outbox.
+        var readAt = DateTime.UnixEpoch.AddDays(1);
+        await fx.Notices.UpdateOneAsync(n => n.Id == notice.Id, Builders<InAppNotificationRecord>.Update.Set(n => n.ReadAtUtc, readAt));
+        await fx.Replies.UpdateOneAsync(r => r.Id == replyId, Builders<ForumReplyRecord>.Update.Set(r => r.Reminder, pending));
+        await Delivery.RunOnceAsync();
+        Assert.Equal(readAt, (await fx.Notice(writer)).ReadAtUtc);
+        Assert.False((await fx.Replies.Find(r => r.Id == replyId).SingleAsync()).Reminder!.Pending);
+    }
+
+    [Fact]
+    public async Task Delivery_only_keeps_an_opaque_version_reference_on_the_content_even_if_acknowledgement_must_retry()
+    {
+        var writer = NewId();
+        var post = await fx.Post(NewId());
+        string reply;
+        await fx.Validate(ForumMongoSetup.RepliesCollectionName, new("Reminder.Pending", new BsonDocument("$ne", false)));
+        try
+        {
+            var response = await fx.Send(writer, $"/api/forum/posts/{post}/replies", new { body = "语气测试" });
+            reply = response.GetProperty("id").GetString()!;
+            var sent = await fx.Notice(writer);
+            var source = await fx.Replies.Find(r => r.Id == reply).SingleAsync();
+            Assert.True(source.Reminder!.Pending);
+            Assert.Equal(sent.Id, source.Reminder.Id);
+            await fx.Send(writer, $"/api/forum/reminders/{sent.Id}/feedback", new { value = "helpful" });
+        }
+        finally { await fx.Validate(ForumMongoSetup.RepliesCollectionName, new()); }
+        await Delivery.RunOnceAsync();
+        var saved = await fx.Notice(writer);
+        Assert.Equal("heated_language", saved.Reminder!.Kind);
+        Assert.Equal("helpful", saved.Reminder.Feedback);
+        foreach (var (name, id) in new[] { (ForumMongoSetup.PostsCollectionName, post), (ForumMongoSetup.RepliesCollectionName, reply) })
+        {
+            var source = await fx.Db.GetCollection<BsonDocument>(name).Find(new BsonDocument("_id", id)).SingleAsync();
+            var ticket = source["Reminder"].AsBsonDocument;
+            Assert.False(ticket["Pending"].AsBoolean);
+            Assert.False(ticket.Contains("Kind"));
+            Assert.False(ticket.Contains("Confidence"));
+            Assert.False(ticket.Contains("CreatedAtUtc"));
+            Assert.Equal(2, ticket.ElementCount);
+        }
+    }
+
+    [Fact]
+    public async Task Delivery_never_replays_a_superseded_version_or_a_reply_under_a_hidden_parent()
+    {
+        var op = NewId();
+        var writer = NewId();
+        await fx.Validate(ForumMongoSetup.NotificationsCollectionName, new("Type", new BsonDocument("$ne", "DiscussionReminder")));
+        try
+        {
+            var post = await fx.Post(op);
+            var url = "/api/forum/posts/" + post;
+            await fx.Send(writer, url + "/replies", new { body = "回复" });
+            await fx.Send(op, url, new { body = "普通正文" }, HttpMethod.Put);
+            await fx.Posts.UpdateOneAsync(p => p.Id == post, Builders<ForumPostRecord>.Update.Set(p => p.State, "deleted"));
+        }
+        finally { await fx.Validate(ForumMongoSetup.NotificationsCollectionName, new()); }
+        await Delivery.RunOnceAsync();
+        Assert.False(await fx.Notices.Find(n => n.Type == "DiscussionReminder" &&
+            (n.RecipientSubId == op || n.RecipientSubId == writer)).AnyAsync());
+    }
+}

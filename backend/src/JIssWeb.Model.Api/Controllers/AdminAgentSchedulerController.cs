@@ -72,6 +72,8 @@ public sealed class AdminAgentSchedulerController : ControllerBase
         var code = result.Code ?? "SCHEDULER_FAILED";
         var message = code switch
         {
+            "AGENT_CONTROL_CHANGED" => "生成期间接管状态已变化，内容未发布，请刷新后核对",
+            "EXTERNAL_AGENT_ACTIVE" => "该账号由外部 Agent 接管，请先撤销凭证",
             "NO_REPLY_TARGET" => "暂无可回复的帖子",
             "EMPTY_GENERATION" => "模型未生成有效内容",
             "FORUM_PUBLISH_FAILED" => "论坛发布失败",

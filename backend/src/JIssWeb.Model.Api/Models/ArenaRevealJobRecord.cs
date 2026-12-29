@@ -1,4 +1,5 @@
 using MongoDB.Bson;
+using MongoDB.Bson.Serialization.Attributes;
 
 namespace JIssWeb.Model.Api.Models;
 
@@ -17,4 +18,26 @@ public class ArenaRevealJobRecord
     public List<string> ConfessionPostIds { get; set; } = new();
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    // 只在领取与投递期间存在。重启可重新领取，过期执行者不能提交结果。
+    [BsonIgnoreIfNull] public string? RunId { get; set; }
+    [BsonIgnoreIfNull] public DateTime? LeaseUntilUtc { get; set; }
+    [BsonIgnoreIfNull] public List<ArenaRevealDelivery>? Deliveries { get; set; }
+}
+
+/// <summary>完成投递前暂存原指认人、实际分值和预留帖子编号。永不用于外部响应。</summary>
+public sealed class ArenaRevealDelivery
+{
+    public string TargetUserId { get; set; } = "";
+    public string? PostId { get; set; }
+    public int Delta { get; set; }
+    public List<ArenaRevealRecipient> Recipients { get; set; } = [];
+    // 仅用于旧版已发布批次的补投，不能据此重新结算指认或授予徽章。
+    [BsonIgnoreIfNull] public List<string>? LegacyRecipients { get; set; }
+}
+
+public sealed class ArenaRevealRecipient
+{
+    public string AccuserId { get; set; } = "";
+    public string AccusationId { get; set; } = "";
 }

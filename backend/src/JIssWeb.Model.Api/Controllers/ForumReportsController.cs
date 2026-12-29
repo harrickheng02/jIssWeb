@@ -38,6 +38,7 @@ public sealed class ForumReportsController : ControllerBase
         _logger = logger;
     }
 
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [HttpPost]
     [Authorize]
     public async Task<ActionResult<ApiResult<ForumReportCreatedDto>>> Create(
@@ -99,8 +100,12 @@ public sealed class ForumReportsController : ControllerBase
         catch (MongoWriteException ex) when (ex.WriteError?.Code == 11000)
         {
             _logger.LogDebug(ex, "Duplicate pending forum report");
-            return Conflict(ApiResult<ForumReportCreatedDto>.Fail(
-                "待处理举报已存在", "DUPLICATE_PENDING_REPORT"));
+            var result = ApiResult<ForumReportCreatedDto>.Fail("待处理举报已存在", "DUPLICATE_PENDING_REPORT");
+            result.Data = await _reports.Find(r => r.ReporterSub == sub && r.TargetType == targetType
+                    && r.TargetId == targetId && r.PostId == postId && r.Status == ForumReportStatuses.Pending)
+                .Project(r => new ForumReportCreatedDto { Id = r.Id })
+                .FirstOrDefaultAsync(ct);
+            return Conflict(result);
         }
         catch (Exception ex)
         {

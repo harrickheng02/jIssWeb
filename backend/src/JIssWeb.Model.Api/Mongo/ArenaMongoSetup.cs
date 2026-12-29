@@ -18,6 +18,8 @@ public static class ArenaMongoSetup
     public const string TalliesCollectionName = "arena_target_tallies";
     public const string RevealJobsCollectionName = "arena_reveal_jobs";
     public const string SettlementPlansCollectionName = "arena_settlement_plans";
+    public const string InquiryTasksCollectionName = "arena_inquiry_tasks";
+    public const string ResearchAccessCollectionName = "research_access";
     public const string PointsEventsCollectionName = "arena_points_events";
 
     // #34 悬赏域：四张独立集合，不改 persona / 积分事件 / 公告记录契约。
@@ -28,6 +30,19 @@ public static class ArenaMongoSetup
 
     public static void EnsureIndexes(IMongoDatabase db)
     {
+        var access = db.GetCollection<ResearchAccessRecord>(ResearchAccessCollectionName);
+        var requestKeys = Builders<ResearchAccessRecord>.IndexKeys;
+        access.Indexes.CreateOne(new CreateIndexModel<ResearchAccessRecord>(requestKeys.Ascending(r => r.RequestId),
+            new CreateIndexOptions { Unique = true, Name = "uniq_research_request" }));
+        access.Indexes.CreateOne(new CreateIndexModel<ResearchAccessRecord>(requestKeys.Ascending(r => r.Status)
+            .Descending(r => r.RequestedAtUtc).Descending(r => r.RequestId)));
+
+        var inquiries = db.GetCollection<ArenaInquiryTaskRecord>(InquiryTasksCollectionName);
+        var keys = Builders<ArenaInquiryTaskRecord>.IndexKeys;
+        inquiries.Indexes.CreateOne(new CreateIndexModel<ArenaInquiryTaskRecord>(keys.Ascending(t => t.InquiryPostId)));
+        inquiries.Indexes.CreateOne(new CreateIndexModel<ArenaInquiryTaskRecord>(keys.Ascending(t => t.TargetUserId)
+            .Ascending(t => t.Responded).Ascending(t => t.RespondByUtc).Ascending(t => t.Id)));
+
         var dedupe = db.GetCollection<ArenaAccusationDedupeRecord>(DedupeCollectionName);
         // 唯一复合索引：7 天内同一 (accuserId,targetUserId) 只能存在一条（去重正确性）。
         dedupe.Indexes.CreateOne(new CreateIndexModel<ArenaAccusationDedupeRecord>(

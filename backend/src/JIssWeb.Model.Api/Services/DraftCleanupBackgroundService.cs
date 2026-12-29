@@ -53,7 +53,7 @@ public sealed class DraftCleanupBackgroundService : BackgroundService
         }
     }
 
-    private async Task PurgePassAsync(CancellationToken ct)
+    public async Task PurgePassAsync(CancellationToken ct)
     {
         using var scope = _scopeFactory.CreateScope();
         var mongo = scope.ServiceProvider.GetRequiredService<IMongoClient>();
@@ -137,8 +137,8 @@ public sealed class DraftCleanupBackgroundService : BackgroundService
             .DeleteManyAsync(Builders<ForumPostFavoriteRecord>.Filter.In(f => f.PostId, purgeIds), ct)
             .ConfigureAwait(false);
 
-        await db.GetCollection<InAppNotificationRecord>(ForumMongoSetup.NotificationsCollectionName)
-            .DeleteManyAsync(Builders<InAppNotificationRecord>.Filter.In(n => n.PostId, purgeIds), ct)
+        await ForumNotificationWriter.DeleteForPostsAsync(
+            db.GetCollection<InAppNotificationRecord>(ForumMongoSetup.NotificationsCollectionName), purgeIds, ct)
             .ConfigureAwait(false);
 
         // 4. 物理删除帖子本身
@@ -158,7 +158,19 @@ public sealed class DraftCleanupBackgroundService : BackgroundService
             Builders<ForumReplyRecord>.Filter.Eq(r => r.State, "deleted"),
             Builders<ForumReplyRecord>.Filter.Lt(r => r.DeletedAtUtc, cutoff));
 
-        var result = await replies.DeleteManyAsync(filter, ct).ConfigureAwait(false);
-        return result.DeletedCount;
+        var notices = db.GetCollection<InAppNotificationRecord>(ForumMongoSetup.NotificationsCollectionName);
+        using var candidates = await replies.Find(filter).Project(r => r.Id).ToCursorAsync(ct);
+        long deleted = 0;
+        while (await candidates.MoveNextAsync(ct))
+        {
+            foreach (var ids in candidates.Current.Chunk(500))
+            {
+                var linked = Builders<InAppNotificationRecord>.Filter.In(n => n.Reminder!.ReplyId, ids);
+                await ForumNotificationWriter.DetachRemindersAsync(notices, linked, ct);
+                var result = await replies.DeleteManyAsync(filter & Builders<ForumReplyRecord>.Filter.In(r => r.Id, ids), ct);
+                deleted += result.DeletedCount;
+            }
+        }
+        return deleted;
     }
 }

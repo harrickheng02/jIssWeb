@@ -2,6 +2,7 @@ using JIssWeb.Common.Options;
 using JIssWeb.Model.Api.Models;
 using JIssWeb.Model.Api.Mongo;
 using Microsoft.Extensions.Options;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace JIssWeb.Model.Api.Services;
@@ -17,7 +18,7 @@ public interface IForumNotificationWriter
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 永久删帖时级联删除该帖下所有通知记录。
+    /// 永久删帖时清除关联通知，并解除私下复核记录与原文的关联。
     /// </summary>
     Task DeleteByPostAsync(
         string postId,
@@ -45,8 +46,10 @@ public class ForumNotificationWriter : IForumNotificationWriter
         ForumReplyRecord reply,
         CancellationToken cancellationToken = default)
     {
-        // 回复者与帖子作者相同时不产生通知
-        if (string.Equals(post.AuthorSubId, reply.AuthorSubId, StringComparison.Ordinal))
+        // 待审回复只在通过后由审核流程投递，作者自己的回复不产生提醒。
+        if (post.State != ForumContentStates.Published || reply.State != ForumContentStates.Published ||
+            string.IsNullOrWhiteSpace(post.AuthorSubId) || post.Id != reply.PostId ||
+            string.Equals(post.AuthorSubId, reply.AuthorSubId, StringComparison.Ordinal))
             return;
 
         var notif = new InAppNotificationRecord
@@ -59,7 +62,8 @@ public class ForumNotificationWriter : IForumNotificationWriter
             ActorSubId = reply.AuthorSubId,
             PostTitle = post.Title,
             ReadAtUtc = null,
-            CreatedAtUtc = reply.CreatedAtUtc,
+            // 以投递时间排序，避免刚通过审核的回复沉到几天前的通知中。
+            CreatedAtUtc = DateTime.UtcNow,
         };
 
         try
@@ -72,12 +76,37 @@ public class ForumNotificationWriter : IForumNotificationWriter
         }
     }
 
-    public async Task DeleteByPostAsync(
-        string postId,
-        CancellationToken cancellationToken = default)
+    public Task DeleteByPostAsync(string postId, CancellationToken cancellationToken = default)
+        => DeleteForPostsAsync(_notifications, [postId], cancellationToken);
+
+    internal static async Task DeleteForPostsAsync(IMongoCollection<InAppNotificationRecord> notifications,
+        IReadOnlyCollection<string> postIds, CancellationToken ct)
     {
-        await _notifications.DeleteManyAsync(
-            x => x.PostId == postId,
-            cancellationToken: cancellationToken);
+        var linked = Builders<InAppNotificationRecord>.Filter.In(n => n.PostId, postIds);
+        await DetachRemindersAsync(notifications, linked, ct);
+        await notifications.DeleteManyAsync(linked, ct);
+    }
+
+    internal static Task DetachRemindersAsync(IMongoCollection<InAppNotificationRecord> notifications,
+        FilterDefinition<InAppNotificationRecord> linked, CancellationToken ct)
+    {
+        // The private decision record is also the author's open review and delivery outbox.
+        // Erase its source identifiers in the same write. No title or body is retained.
+        var f = Builders<InAppNotificationRecord>.Filter;
+        var reminders = f.Where(n => n.Type == InAppNotificationTypes.DiscussionReminder
+            && n.BatchId == null && n.Reminder != null);
+        var target = new BsonDocument("$cond", new BsonArray
+        {
+            new BsonDocument("$ifNull", new BsonArray { "$Reminder.ReplyId", false }), "reply", "post",
+        });
+        var detach = Builders<InAppNotificationRecord>.Update.Pipeline(new[]
+        {
+            new BsonDocument("$set", new BsonDocument
+            {
+                { "PostId", "" }, { "PostTitle", "" }, { "Reminder.RemovedTargetType", target },
+                { "Reminder.ReplyId", "$$REMOVE" },
+            }),
+        });
+        return notifications.UpdateManyAsync(reminders & linked, detach, cancellationToken: ct);
     }
 }

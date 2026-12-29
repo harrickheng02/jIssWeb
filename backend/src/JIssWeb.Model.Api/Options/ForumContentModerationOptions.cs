@@ -1,7 +1,7 @@
 namespace JIssWeb.Model.Api.Options;
 
 /// <summary>
-/// 图灵场 V0.3「AI 版主阶段一」配置。
+/// 图灵场 AI 版主分类、内容复审与私下提醒配置。
 /// Enabled 默认关闭：关闭时零 LLM 调用、零哈希写入、零队列写入、零内容状态改写。
 /// 三条铁律：屏蔽词与命中结果不进 prompt；只有运营者能最终处置；判定失败一律 fail-open。
 /// </summary>
@@ -11,6 +11,14 @@ public sealed class ForumContentModerationOptions
 
     /// <summary>总开关，默认关闭。</summary>
     public bool Enabled { get; set; }
+
+    /// <summary>低度违规仅私下提醒作者，依赖总开关，默认关闭。</summary>
+    public bool RemindersEnabled { get; set; }
+
+    /// <summary>提醒阈值。无效配置禁用提醒，不能降级成隐藏或处罚。</summary>
+    public double ReminderConfidence { get; set; } = 0.90;
+
+    public bool CanRemind => Enabled && RemindersEnabled && ReminderConfidence is > 0 and <= 1;
 
     /// <summary>置信度达到此值即入队标记（内容仍公开）。</summary>
     public double FlagConfidence { get; set; } = 0.6;

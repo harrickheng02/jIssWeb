@@ -1,4 +1,5 @@
 using MongoDB.Bson;
+using MongoDB.Bson.Serialization.Attributes;
 
 namespace JIssWeb.Model.Api.Models;
 
@@ -7,9 +8,11 @@ namespace JIssWeb.Model.Api.Models;
 /// Model.Api 仅读取并核销，绝不直接写库存的「购买/扣费」逻辑（那属 Accounting.Api）。
 /// 字段与 JIssWeb.Accounting.Api.Models.UserSkillInventoryRecord 对齐。
 /// </summary>
+[BsonIgnoreExtraElements]
 public class SkillInventoryRecord
 {
-    public string Id { get; set; } = ObjectId.GenerateNewId().ToString();
+    // 账务服务写入 ObjectId。保留旧库存的字符串主键类型以便按原键回退。
+    public BsonValue Id { get; set; } = ObjectId.GenerateNewId();
     public string UserId { get; set; } = "";
     public string SkillId { get; set; } = "";
     public DateTime GrantedAtUtc { get; set; } = DateTime.UtcNow;
@@ -18,8 +21,8 @@ public class SkillInventoryRecord
 
 /// <summary>
 /// 公开质询任务（内部集合 arena_inquiry_tasks）。记录目标、对应质询帖与 24h 回应窗口，
-/// 作为 agent 调度感知的数据层钩子：AgentSchedulerEngine 可扫描本集合对未回应目标触发 agent 回应。
-/// TargetUserId 仅存于本内部集合，绝不进入任何 API 响应（隐私红线）。
+/// 由调度器优先处理有效任务。待投递标记仅在通知已写入后清除。
+/// 目标仅用于内部调度及站内通知收件人字段，不进入外部响应。
 /// </summary>
 public class ArenaInquiryTaskRecord
 {
@@ -28,7 +31,12 @@ public class ArenaInquiryTaskRecord
     public string InquiryPostId { get; set; } = "";
     public DateTime CreatedAtUtc { get; set; }
     public DateTime RespondByUtc { get; set; }
+    // 仅首次投稿即待审的质询延后计时。旧任务和已经公开的质询不重新计时。
+    [BsonIgnoreIfDefault]
+    public bool AwaitingPublication { get; set; }
     public bool Responded { get; set; }
+    [BsonIgnoreIfDefault]
+    public bool NotificationPending { get; set; }
 }
 
 /// <summary>
@@ -46,7 +54,10 @@ public sealed class PublicInquiryRequest
     public string? Question { get; set; }
 }
 
-public sealed class PublicInquiryResponse(string PostId)
-{
-    public string PostId { get; } = PostId;
-}
+public sealed record BehaviorScanRequest(string? TargetUserId);
+public sealed record PublicInquiryResponse(string PostId, string State);
+
+public sealed record MyInquiryStatus(DateTime RespondByUtc, bool Responded);
+
+public sealed record MyInquiryItem(string PostId, string Question, DateTime RespondByUtc, string Status);
+public sealed record MyInquiryPage(IReadOnlyList<MyInquiryItem> Items, string? NextCursor, DateTime AsOfUtc);

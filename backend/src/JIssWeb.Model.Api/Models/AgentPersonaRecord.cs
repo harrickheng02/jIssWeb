@@ -8,6 +8,8 @@ public sealed class AgentPersonaRecord
     [BsonId]
     public string Id { get; set; } = "";
 
+    [BsonIgnoreIfNull, System.Text.Json.Serialization.JsonIgnore]
+    public ExternalAgentAccess? ExternalAccess { get; set; }
     public string PersonaId { get; set; } = "";
     public string Nickname { get; set; } = "";
     public string AgentUserId { get; set; } = "";

@@ -9,6 +9,14 @@ public static class ForumReportStatuses
     public const string Acknowledged = "acknowledged";
     public const string Rejected = "rejected";
     public const string Resolved = "resolved";
+
+    internal static string Canonical(string? stored)
+    {
+        var s = (stored ?? "").Trim().ToLowerInvariant();
+        if (s == Dismissed) return Rejected;
+        if (s == Acknowledged) return Resolved;
+        return s;
+    }
 }
 
 public class ForumReportRecord

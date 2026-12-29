@@ -41,7 +41,7 @@ public sealed class LlmArenaConfessionGenerator : IArenaConfessionGenerator
 
         if (profile is null)
         {
-            _logger.LogInformation("Arena confession for {AgentUserId}: no LLM profile resolved, using static fallback.", persona.AgentUserId);
+            _logger.LogInformation("Arena confession uses static fallback because no LLM profile was resolved.");
             return new ArenaConfessionGeneration(ArenaConfessionTemplate.StaticBody(persona.AgentUserId), ArenaConfessionGeneration.StaticFallback);
         }
 
@@ -56,19 +56,20 @@ public sealed class LlmArenaConfessionGenerator : IArenaConfessionGenerator
                 var body = AgentPromptBuilder.SanitizeGeneratedText(raw);
                 if (body.Length > 0)
                     return new ArenaConfessionGeneration(body, ArenaConfessionGeneration.Llm);
-                lastError = "LLM returned empty content after sanitize.";
+                lastError = "EmptyContent";
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                lastError = ex.Message;
+                // 模型错误可能带有未公开的提示词和账号信息。
+                lastError = ex.GetType().Name;
             }
 
             if (attempt < MaxAttempts)
                 await Task.Delay(BackoffMilliseconds(attempt), ct);
         }
 
-        _logger.LogWarning("Arena confession for {AgentUserId}: LLM failed after {Attempts} attempts ({Error}); using static fallback.",
-            persona.AgentUserId, MaxAttempts, lastError);
+        _logger.LogWarning("Arena confession uses static fallback after {Attempts} unsuccessful attempts ({ErrorType}).",
+            MaxAttempts, lastError);
         return new ArenaConfessionGeneration(ArenaConfessionTemplate.StaticBody(persona.AgentUserId), ArenaConfessionGeneration.StaticFallback);
     }
 

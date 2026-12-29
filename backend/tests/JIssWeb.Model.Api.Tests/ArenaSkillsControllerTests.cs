@@ -6,6 +6,7 @@ using JIssWeb.Model.Api.Models;
 using JIssWeb.Model.Api.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Xunit;
 
@@ -24,7 +25,8 @@ public class ArenaSkillsControllerTests(ArenaSkillsIntegrationFixture fx)
 
     private ArenaSkillsController Controller(ClaimsPrincipal user)
     {
-        var ctrl = new ArenaSkillsController(fx.CreateService());
+        var ctrl = new ArenaSkillsController(fx.CreateService(), Moq.Mock.Of<IForumBlockedWordFilter>(),
+            Moq.Mock.Of<IForumPostRateLimitService>(), Moq.Mock.Of<IForumBehaviorSignalService>());
         ctrl.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = user } };
         return ctrl;
     }
@@ -33,6 +35,63 @@ public class ArenaSkillsControllerTests(ArenaSkillsIntegrationFixture fx)
     {
         await fx.GetDatabase().GetCollection<SkillInventoryRecord>("user_skill_inventory")
             .InsertOneAsync(new SkillInventoryRecord { UserId = userId, SkillId = skillId, Consumed = false });
+    }
+
+    [Fact]
+    public async Task Scan_spends_one_real_accounting_item_and_no_other_copy()
+    {
+        await fx.ClearAsync();
+        var inventory = fx.GetDatabase().GetCollection<BsonDocument>("user_skill_inventory");
+        foreach (var user in new[] { "u1", "u1", "u2" })
+        {
+            // 账务服务使用 BSON ObjectId，区别于部分历史测试数据的字符串主键。
+            await inventory.InsertOneAsync(new BsonDocument
+            {
+                { "_id", ObjectId.GenerateNewId() }, { "UserId", user }, { "SkillId", "behavior_scan" },
+                { "GrantedAtUtc", DateTime.UtcNow }, { "Consumed", false },
+            });
+        }
+        var ctrl = Controller(Principal("u1"));
+        Assert.IsType<OkObjectResult>(await ctrl.BehaviorScan("other"));
+        Assert.Equal(1, await inventory.CountDocumentsAsync(new BsonDocument { { "UserId", "u1" }, { "Consumed", false } }));
+        Assert.Equal(1, await inventory.CountDocumentsAsync(new BsonDocument { { "UserId", "u2" }, { "Consumed", false } }));
+        Assert.IsType<OkObjectResult>(await ctrl.BehaviorScan("other"));
+        Assert.Equal(403, Assert.IsType<ObjectResult>(await ctrl.BehaviorScan("other")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("behavior_scan")]
+    [InlineData("public_inquiry")]
+    public async Task One_copy_cannot_fulfill_multiple_concurrent_requests(string skillId)
+    {
+        await fx.ClearAsync();
+        await SeedInventoryAsync("same", skillId);
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(i =>
+        {
+            var ctrl = Controller(Principal("same"));
+            return skillId == "behavior_scan" ? ctrl.BehaviorScan("target") :
+                ctrl.PublicInquiry(new PublicInquiryRequest { TargetUserId = "target", Question = $"提问 {i}" });
+        }));
+        Assert.Single(responses.OfType<OkObjectResult>());
+        Assert.Equal(7, responses.OfType<ObjectResult>().Count(r => r.StatusCode == 403));
+        var expected = skillId == "behavior_scan" ? 0 : 1;
+        foreach (var collection in new[] { "forum_posts", "arena_inquiry_tasks" })
+            Assert.Equal(expected, await fx.GetDatabase().GetCollection<BsonDocument>(collection)
+                .CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+    }
+
+    [Fact]
+    public async Task Invalid_target_or_empty_question_does_not_use_inventory()
+    {
+        await fx.ClearAsync();
+        await SeedInventoryAsync("self", "behavior_scan");
+        await SeedInventoryAsync("self", "public_inquiry");
+        var ctrl = Controller(Principal("self"));
+        Assert.IsType<BadRequestObjectResult>(await ctrl.BehaviorScan(" self "));
+        Assert.IsType<BadRequestObjectResult>(await ctrl.PublicInquiry(new() { TargetUserId = " self ", Question = "?" }));
+        Assert.IsType<BadRequestObjectResult>(await ctrl.PublicInquiry(new() { TargetUserId = "other", Question = " " }));
+        Assert.True(await fx.CreateService().HasUnconsumedSkillAsync("self", "behavior_scan"));
+        Assert.True(await fx.CreateService().HasUnconsumedSkillAsync("self", "public_inquiry"));
     }
 
     [Fact]

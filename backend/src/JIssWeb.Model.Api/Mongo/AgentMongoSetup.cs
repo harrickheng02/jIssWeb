@@ -29,6 +29,9 @@ public static class AgentMongoSetup
         personas.Indexes.CreateOne(new CreateIndexModel<AgentPersonaRecord>(
             Builders<AgentPersonaRecord>.IndexKeys.Ascending(x => x.LlmProfileId),
             new CreateIndexOptions { Name = "llmProfileId", Sparse = true }));
+        personas.Indexes.CreateOne(new CreateIndexModel<AgentPersonaRecord>(
+            Builders<AgentPersonaRecord>.IndexKeys.Ascending(x => x.ExternalAccess!.Digest),
+            new CreateIndexOptions { Name = "uniq_external_agent_digest", Unique = true, Sparse = true }));
         // 轮换器：选「最近被淘汰的 persona」作血缘源，需要 (state, updatedAtUtc) 有序扫描。
         // 既有单字段 state 索引保留（其他查询仍可用），不删除以兼容既有部署。
         personas.Indexes.CreateOne(new CreateIndexModel<AgentPersonaRecord>(

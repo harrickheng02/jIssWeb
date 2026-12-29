@@ -57,7 +57,7 @@ public class ArenaSkillEffectsTests(ArenaSkillsIntegrationFixture fx)
         var now = DateTime.UtcNow;
         await posts.InsertOneAsync(new ForumPostRecord
         {
-            Id = MongoDB.Bson.ObjectId.GenerateNewId().ToString(),
+            Id = "p1",
             Title = "alpha beta alpha",
             Body = "gamma alpha",
             AuthorSubId = "target",
@@ -84,6 +84,30 @@ public class ArenaSkillEffectsTests(ArenaSkillsIntegrationFixture fx)
     }
 
     [Fact]
+    public async Task Scan_ignores_missing_deleted_draft_and_pending_parents_but_keeps_other_public_threads()
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        var posts = db.GetCollection<ForumPostRecord>("forum_posts");
+        var replies = db.GetCollection<ForumReplyRecord>("forum_replies");
+        foreach (var state in new[] { "missing", "deleted", "draft", "pending_review", "published" })
+        {
+            if (state != "missing")
+                await posts.InsertOneAsync(new ForumPostRecord
+                {
+                    Id = state, State = state, AuthorSubId = "another", CreatedAtUtc = DateTime.UtcNow.AddMonths(-1),
+                });
+            await replies.InsertOneAsync(new ForumReplyRecord
+            {
+                Id = state + "-reply", PostId = state, Body = state == "published" ? "publicword" : "privateword",
+                AuthorSubId = "target", State = "published", CreatedAtUtc = DateTime.UtcNow,
+            });
+        }
+        var word = Assert.Single(await fx.CreateService().BehaviorScanAsync("target"));
+        Assert.Equal("publicword", word.Word);
+    }
+
+    [Fact]
     public async Task BehaviorScanHonorsTheReleaseOfAReplyParent()
     {
         await fx.ClearAsync();
@@ -104,6 +128,33 @@ public class ArenaSkillEffectsTests(ArenaSkillsIntegrationFixture fx)
         Assert.DoesNotContain(await service.BehaviorScanAsync("target"), x => x.Word == "secretword");
         await posts.UpdateOneAsync(x => x.Id == id, Builders<ForumPostRecord>.Update.Set(x => x.State, "published"));
         Assert.Contains(await service.BehaviorScanAsync("target"), x => x.Word == "secretword" && x.Count == 2);
+    }
+
+    [Fact]
+    public async Task Scan_counts_chinese_terms_across_posts_and_replies_and_filters_noise_and_identifiers()
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        const string target = "675870a85bbeea94ce1949b0";
+        var now = DateTime.UtcNow;
+        await db.GetCollection<ForumPostRecord>("forum_posts").InsertOneAsync(new ForumPostRecord
+        {
+            Id = "discussion", State = "published", AuthorSubId = target, CreatedAtUtc = now,
+            Title = "读者提交的第一条回复", Body = $"读者讨论开源软件，开源社区分享软件。Vue3 vue3 12345678 {target}",
+        });
+        await db.GetCollection<ForumReplyRecord>("forum_replies").InsertOneAsync(new ForumReplyRecord
+        {
+            Id = "answer", PostId = "discussion", AuthorSubId = target, State = "published", CreatedAtUtc = now,
+            Body = "开源社区的读者，讨论心得！",
+        });
+
+        var cloud = await fx.CreateService().BehaviorScanAsync(target);
+        Assert.Contains(cloud, w => w.Word == "读者" && w.Count == 3);
+        Assert.Contains(cloud, w => w.Word == "开源" && w.Count == 3);
+        Assert.Contains(cloud, w => w.Word == "社区" && w.Count == 2);
+        Assert.Contains(cloud, w => w.Word == "vue3" && w.Count == 2);
+        Assert.DoesNotContain(cloud, w => w.Word.Length == 1 || w.Word == target || w.Word == "12345678");
+        Assert.Equal(cloud.OrderByDescending(w => w.Count).ThenBy(w => w.Word, StringComparer.Ordinal), cloud);
     }
 
     [Fact]
@@ -142,13 +193,44 @@ public class ArenaSkillEffectsTests(ArenaSkillsIntegrationFixture fx)
         Assert.DoesNotContain(cloud, x => x.Word == "hiddenword");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Confirmed_post_write_rejection_restores_the_exact_inventory_and_removes_the_task(bool legacy)
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        var posts = db.GetCollection<ForumPostRecord>("forum_posts");
+        var tasks = db.GetCollection<ArenaInquiryTaskRecord>("arena_inquiry_tasks");
+        var caller = new SkillInventoryRecord { UserId = "caller", SkillId = DetectiveSkillCatalog.PublicInquiry };
+        if (legacy) caller.Id = "old-inventory";
+        await Inventory().InsertOneAsync(caller);
+        await SeedInventoryAsync("caller", DetectiveSkillCatalog.PublicInquiry, consumed: true);
+        await posts.InsertOneAsync(new ForumPostRecord { Id = "existing", Title = "公开质询" });
+        var index = await posts.Indexes.CreateOneAsync(new CreateIndexModel<ForumPostRecord>(
+            Builders<ForumPostRecord>.IndexKeys.Ascending(p => p.Title), new CreateIndexOptions { Unique = true }));
+        try
+        {
+            await Assert.ThrowsAsync<MongoWriteException>(() =>
+                fx.CreateService().PublicInquiryAsync("caller", "recipient", "这条帖子写入失败"));
+            var remaining = await Inventory().Find(i => !i.Consumed).SingleAsync();
+            Assert.Equal(caller.Id, remaining.Id);
+            Assert.False(await tasks.Find(t => t.TargetUserId == "recipient").AnyAsync());
+            Assert.Equal(1, await posts.CountDocumentsAsync(FilterDefinition<ForumPostRecord>.Empty));
+        }
+        finally
+        {
+            await posts.Indexes.DropOneAsync(index);
+        }
+    }
+
     [Fact]
     public async Task PublicInquiry_creates_post_and_task_and_consumes_skill()
     {
         await fx.ClearAsync();
         await SeedInventoryAsync("caller", DetectiveSkillCatalog.PublicInquiry);
         var svc = fx.CreateService();
-        var postId = await svc.PublicInquiryAsync("caller", "target", "你是人类还是 AI？");
+        var postId = (await svc.PublicInquiryAsync("caller", "target", "你是人类还是 AI？"))!.PostId;
 
         var posts = fx.GetDatabase().GetCollection<ForumPostRecord>(JIssWeb.Model.Api.Mongo.ForumMongoSetup.PostsCollectionName);
         var post = await posts.Find(Builders<ForumPostRecord>.Filter.Eq(x => x.Id, postId)).FirstOrDefaultAsync();

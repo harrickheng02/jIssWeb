@@ -16,7 +16,7 @@ namespace JIssWeb.Model.Api.Tests;
 /// 所有断言按 weekKey / target 范围，避免与同 Collection 其它测试累积污染。
 /// </summary>
 [Collection("ArenaReveal")]
-public class ArenaRevealPipelineTests
+public partial class ArenaRevealPipelineTests
 {
     private readonly ArenaRevealIntegrationFixture _fx;
 
@@ -24,14 +24,17 @@ public class ArenaRevealPipelineTests
 
     private ArenaRevealService CreateService(
         IArenaConfessionGenerator? confessionGenerator = null,
-        IForumBlockedWordFilter? blockedWords = null)
+        IForumBlockedWordFilter? blockedWords = null,
+        IMongoClient? testClient = null,
+        IArenaBountyService? testBounty = null,
+        IContentModerationGate? testModeration = null)
     {
-        var client = _fx.GetClient();
+        var client = testClient ?? _fx.GetClient();
         IOptions<MongoSettings> opts = new OptionsStub<MongoSettings>(new MongoSettings { DatabaseName = _fx.DatabaseName });
         IOptions<ArenaRevealOptions> arenaOpts = new OptionsStub<ArenaRevealOptions>(new ArenaRevealOptions());
         // #34：默认 Enabled=false，悬赏能力零写入、积分恰好回落 50，既有断言无需改动。
         IOptions<ArenaBountyOptions> bountyOpts = new OptionsStub<ArenaBountyOptions>(new ArenaBountyOptions());
-        IArenaBountyService bounty = new ArenaBountyService(
+        IArenaBountyService bounty = testBounty ?? new ArenaBountyService(
             client, opts, bountyOpts, NullLogger<ArenaBountyService>.Instance);
         return new ArenaRevealService(
             client,
@@ -40,7 +43,8 @@ public class ArenaRevealPipelineTests
             confessionGenerator ?? new StubConfessionGenerator("我是自白正文。"),
             blockedWords ?? new PassBlockedWordFilter(),
             NullLogger<ArenaRevealService>.Instance,
-            bounty);
+            bounty,
+            testModeration);
     }
 
     private IMongoDatabase Db() => _fx.GetClient().GetDatabase(_fx.DatabaseName);
@@ -121,6 +125,7 @@ public class ArenaRevealPipelineTests
         Assert.All(notifs, n =>
         {
             Assert.Equal(InAppNotificationTypes.ArenaRevealHit, n.Type);
+            Assert.Empty(n.ActorSubId);
             Assert.NotNull(n.ReleasedAtUtc);
             Assert.NotNull(n.EventId);
         });

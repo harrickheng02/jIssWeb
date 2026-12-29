@@ -29,6 +29,11 @@ public static class ForumModerationVerdicts
     public const string Political = "political";
     public const string Other = "other";
 
+    // 交流提醒与严重违规的白名单分离，避免误入可删除内容的复审队列。
+    public const string PersonalAttack = "personal_attack";
+    public const string HeatedLanguage = "heated_language";
+    public static bool IsReminder(string value) => value is PersonalAttack or HeatedLanguage;
+
     public static readonly string[] Known = { Ok, Spam, Sexual, Political, Other };
 }
 

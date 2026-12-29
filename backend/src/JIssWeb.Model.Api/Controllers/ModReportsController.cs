@@ -1,3 +1,4 @@
+using System.Globalization;
 using JIssWeb.Common;
 using JIssWeb.Common.Helpers;
 using JIssWeb.Common.Options;
@@ -25,6 +26,7 @@ public sealed class ModReportsController : ControllerBase
     private readonly IMongoCollection<ForumModerationAuditRecord> _audit;
     private readonly ForumModerationAccessService _access;
     private readonly ForumAuthorDisplayResolver _displayNames;
+    private readonly ReporterHistory _history;
     private readonly ForumReportTargetResolver _targetResolver;
     private readonly ILogger<ModReportsController> _logger;
 
@@ -37,6 +39,7 @@ public sealed class ModReportsController : ControllerBase
         ILogger<ModReportsController> logger)
     {
         var db = mongoClient.GetDatabase(mongoOptions.Value.DatabaseName);
+        _history = new ReporterHistory(db);
         _reports = db.GetCollection<ForumReportRecord>(ForumMongoSetup.ReportsCollectionName);
         _evidenceSnapshots = db.GetCollection<ForumReportEvidenceSnapshotRecord>(ForumMongoSetup.ReportEvidenceSnapshotsCollectionName);
         _replies = db.GetCollection<ForumReplyRecord>(ForumMongoSetup.RepliesCollectionName);
@@ -132,6 +135,7 @@ public sealed class ModReportsController : ControllerBase
     public async Task<ActionResult<ApiResult<ForumReportListItemDto>>> PatchStatus(
         string reportId,
         [FromBody] PatchForumReportRequest body,
+        [FromQuery] string? expectedUpdatedAtUtc = null,
         CancellationToken ct = default)
     {
         var rid = (reportId ?? "").Trim();
@@ -165,7 +169,9 @@ public sealed class ModReportsController : ControllerBase
                 return StatusCode(StatusCodes.Status403Forbidden, ApiResult<ForumReportListItemDto>.Fail("无权处理该举报", "FORBIDDEN"));
         }
 
-        var priorCanonical = CanonicalStatus(report.Status);
+        if (CheckExpectedUpdate(report, expectedUpdatedAtUtc) is { } error) return error;
+
+        var priorCanonical = ForumReportStatuses.Canonical(report.Status);
         var now = DateTime.UtcNow;
         UpdateDefinition<ForumReportRecord> update;
         if (string.Equals(storedStatus, ForumReportStatuses.Pending, StringComparison.Ordinal))
@@ -177,7 +183,7 @@ public sealed class ModReportsController : ControllerBase
                 .Set(x => x.HandledAtUtc, (DateTime?)null)
                 .Set(x => x.AcknowledgedAtUtc, (DateTime?)null)
                 .Set(x => x.AcknowledgedBySub, (string?)null)
-                .Set(x => x.UpdatedAtUtc, now);
+                .Set(x => x.UpdatedAtUtc, NextUpdateTime(report, now));
         }
         else
         {
@@ -186,21 +192,32 @@ public sealed class ModReportsController : ControllerBase
                 .Set(x => x.ResolutionCode, (string?)null)
                 .Set(x => x.HandledBySub, sub)
                 .Set(x => x.HandledAtUtc, now)
-                .Set(x => x.UpdatedAtUtc, now);
+                .Set(x => x.UpdatedAtUtc, NextUpdateTime(report, now));
         }
 
-        var upd = await _reports.UpdateOneAsync(x => x.Id == rid, update, cancellationToken: ct);
-        if (upd.MatchedCount != 1)
-            return NotFound(ApiResult<ForumReportListItemDto>.Fail("举报不存在", "NOT_FOUND"));
-
-        var updated = await _reports.Find(x => x.Id == rid).FirstOrDefaultAsync(ct);
+        ForumReportRecord? updated;
+        try
+        {
+            updated = await _reports.FindOneAndUpdateAsync(CurrentVersion(report), update,
+                new FindOneAndUpdateOptions<ForumReportRecord> { ReturnDocument = ReturnDocument.After }, ct);
+        }
+        catch (MongoException ex) when (storedStatus == ForumReportStatuses.Pending &&
+            ex is MongoCommandException { Code: 11000 } or MongoWriteException { WriteError.Code: 11000 })
+        {
+            return Conflict(ApiResult<ForumReportListItemDto>.Fail(
+                "该用户已有同一内容的待处理举报，无法重新打开此记录", "DUPLICATE_PENDING_REPORT"));
+        }
         if (updated is null)
-            return NotFound(ApiResult<ForumReportListItemDto>.Fail("举报不存在", "NOT_FOUND"));
+        {
+            if (await UnreleasedForumContent.FindReportAsync(_reports, rid, ct) is null)
+                return NotFound(ApiResult<ForumReportListItemDto>.Fail("举报不存在", "NOT_FOUND"));
+            return ReportChanged();
+        }
 
         // Write a ReportResolved notification when the report is closed (resolved or rejected).
         if (storedStatus == ForumReportStatuses.Resolved || storedStatus == ForumReportStatuses.Rejected)
         {
-            await TryWriteReportNotificationAsync(report, InAppNotificationTypes.ReportResolved, now, ct);
+            await TryWriteReportNotificationAsync(updated, InAppNotificationTypes.ReportResolved, now, ct);
             if (updated.HandledAtUtc.HasValue
                 && !string.Equals(priorCanonical, storedStatus, StringComparison.Ordinal))
             {
@@ -270,11 +287,11 @@ public sealed class ModReportsController : ControllerBase
             }
         }
 
-        if (report is not null && CanonicalStatus(report.Status) == ForumReportStatuses.Pending)
+        if (report is not null && ForumReportStatuses.Canonical(report.Status) == ForumReportStatuses.Pending)
             return BadRequest(ApiResult<object>.Fail("仅已结案举报可导出证据", "REPORT_NOT_CLOSED"));
 
         if (report is not null
-            && CanonicalStatus(report.Status) != ForumReportStatuses.Pending
+            && ForumReportStatuses.Canonical(report.Status) != ForumReportStatuses.Pending
             && snapshot is null
             && report.HandledAtUtc.HasValue)
         {
@@ -295,7 +312,8 @@ public sealed class ModReportsController : ControllerBase
     [HttpPost("{reportId}/acknowledge")]
     [Authorize]
     [RequireForumModerator]
-    public async Task<ActionResult<ApiResult<ForumReportListItemDto>>> Acknowledge(string reportId, CancellationToken ct = default)
+    public async Task<ActionResult<ApiResult<ForumReportListItemDto>>> Acknowledge(
+        string reportId, [FromQuery] string? expectedUpdatedAtUtc = null, CancellationToken ct = default)
     {
         var rid = (reportId ?? "").Trim();
         if (rid.Length == 0)
@@ -322,25 +340,37 @@ public sealed class ModReportsController : ControllerBase
                 return StatusCode(StatusCodes.Status403Forbidden, ApiResult<ForumReportListItemDto>.Fail("无权处理该举报", "FORBIDDEN"));
         }
 
+        if (CheckExpectedUpdate(report, expectedUpdatedAtUtc) is { } error) return error;
+
         if (!string.Equals(report.Status, ForumReportStatuses.Pending, StringComparison.Ordinal))
             return BadRequest(ApiResult<ForumReportListItemDto>.Fail("仅待处理举报可标记已受理", "REPORT_NOT_PENDING"));
 
-        var now = DateTime.UtcNow;
-        var update = Builders<ForumReportRecord>.Update
-            .Set(x => x.AcknowledgedAtUtc, now)
-            .Set(x => x.AcknowledgedBySub, sub)
-            .Set(x => x.UpdatedAtUtc, now);
+        var updated = report;
+        var firstAcknowledgement = false;
+        if (!report.AcknowledgedAtUtc.HasValue)
+        {
+            var now = DateTime.UtcNow;
+            var update = Builders<ForumReportRecord>.Update
+                .Set(x => x.AcknowledgedAtUtc, now)
+                .Set(x => x.AcknowledgedBySub, sub)
+                .Set(x => x.UpdatedAtUtc, NextUpdateTime(report, now));
+            var saved = await _reports.FindOneAndUpdateAsync(CurrentVersion(report), update,
+                new FindOneAndUpdateOptions<ForumReportRecord> { ReturnDocument = ReturnDocument.After }, ct);
+            firstAcknowledgement = saved is not null;
+            updated = saved ?? await UnreleasedForumContent.FindReportAsync(_reports, rid, ct);
+            if (updated is null)
+                return NotFound(ApiResult<ForumReportListItemDto>.Fail("举报不存在", "NOT_FOUND"));
+            if (updated.BoardId != report.BoardId)
+                return ReportChanged();
+            if (updated.Status != ForumReportStatuses.Pending)
+                return BadRequest(ApiResult<ForumReportListItemDto>.Fail("仅待处理举报可标记已受理", "REPORT_NOT_PENDING"));
+        }
 
-        var upd = await _reports.UpdateOneAsync(x => x.Id == rid, update, cancellationToken: ct);
-        if (upd.MatchedCount != 1)
-            return NotFound(ApiResult<ForumReportListItemDto>.Fail("举报不存在", "NOT_FOUND"));
-
-        await TryWriteReportNotificationAsync(report, InAppNotificationTypes.ReportAcknowledged, now, ct);
-        await ForumReportModerationAuditWriter.TryWriteAcknowledgeAsync(_audit, _logger, report, sub, ct);
-
-        var updated = await _reports.Find(x => x.Id == rid).FirstOrDefaultAsync(ct);
-        if (updated is null)
-            return NotFound(ApiResult<ForumReportListItemDto>.Fail("举报不存在", "NOT_FOUND"));
+        if (updated.AcknowledgedAtUtc is not DateTime acknowledgedAt)
+            return ReportChanged();
+        await TryWriteReportNotificationAsync(updated, InAppNotificationTypes.ReportAcknowledged, acknowledgedAt, ct);
+        if (firstAcknowledgement)
+            await ForumReportModerationAuditWriter.TryWriteAcknowledgeAsync(_audit, _logger, updated, sub, ct);
 
         var targetAuthorSub = await _targetResolver.ResolveTargetAuthorSubAsync(updated, ct);
         var names = await _displayNames.ResolveAsync(
@@ -350,35 +380,69 @@ public sealed class ModReportsController : ControllerBase
         return Ok(ApiResult<ForumReportListItemDto>.Ok(ToListItemDto(updated, names, targetAuthorSub)));
     }
 
+    private ObjectResult? CheckExpectedUpdate(ForumReportRecord report, string? expectedUpdatedAtUtc)
+    {
+        if (!Request.Query.TryGetValue(nameof(expectedUpdatedAtUtc), out var values)) return null;
+        if (values.Count != 1 || !DateTime.TryParseExact(expectedUpdatedAtUtc,
+                "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK", CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var expected))
+            return BadRequest(ApiResult<ForumReportListItemDto>.Fail("举报更新时间无效", "INVALID_REPORT_VERSION"));
+
+        return expected == report.UpdatedAtUtc ? null : ReportChanged();
+    }
+
+    // MongoDB stores milliseconds. Keep the comparison value distinct even between rapid transitions.
+    // The actual acknowledgement and handling times still come from the clock.
+    private static DateTime NextUpdateTime(ForumReportRecord report, DateTime now)
+    {
+        var previous = report.UpdatedAtUtc;
+        if (previous < now.AddMilliseconds(-1) || previous >= DateTime.MaxValue.AddMilliseconds(-1)) return now;
+        return previous.AddMilliseconds(1);
+    }
+
+    // Only apply the transition to the state that was checked for permissions and audit.
+    private static FilterDefinition<ForumReportRecord> CurrentVersion(ForumReportRecord report)
+    {
+        var f = Builders<ForumReportRecord>.Filter;
+        var version = f.Eq(x => x.UpdatedAtUtc, report.UpdatedAtUtc);
+        if (report.UpdatedAtUtc == default) version |= f.Exists(x => x.UpdatedAtUtc, false);
+        return f.Eq(x => x.Id, report.Id) & f.Eq(x => x.Status, report.Status)
+            & f.Eq(x => x.AcknowledgedAtUtc, report.AcknowledgedAtUtc) & version;
+    }
+
+    private ConflictObjectResult ReportChanged() =>
+        Conflict(ApiResult<ForumReportListItemDto>.Fail("举报状态已变更，请刷新后重试", "REPORT_CHANGED"));
+
     private async Task TryWriteReportNotificationAsync(
         ForumReportRecord report,
         string notificationType,
         DateTime nowUtc,
         CancellationToken ct)
     {
-        var postTitle = await _posts
-            .Find(x => x.Id == report.PostId)
-            .Project(x => x.Title)
-            .FirstOrDefaultAsync(ct) ?? "";
-
-        var notification = new InAppNotificationRecord
-        {
-            Id = MongoDB.Bson.ObjectId.GenerateNewId().ToString(),
-            RecipientSubId = report.ReporterSub,
-            Type = notificationType,
-            PostId = report.PostId,
-            ReportId = report.Id,
-            ActorSubId = "",
-            PostTitle = postTitle,
-            CreatedAtUtc = nowUtc,
-        };
         try
         {
-            await _notifications.InsertOneAsync(notification, cancellationToken: ct);
+            var visible = await _history.FindAsync(report.ReporterSub, report.Id, ct);
+            if (visible is null) return;
+            var target = visible.Target;
+            await _notifications.InsertOneAsync(new InAppNotificationRecord
+            {
+                Id = MongoDB.Bson.ObjectId.GenerateNewId().ToString(),
+                RecipientSubId = report.ReporterSub,
+                Type = notificationType,
+                PostId = target?.PostId ?? report.PostId,
+                ReportId = report.Id,
+                ActorSubId = "",
+                PostTitle = target?.Title ?? "",
+                CreatedAtUtc = nowUtc,
+            }, cancellationToken: ct);
         }
         catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey)
         {
-            // Idempotent: notification already exists for this (ReportId, Type) — silently skip.
+            // A retry can deliver a missing notification without duplicating (ReportId, Type).
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Failed to send {Type} for report {ReportId}", notificationType, report.Id);
         }
     }
 
@@ -428,14 +492,6 @@ public sealed class ModReportsController : ControllerBase
         return fb.In(x => x.Status, new List<string> { ForumReportStatuses.Resolved, ForumReportStatuses.Acknowledged });
     }
 
-    private static string CanonicalStatus(string? stored)
-    {
-        var s = (stored ?? "").Trim().ToLowerInvariant();
-        if (s == ForumReportStatuses.Dismissed) return ForumReportStatuses.Rejected;
-        if (s == ForumReportStatuses.Acknowledged) return ForumReportStatuses.Resolved;
-        return s;
-    }
-
     private static ForumReportListItemDto ToListItemDto(
         ForumReportRecord r,
         IReadOnlyDictionary<string, string> displayNames,
@@ -461,7 +517,7 @@ public sealed class ModReportsController : ControllerBase
             BoardId = r.BoardId,
             BoardTitle = r.BoardTitle,
             Reason = r.Reason,
-            Status = CanonicalStatus(r.Status),
+            Status = ForumReportStatuses.Canonical(r.Status),
             CreatedAtUtc = r.CreatedAtUtc,
             UpdatedAtUtc = r.UpdatedAtUtc,
             HandledBySub = r.HandledBySub,

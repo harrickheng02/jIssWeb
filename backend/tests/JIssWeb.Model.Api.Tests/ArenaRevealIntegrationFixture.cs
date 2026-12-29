@@ -64,7 +64,8 @@ public sealed class ArenaRevealIntegrationFixture : IAsyncLifetime
     }
 }
 
-[CollectionDefinition("ArenaReveal")]
+// 本组会用 collMod 注入真实写入故障。隔离临时 MongoDB 的生命周期，保留用例中的多实例并发。
+[CollectionDefinition("ArenaReveal", DisableParallelization = true)]
 public class ArenaRevealCollection : ICollectionFixture<ArenaRevealIntegrationFixture>
 {
 }

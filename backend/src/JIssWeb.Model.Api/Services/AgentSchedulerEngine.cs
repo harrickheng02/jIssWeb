@@ -17,6 +17,7 @@ public sealed class AgentSchedulerEngine
     private readonly IMongoCollection<AgentSchedulerStateRecord> _states;
     private readonly IMongoCollection<ForumPostRecord> _posts;
     private readonly IMongoCollection<ForumReplyRecord> _replies;
+    private readonly ArenaInquiryTasks _inquiries;
     private readonly AgentSchedulerOptions _options;
     private readonly IAgentLlmConfigResolver _config;
     private readonly ILlmChatClient _llm;
@@ -36,6 +37,7 @@ public sealed class AgentSchedulerEngine
         IExperienceInheritanceService? inheritance = null, IOptions<AgentExperienceInheritanceOptions>? inheritanceOptions = null)
     {
         var db = mongoClient.GetDatabase(mongoOptions.Value.DatabaseName);
+        _inquiries = new ArenaInquiryTasks(db);
         _personas = db.GetCollection<AgentPersonaRecord>(AgentMongoSetup.PersonasCollectionName);
         _states = db.GetCollection<AgentSchedulerStateRecord>(AgentMongoSetup.SchedulerStateCollectionName);
         _posts = db.GetCollection<ForumPostRecord>(ForumMongoSetup.PostsCollectionName);
@@ -67,7 +69,14 @@ public sealed class AgentSchedulerEngine
                 new FindOneAndUpdateOptions<AgentSchedulerStateRecord> { ReturnDocument = ReturnDocument.After }, ct);
             if (claim is null) return;
             var persona = await _personas.Find(x => x.Id == claim.AgentUserId && x.State == AgentPersonaState.Active).FirstOrDefaultAsync(ct);
-            if (persona is null) await ScheduleNextAsync(claim, now, null, ct);
+            if (persona?.ExternalAccess?.Digest is not null)
+            {
+                // 只推迟下次检查，不覆盖接管期间运营者修改的暂停状态、规则或配额。
+                var next = AgentSchedulerQuota.NextDue(claim, _options, now);
+                await _states.UpdateOneAsync(s => s.Id == claim.Id && s.NextDueAtUtc == claim.NextDueAtUtc,
+                    Builders<AgentSchedulerStateRecord>.Update.Set(s => s.NextDueAtUtc, next), cancellationToken: ct);
+            }
+            else if (persona is null) await ScheduleNextAsync(claim, now, null, ct);
             else await RunAsync(persona, claim, null, true, ct);
         }
     }
@@ -77,6 +86,7 @@ public sealed class AgentSchedulerEngine
         var state = await _states.Find(x => x.PersonaId == personaId).FirstOrDefaultAsync(ct);
         var persona = await _personas.Find(x => x.PersonaId == personaId && x.State == AgentPersonaState.Active).FirstOrDefaultAsync(ct);
         if (state is null || persona is null) return new(false, "PERSONA_NOT_FOUND");
+        if (persona.ExternalAccess?.Digest is not null) return new(false, "EXTERNAL_AGENT_ACTIVE");
         AgentSchedulerQuota.ResetForUtcDate(state, DateTime.UtcNow);
         if (action == AgentScheduledAction.Post && !state.AllowAutoPost) return new(false, "ACTION_NOT_ALLOWED");
         if (action == AgentScheduledAction.Reply && !state.AllowAutoReply) return new(false, "ACTION_NOT_ALLOWED");
@@ -106,7 +116,15 @@ public sealed class AgentSchedulerEngine
             return automatic ? new(true) : new(false, "LLM_CONFIG_UNAVAILABLE");
         }
 
-        var action = requested ?? await SelectActionAsync(persona, state, now, ct);
+        var action = requested;
+        AgentReplyTarget? target = null;
+        if (requested != AgentScheduledAction.Post && state.AllowAutoReply && AgentSchedulerQuota.HasReplyQuota(state, _options))
+        {
+            target = await SelectReplyTargetAsync(persona.AgentUserId, now, manual: !automatic, ct);
+            if (target is not null) action = AgentScheduledAction.Reply;
+        }
+        if (action is null && state.AllowAutoPost && AgentSchedulerQuota.HasPostQuota(state, _options))
+            action = AgentScheduledAction.Post;
         if (action is null) { await ScheduleNextAsync(state, now, null, ct); return new(false, "NO_ACTION_AVAILABLE"); }
         if (action == AgentScheduledAction.Post && !state.AllowAutoPost) return new(false, "ACTION_NOT_ALLOWED");
         if (action == AgentScheduledAction.Reply && !state.AllowAutoReply) return new(false, "ACTION_NOT_ALLOWED");
@@ -119,7 +137,8 @@ public sealed class AgentSchedulerEngine
             if (token is null) throw new InvalidOperationException("Agent token mint failed.");
             var outcome = action == AgentScheduledAction.Post
                 ? await PublishPostAsync(persona, recent, token.Token, profile, ct)
-                : await PublishReplyAsync(persona, recent, token.Token, profile, now, manual: !automatic, ct);
+                : await PublishReplyAsync(persona, recent, token.Token, profile, target, ct);
+            if (outcome.Code == "AGENT_CONTROL_CHANGED") return new(false, outcome.Code);
             if (!outcome.Ok)
             {
                 _logger.LogWarning(
@@ -150,20 +169,32 @@ public sealed class AgentSchedulerEngine
 
     private readonly record struct PublishOutcome(bool Ok, string? Code = null, string? Body = null, string? Board = null, string? TargetUserSub = null);
 
-    private async Task<AgentScheduledAction?> SelectActionAsync(AgentPersonaRecord persona, AgentSchedulerStateRecord state, DateTime now, CancellationToken ct)
+    private async Task<AgentReplyTarget?> SelectReplyTargetAsync(string user, DateTime now, bool manual, CancellationToken ct)
     {
-        if (state.AllowAutoReply && AgentSchedulerQuota.HasReplyQuota(state, _options))
-        {
-            var windowDays = Math.Max(1, _options.HotPostWindowDays);
-            var candidates = await _posts.Find(x => x.State == "published" && x.CreatedAtUtc >= now.AddDays(-windowDays)).ToListAsync(ct);
-            var candidateIds = candidates.Select(p => p.Id).ToList();
-            var replies = candidateIds.Count == 0
-                ? new List<ForumReplyRecord>()
-                : await _replies.Find(x => candidateIds.Contains(x.PostId) && x.State == "published").ToListAsync(ct);
-            if (_hotPosts.SelectReplyTarget(candidates, replies, persona.AgentUserId, now, windowDays) is not null)
-                return AgentScheduledAction.Reply;
-        }
-        return state.AllowAutoPost && AgentSchedulerQuota.HasPostQuota(state, _options) ? AgentScheduledAction.Post : null;
+        // 质询首次通过审核时原帖可能早于热帖时间窗，按本人的有效任务补入候选。
+        var inquiries = await _inquiries.PendingAsync(user, now, ct);
+        var days = manual ? 0 : Math.Max(1, _options.HotPostWindowDays);
+        var cutoff = manual ? DateTime.MinValue : now.AddDays(-days);
+        var candidates = await _posts.Find(x => x.State == ForumContentStates.Published &&
+            !x.RepliesLocked && (x.CreatedAtUtc >= cutoff || inquiries.Contains(x.Id))).ToListAsync(ct);
+        if (candidates.Count == 0) return null;
+
+        var ids = candidates.Select(p => p.Id).ToList();
+        var replies = await _replies.Find(x => ids.Contains(x.PostId) &&
+            (x.State == ForumContentStates.Published ||
+             x.AuthorSubId == user && x.State == ForumContentStates.PendingReview)).ToListAsync(ct);
+        // 待审内容不会进入提示词。本人已提交的待审回复也不重复投递。
+        var replied = replies.Where(r => r.AuthorSubId == user).Select(r => r.PostId);
+        return _hotPosts.SelectReplyTarget(candidates, replies, user, now, days, replied, inquiries);
+    }
+
+    // 模型响应可能耗时数十秒。即使期间开通后又撤销，也不能发布交接之前的结果。
+    private Task<bool> RetainsControlAsync(AgentPersonaRecord persona, CancellationToken ct)
+    {
+        var version = persona.ExternalAccess?.Version;
+        return _personas.Find(p => p.Id == persona.Id && p.AgentUserId == persona.AgentUserId &&
+            p.PersonaId == persona.PersonaId && p.State == AgentPersonaState.Active &&
+            p.ExternalAccess!.Version == version && p.ExternalAccess.Digest == null).AnyAsync(ct);
     }
 
     private async Task<PublishOutcome> PublishPostAsync(AgentPersonaRecord persona, IReadOnlyList<string> recent, string token, ResolvedLlmProfile profile, CancellationToken ct)
@@ -177,6 +208,7 @@ public sealed class AgentSchedulerEngine
         var (title, body) = SplitPost(generated);
         if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(body))
             return new(false, "EMPTY_GENERATION");
+        if (!await RetainsControlAsync(persona, ct)) return new(false, "AGENT_CONTROL_CHANGED");
         var ok = await _forum.CreatePostAsync(token, title, body, board, ct);
         return ok ? new(true, Body: body, Board: board) : new(false, "FORUM_PUBLISH_FAILED");
     }
@@ -186,20 +218,9 @@ public sealed class AgentSchedulerEngine
         IReadOnlyList<string> recent,
         string token,
         ResolvedLlmProfile profile,
-        DateTime now,
-        bool manual,
+        AgentReplyTarget? target,
         CancellationToken ct)
     {
-        // 手动「立即回复」放宽时间窗，避免站内仅有旧帖时无法试跑；自动调度仍用 HotPostWindowDays。
-        var windowDays = manual ? 0 : Math.Max(1, _options.HotPostWindowDays);
-        var candidates = windowDays <= 0
-            ? await _posts.Find(x => x.State == "published").ToListAsync(ct)
-            : await _posts.Find(x => x.State == "published" && x.CreatedAtUtc >= now.AddDays(-windowDays)).ToListAsync(ct);
-        var candidateIds = candidates.Select(p => p.Id).ToList();
-        var replies = candidateIds.Count == 0
-            ? new List<ForumReplyRecord>()
-            : await _replies.Find(x => candidateIds.Contains(x.PostId) && x.State == "published").ToListAsync(ct);
-        var target = _hotPosts.SelectReplyTarget(candidates, replies, persona.AgentUserId, now, windowDays);
         if (target is null) return new(false, "NO_REPLY_TARGET");
         AgentMemoryContext? mem = _options.MemoryEnabled
             ? new AgentMemoryContext(
@@ -217,6 +238,7 @@ public sealed class AgentSchedulerEngine
             _logger.LogWarning("Agent reply empty after sanitize for {PersonaId}; raw length={Len}", persona.PersonaId, generated?.Length ?? 0);
             return new(false, "EMPTY_GENERATION");
         }
+        if (!await RetainsControlAsync(persona, ct)) return new(false, "AGENT_CONTROL_CHANGED");
         var ok = await _forum.CreateReplyAsync(token, target.Post.Id, body, ct);
         return ok ? new(true, Body: body, Board: target.Post.Board, TargetUserSub: target.Post.AuthorSubId) : new(false, "FORUM_PUBLISH_FAILED");
     }

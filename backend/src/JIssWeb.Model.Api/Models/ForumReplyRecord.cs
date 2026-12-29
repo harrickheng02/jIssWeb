@@ -6,6 +6,8 @@ namespace JIssWeb.Model.Api.Models;
 public class ForumReplyRecord
 {
     public string Id { get; set; } = "";
+    [BsonIgnoreIfNull, JsonIgnore]
+    public DiscussionReminderTicket? Reminder { get; set; }
     // Only present between an atomic moderation write and its audit. Never sent to clients.
     [BsonIgnoreIfNull, JsonIgnore]
     public List<string>? PendingReviewCounts { get; set; }

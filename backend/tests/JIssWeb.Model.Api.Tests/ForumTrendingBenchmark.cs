@@ -32,6 +32,7 @@ internal static class TrendingTestHost
         });
 }
 
+[Collection("Isolated timing")]
 public class ForumTrendingBenchmark(ITestOutputHelper output)
 {
     private sealed class LocalBenchmarkAttribute : FactAttribute

@@ -1,5 +1,6 @@
 using JIssWeb.Common;
-using JIssWeb.Common.Options;
+using JIssWeb.Model.Api.Options;
+using MongoDB.Driver.Linq;
 using JIssWeb.Model.Api.Mongo;
 using JIssWeb.Model.Api.Models;
 using MongoDB.Driver;
@@ -16,26 +17,29 @@ public sealed class ArenaSkillEffectsService
 {
     // 与 Accounting.Api.Mongo.AccountingMongoSetup.SkillInventoryCollectionName 保持一致（同库同集合）。
     private const string InventoryCollection = "user_skill_inventory";
-    private const string InquiryTasksCollection = "arena_inquiry_tasks";
-    private static readonly TimeSpan InquiryWindow = TimeSpan.FromHours(24);
-    private static readonly HashSet<string> StopWords = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "is", "are", "was", "were",
-        "this", "that", "it", "as", "at", "by", "be", "with", "from", "we", "you", "i", "he", "she",
-    };
+    internal const string InquiryTitle = "公开质询";
 
     private readonly IMongoCollection<SkillInventoryRecord> _inventory;
     private readonly IMongoCollection<ForumPostRecord> _posts;
     private readonly IMongoCollection<ForumReplyRecord> _replies;
     private readonly IMongoCollection<ArenaInquiryTaskRecord> _inquiryTasks;
+    private readonly ArenaInquiryTasks _inquiries;
+    private readonly DiscussionReminderDelivery? _reminders;
     private readonly IContentModerationGate? _moderation;
 
-    public ArenaSkillEffectsService(IMongoDatabase db, IContentModerationGate? moderation = null)
+    private readonly string _board;
+
+    public ArenaSkillEffectsService(IMongoDatabase db, IContentModerationGate? moderation = null,
+        ForumBoardsOptions? boards = null, ILogger<ArenaSkillEffectsService>? logger = null,
+        DiscussionReminderDelivery? reminders = null)
     {
         _inventory = db.GetCollection<SkillInventoryRecord>(InventoryCollection);
         _posts = db.GetCollection<ForumPostRecord>(ForumMongoSetup.PostsCollectionName);
         _replies = db.GetCollection<ForumReplyRecord>(ForumMongoSetup.RepliesCollectionName);
-        _inquiryTasks = db.GetCollection<ArenaInquiryTaskRecord>(InquiryTasksCollection);
+        _inquiryTasks = db.GetCollection<ArenaInquiryTaskRecord>(ArenaMongoSetup.InquiryTasksCollectionName);
+        _reminders = reminders;
+        _inquiries = new ArenaInquiryTasks(db, logger);
+        _board = boards?.DefaultTitle() ?? "综合";
         _moderation = moderation;
     }
 
@@ -49,10 +53,10 @@ public sealed class ArenaSkillEffectsService
     }
 
     /// <summary>核销调用者的一条指定技能记录（一次性消耗品）。</summary>
-    public async Task ConsumeSkillAsync(string userId, string skillId, CancellationToken ct = default)
+    public async Task<SkillInventoryRecord?> ConsumeSkillAsync(string userId, string skillId, CancellationToken ct = default)
     {
         var f = Builders<SkillInventoryRecord>.Filter;
-        await _inventory.UpdateManyAsync(
+        return await _inventory.FindOneAndUpdateAsync(
             f.Eq(x => x.UserId, userId) & f.Eq(x => x.SkillId, skillId) & f.Eq(x => x.Consumed, false),
             Builders<SkillInventoryRecord>.Update.Set(x => x.Consumed, true),
             cancellationToken: ct);
@@ -66,125 +70,150 @@ public sealed class ArenaSkillEffectsService
         string targetUserId, CancellationToken ct = default)
     {
         var since = DateTime.UtcNow.AddDays(-7);
-        var postF = Builders<ForumPostRecord>.Filter;
-        var posts = await _posts.Find(
-                postF.Eq(x => x.AuthorSubId, targetUserId)
-                & postF.Eq(x => x.State, ForumContentStates.Published)
-                & postF.Gte(x => x.CreatedAtUtc, since))
-            .ToListAsync(ct);
+        var cloud = new BehaviorWordCloud(targetUserId);
+        await _posts.Find(p => p.AuthorSubId == targetUserId
+                && p.State == ForumContentStates.Published && p.CreatedAtUtc >= since)
+            .Project(p => new { p.Title, p.Body })
+            .ForEachAsync(post =>
+            {
+                cloud.Add(post.Title, ct);
+                cloud.Add(post.Body, ct);
+            }, ct);
 
-        var replyF = Builders<ForumReplyRecord>.Filter;
-        var recent = replyF.Eq(x => x.AuthorSubId, targetUserId)
-            & replyF.Eq(x => x.State, ForumContentStates.Published)
-            & replyF.Gte(x => x.CreatedAtUtc, since);
-        var unreleased = await UnreleasedForumContent.PostIdsAsync(_posts, ct);
-        if (unreleased.Count > 0) recent &= replyF.Nin(x => x.PostId, unreleased);
-        var replies = await _replies.Find(recent).ToListAsync(ct);
+        // 回复可以来自其他作者的旧帖，但父帖必须仍对公众可见。
+        var replies = (
+            from reply in _replies.AsQueryable()
+            where reply.AuthorSubId == targetUserId && reply.State == ForumContentStates.Published
+                && reply.CreatedAtUtc >= since
+            join parent in _posts.AsQueryable() on reply.PostId equals parent.Id
+            where parent.State == ForumContentStates.Published
+            select reply.Body);
 
-        var corpus = string.Join(" ",
-            posts.Select(p => p.Title + " " + p.Body).Concat(replies.Select(r => r.Body)));
-        return BuildWordCloud(corpus);
+        using var cursor = await replies.ToCursorAsync(ct);
+        await cursor.ForEachAsync(body => cloud.Add(body, ct), ct);
+        return cloud.Top();
     }
 
-    /// <summary>
-    /// 公开质询：生成公开帖（作者=调用者，状态 published）+ 记录 24h 回应任务 + 核销技能。
-    /// 目标关联仅存于内部 arena_inquiry_tasks（TargetUserId 不进帖子正文/API 响应）。
-    /// </summary>
-    public async Task<string> PublicInquiryAsync(
+    /// <summary>按收件人和公开原帖共同限定可见范围。列表不触发阅读计数或通知回执。</summary>
+    public async Task<MyInquiryPage?> ReceivedInquiriesAsync(
+        string userId, string scope, string? after, int size, CancellationToken ct = default)
+    {
+        if (size is < 1 or > 50 || scope is not ("active" or "answered" or "expired")) return null;
+        var now = DateTime.UtcNow;
+        var mine = _inquiryTasks.AsQueryable().Where(t => t.TargetUserId == userId && !t.AwaitingPublication);
+        var active = scope == "active";
+        var rows = scope switch
+        {
+            "active" => mine.Where(t => !t.Responded && t.RespondByUtc > now),
+            "answered" => mine.Where(t => t.Responded),
+            _ => mine.Where(t => !t.Responded && t.RespondByUtc <= now),
+        };
+        if (after is not null)
+        {
+            // 上页末条可能刚收到回复。跟随其原位置翻页，不依赖它是否仍在原分类。
+            var anchor = await VisibleInquiries(mine.Where(t => t.InquiryPostId == after), userId)
+                .Select(t => new { t.Id, t.RespondByUtc }).FirstOrDefaultAsync(ct);
+            if (anchor is null) return null;
+            rows = active
+                ? rows.Where(t => t.RespondByUtc > anchor.RespondByUtc ||
+                    t.RespondByUtc == anchor.RespondByUtc && t.Id.CompareTo(anchor.Id) > 0)
+                : rows.Where(t => t.RespondByUtc < anchor.RespondByUtc ||
+                    t.RespondByUtc == anchor.RespondByUtc && t.Id.CompareTo(anchor.Id) < 0);
+        }
+
+        var ordered = active
+            ? rows.OrderBy(t => t.RespondByUtc).ThenBy(t => t.Id)
+            : rows.OrderByDescending(t => t.RespondByUtc).ThenByDescending(t => t.Id);
+        var page = await VisibleInquiries(ordered, userId).Take(size + 1).ToListAsync(ct);
+        var pending = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+        if (scope != "answered" && page.Count > 0)
+        {
+            // 截止时刻之后的普通讨论即使在审核中，也不属于待确认的回应。
+            var ids = page.Take(size).Select(p => p.PostId).ToList();
+            var awaiting = await _replies.AsQueryable().Where(r => ids.Contains(r.PostId)
+                    && r.AuthorSubId == userId && r.State == ForumContentStates.PendingReview)
+                .GroupBy(r => r.PostId)
+                .Select(g => new { PostId = g.Key, First = g.Min(r => r.CreatedAtUtc) }).ToListAsync(ct);
+            foreach (var reply in awaiting) pending[reply.PostId] = reply.First;
+        }
+
+        string Status(InquiryRow row)
+        {
+            if (pending.TryGetValue(row.PostId, out var submitted) && submitted < row.RespondByUtc) return "reviewing";
+            if (!active) return scope;
+            return row.RepliesLocked ? "locked" : "open";
+        }
+
+        var items = page.Take(size).Select(p => new MyInquiryItem(
+            p.PostId, ForumPostRecord.MakeExcerpt(p.Body), p.RespondByUtc, Status(p))).ToList();
+        return new MyInquiryPage(items, page.Count > size ? items[^1].PostId : null, now);
+    }
+
+    private sealed record InquiryRow(string Id, string PostId, string Body, bool RepliesLocked, DateTime RespondByUtc);
+
+    private IQueryable<InquiryRow> VisibleInquiries(IQueryable<ArenaInquiryTaskRecord> tasks, string viewer) =>
+        from task in tasks
+        join post in _posts.AsQueryable() on task.InquiryPostId equals post.Id
+        where post.State == ForumContentStates.Published && post.AuthorSubId != viewer &&
+            (post.IsInquiry || post.Title == InquiryTitle)
+        select new InquiryRow(task.Id, post.Id, post.Body, post.RepliesLocked, task.RespondByUtc);
+
+    /// <summary>先领取一份库存。任务仅供内部调度，帖子和回执不含目标账号。</summary>
+    public async Task<PublicInquiryResponse?> PublicInquiryAsync(
         string callerUserId, string targetUserId, string question, CancellationToken ct = default)
     {
-        var now = DateTime.UtcNow;
+        var item = await ConsumeSkillAsync(callerUserId, DetectiveSkillCatalog.PublicInquiry, ct);
+        if (item is null) return null;
+
         var post = new ForumPostRecord
         {
             Id = MongoDB.Bson.ObjectId.GenerateNewId().ToString(),
-            Title = "公开质询",
-            Body = question,
-            AuthorSubId = callerUserId,
-            Board = "综合",
-            Tags = new List<string>(),
-            CreatedAtUtc = now,
-            State = ForumContentStates.Published,
+            Title = InquiryTitle, Body = question, Excerpt = ForumPostRecord.MakeExcerpt(question),
+            AuthorSubId = callerUserId, Board = _board, IsInquiry = true,
         };
-        // AI 版主阶段一：公开质询绕过 Controller 直写，同样要过门禁；
-        // 门禁自身异常不外溢，绝不影响质询与回应任务的创建。
-        if (_moderation is not null)
+        var task = new ArenaInquiryTaskRecord
         {
-            try
-            {
-                var decision = await _moderation.EvaluateAsync(new ModerationRequest(
-                    "post", post.Id, post.Id, "综合", callerUserId, post.Title, post.Body), ct);
-                post.State = decision.State;
-            }
-            catch (Exception)
-            {
-                post.State = ForumContentStates.Published;
-            }
-        }
+            TargetUserId = targetUserId, InquiryPostId = post.Id, NotificationPending = true,
+        };
 
-        await _posts.InsertOneAsync(post, cancellationToken: ct);
-
-        await _inquiryTasks.InsertOneAsync(new ArenaInquiryTaskRecord
+        // 领取后不再跟随浏览器断开取消写入。调度只处理已有公开帖的任务。
+        try
         {
-            TargetUserId = targetUserId,
-            InquiryPostId = post.Id,
-            CreatedAtUtc = now,
-            RespondByUtc = now.Add(InquiryWindow),
-            Responded = false,
-        }, cancellationToken: ct);
-
-        await ConsumeSkillAsync(callerUserId, DetectiveSkillCatalog.PublicInquiry, ct);
-        return post.Id;
-    }
-
-    private static List<WordCloudItem> BuildWordCloud(string corpus)
-    {
-        if (string.IsNullOrWhiteSpace(corpus))
-            return new List<WordCloudItem>();
-
-        var lower = corpus.ToLowerInvariant();
-        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        var i = 0;
-        while (i < lower.Length)
-        {
-            var c = lower[i];
-            if (char.IsLetterOrDigit(c))
+            if (_moderation is not null)
             {
-                // ASCII 字母/数字：连续抽取成词；CJK 字符：单字成词。
-                if (c > 127)
+                try
                 {
-                    var ch = lower[i].ToString();
-                    if (!StopWords.Contains(ch))
-                        Increment(counts, ch);
-                    i++;
+                    var decision = await _moderation.EvaluateAsync(new ModerationRequest(
+                        "post", post.Id, post.Id, post.Board, callerUserId, post.Title, post.Body));
+                    post.Reminder = decision.Reminder;
+                    post.State = decision.State;
+                    post.ModerationFlag = decision.Verdict?.Verdict;
+                    post.ModerationConfidence = decision.Verdict?.Confidence;
                 }
-                else
+                catch (Exception)
                 {
-                    var j = i;
-                    while (j < lower.Length && char.IsLetterOrDigit(lower[j]) && lower[j] <= 127)
-                        j++;
-                    var token = lower.Substring(i, j - i);
-                    if (token.Length >= 2 && !StopWords.Contains(token))
-                        Increment(counts, token);
-                    i = j;
+                    // 与普通发帖保持一致，分类器故障时放行。
+                    post.State = ForumContentStates.Published;
                 }
             }
-            else
-            {
-                i++;
-            }
+            // 自动判定也可能耗时。直接放行从实际写入起计时，待审任务的期限在首次公开时确定。
+            task.CreatedAtUtc = post.CreatedAtUtc = DateTime.UtcNow;
+            task.RespondByUtc = task.CreatedAtUtc.Add(ArenaInquiryTasks.ResponseWindow);
+            task.AwaitingPublication = post.State == ForumContentStates.PendingReview;
+            await _inquiryTasks.InsertOneAsync(task);
+            await _posts.InsertOneAsync(post);
         }
-
-        return counts
-            .OrderByDescending(kv => kv.Value)
-            .ThenBy(kv => kv.Key, StringComparer.Ordinal)
-            .Take(20)
-            .Select(kv => new WordCloudItem(kv.Key, kv.Value))
-            .ToList();
-    }
-
-    private static void Increment(Dictionary<string, int> counts, string key)
-    {
-        counts.TryGetValue(key, out var v);
-        counts[key] = v + 1;
+        catch (MongoWriteException ex) when (ex.WriteError is not null)
+        {
+            // 仅对已确认失败的写入恢复原库存，避免网络中断时重复发帖。
+            await _inquiryTasks.DeleteOneAsync(t => t.Id == task.Id && t.InquiryPostId == post.Id);
+            await _inventory.UpdateOneAsync(i => i.Id == item.Id && i.Consumed,
+                Builders<SkillInventoryRecord>.Update.Set(i => i.Consumed, false));
+            throw;
+        }
+        if (_reminders is not null) await _reminders.TryDeliverAsync(post.Reminder, post.Id);
+        if (post.State == ForumContentStates.Published)
+            await _inquiries.NotifyAsync(post.Id);
+        return new PublicInquiryResponse(post.Id, post.State);
     }
 }

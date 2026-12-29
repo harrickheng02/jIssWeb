@@ -62,9 +62,17 @@ public static class ForumMongoSetup
         var db = client.GetDatabase(mongo.DatabaseName);
 
         var posts = db.GetCollection<ForumPostRecord>(PostsCollectionName);
+        posts.Indexes.CreateOne(new CreateIndexModel<ForumPostRecord>(
+            Builders<ForumPostRecord>.IndexKeys.Ascending(x => x.Reminder!.Pending),
+            new CreateIndexOptions<ForumPostRecord>
+            {
+                Name = "pending_reminder",
+                PartialFilterExpression = Builders<ForumPostRecord>.Filter.Eq(x => x.Reminder!.Pending, true),
+            }));
         var created = Builders<ForumPostRecord>.IndexKeys.Descending(x => x.CreatedAtUtc);
         posts.Indexes.CreateOne(new CreateIndexModel<ForumPostRecord>(created));
-        var byAuthorPosts = Builders<ForumPostRecord>.IndexKeys.Ascending(x => x.AuthorSubId).Descending(x => x.CreatedAtUtc);
+        var byAuthorPosts = Builders<ForumPostRecord>.IndexKeys.Ascending(x => x.AuthorSubId)
+            .Descending(x => x.CreatedAtUtc).Descending(x => x.Id);
         posts.Indexes.CreateOne(new CreateIndexModel<ForumPostRecord>(byAuthorPosts));
         var byTitle = Builders<ForumPostRecord>.IndexKeys.Ascending(x => x.Title);
         posts.Indexes.CreateOne(new CreateIndexModel<ForumPostRecord>(byTitle));
@@ -72,14 +80,47 @@ public static class ForumMongoSetup
         posts.Indexes.CreateOne(new CreateIndexModel<ForumPostRecord>(featuredIdx));
 
         var replies = db.GetCollection<ForumReplyRecord>(RepliesCollectionName);
+        replies.Indexes.CreateOne(new CreateIndexModel<ForumReplyRecord>(
+            Builders<ForumReplyRecord>.IndexKeys.Ascending(x => x.Reminder!.Pending),
+            new CreateIndexOptions<ForumReplyRecord>
+            {
+                Name = "pending_reminder",
+                PartialFilterExpression = Builders<ForumReplyRecord>.Filter.Eq(x => x.Reminder!.Pending, true),
+            }));
         var replyKeys = Builders<ForumReplyRecord>.IndexKeys.Ascending(x => x.PostId).Ascending(x => x.CreatedAtUtc);
         replies.Indexes.CreateOne(new CreateIndexModel<ForumReplyRecord>(replyKeys));
-        var byAuthorReplies = Builders<ForumReplyRecord>.IndexKeys.Ascending(x => x.AuthorSubId).Descending(x => x.CreatedAtUtc);
+        var byAuthorReplies = Builders<ForumReplyRecord>.IndexKeys.Ascending(x => x.AuthorSubId)
+            .Descending(x => x.CreatedAtUtc).Descending(x => x.Id);
         replies.Indexes.CreateOne(new CreateIndexModel<ForumReplyRecord>(byAuthorReplies));
 
         var notifications = db.GetCollection<InAppNotificationRecord>(NotificationsCollectionName);
         var byRecipientTime = Builders<InAppNotificationRecord>.IndexKeys.Ascending(x => x.RecipientSubId).Descending(x => x.CreatedAtUtc);
         notifications.Indexes.CreateOne(new CreateIndexModel<InAppNotificationRecord>(byRecipientTime));
+        // 按收件人聚合未读分类，避免为徽标扫描本人全部已读历史。
+        var notificationKeys = Builders<InAppNotificationRecord>.IndexKeys;
+        notifications.Indexes.CreateOne(new CreateIndexModel<InAppNotificationRecord>(
+            notificationKeys.Ascending(x => x.RecipientSubId).Ascending(x => x.ReadAtUtc).Ascending(x => x.Type)));
+        notifications.Indexes.CreateOne(new CreateIndexModel<InAppNotificationRecord>(notificationKeys.Ascending(n => n.PostId)));
+        var reminderOnly = Builders<InAppNotificationRecord>.Filter.Eq(n => n.Type, InAppNotificationTypes.DiscussionReminder);
+        notifications.Indexes.CreateOne(new CreateIndexModel<InAppNotificationRecord>(
+            notificationKeys.Descending(n => n.CreatedAtUtc).Descending(n => n.Id),
+            new CreateIndexOptions<InAppNotificationRecord> { Name = "reminder_created", PartialFilterExpression = reminderOnly }));
+        notifications.Indexes.CreateOne(new CreateIndexModel<InAppNotificationRecord>(
+            notificationKeys.Ascending(n => n.Reminder!.Status).Descending(n => n.CreatedAtUtc).Descending(n => n.Id),
+            new CreateIndexOptions<InAppNotificationRecord> { Name = "reminder_status_created", PartialFilterExpression = reminderOnly }));
+        notifications.Indexes.CreateOne(new CreateIndexModel<InAppNotificationRecord>(
+            notificationKeys.Ascending(n => n.Reminder!.Board).Descending(n => n.CreatedAtUtc).Descending(n => n.Id),
+            new CreateIndexOptions<InAppNotificationRecord> { Name = "reminder_board_created", PartialFilterExpression = reminderOnly }));
+        notifications.Indexes.CreateOne(new CreateIndexModel<InAppNotificationRecord>(
+            notificationKeys.Ascending("Reminder.Decisions.Pending"),
+            new CreateIndexOptions<InAppNotificationRecord>
+            {
+                Name = "pending_reminder_results",
+                PartialFilterExpression = Builders<InAppNotificationRecord>.Filter.Eq("Reminder.Decisions.Pending", true),
+            }));
+        notifications.Indexes.CreateOne(new CreateIndexModel<InAppNotificationRecord>(
+            notificationKeys.Ascending(n => n.Reminder!.ReplyId),
+            new CreateIndexOptions { Name = "reminder_reply", Sparse = true }));
         var byReplyId = Builders<InAppNotificationRecord>.IndexKeys.Ascending(x => x.ReplyId);
         notifications.Indexes.CreateOne(
             new CreateIndexModel<InAppNotificationRecord>(byReplyId, new CreateIndexOptions { Unique = true, Sparse = true }));
@@ -134,6 +175,10 @@ public static class ForumMongoSetup
         var favUnique = Builders<ForumPostFavoriteRecord>.IndexKeys.Ascending(x => x.PostId).Ascending(x => x.UserSubId);
         favorites.Indexes.CreateOne(new CreateIndexModel<ForumPostFavoriteRecord>(favUnique, new CreateIndexOptions { Unique = true }));
 
+        var savedByUser = Builders<ForumPostFavoriteRecord>.IndexKeys.Ascending(x => x.UserSubId)
+            .Descending(x => x.CreatedAtUtc).Descending(x => x.Id);
+        favorites.Indexes.CreateOne(new CreateIndexModel<ForumPostFavoriteRecord>(savedByUser));
+
         var announcements = db.GetCollection<ForumAnnouncementRecord>(AnnouncementsCollectionName);
         var annList = Builders<ForumAnnouncementRecord>.IndexKeys.Descending(x => x.Pinned).Descending(x => x.PublishedAtUtc);
         announcements.Indexes.CreateOne(new CreateIndexModel<ForumAnnouncementRecord>(annList));
@@ -150,6 +195,9 @@ public static class ForumMongoSetup
         moderationAudit.Indexes.CreateOne(new CreateIndexModel<ForumModerationAuditRecord>(auditFeedKeys));
 
         var reports = db.GetCollection<ForumReportRecord>(ReportsCollectionName);
+        var personalReports = Builders<ForumReportRecord>.IndexKeys.Ascending(x => x.ReporterSub)
+            .Descending(x => x.CreatedAtUtc).Descending(x => x.Id);
+        reports.Indexes.CreateOne(new CreateIndexModel<ForumReportRecord>(personalReports));
         var reportListKeys = Builders<ForumReportRecord>.IndexKeys.Ascending(x => x.Status).Descending(x => x.CreatedAtUtc);
         reports.Indexes.CreateOne(new CreateIndexModel<ForumReportRecord>(reportListKeys));
         var reportBoardKeys = Builders<ForumReportRecord>.IndexKeys.Ascending(x => x.BoardId).Descending(x => x.CreatedAtUtc);

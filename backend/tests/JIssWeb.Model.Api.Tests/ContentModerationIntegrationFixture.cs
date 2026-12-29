@@ -93,9 +93,15 @@ public sealed class ContentModerationIntegrationFixture : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        Client.Dispose();
-        await Factory.DisposeAsync();
-        _runner?.Dispose();
+        try
+        {
+            Client?.Dispose();
+            if (Factory is not null) await Factory.DisposeAsync();
+        }
+        finally
+        {
+            _runner?.Dispose();
+        }
     }
 }
 

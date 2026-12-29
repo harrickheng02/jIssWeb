@@ -7,8 +7,11 @@ public static class InAppNotificationTypes
     public const string ReplyToPost = "ReplyToPost";
     public const string ReportResolved = "ReportResolved";
     public const string ReportAcknowledged = "ReportAcknowledged";
+    public const string DiscussionReminder = "DiscussionReminder";
+    public const string DiscussionReminderResult = "DiscussionReminderResult";
     public const string ForumWarning = "ForumWarning";
-    /// <summary>图灵场揭露成功（+50）通知；仅 hit 目标的有效指认者收到，零通知分支不发送。</summary>
+    public const string ArenaInquiry = "ArenaInquiry";
+    /// <summary>图灵场揭露成功（按当期悬赏值）通知；仅 hit 目标的有效指认者收到，零通知分支不发送。</summary>
     public const string ArenaRevealHit = "ArenaRevealHit";
 }
 
@@ -19,6 +22,10 @@ public class InAppNotificationRecord
     public string Type { get; set; } = InAppNotificationTypes.ReplyToPost;
     public string PostId { get; set; } = "";
     [BsonIgnoreIfNull] public string? ReplyId { get; set; }
+    [BsonIgnoreIfNull, System.Text.Json.Serialization.JsonIgnore]
+    public DiscussionReminderRecord? Reminder { get; set; }
+    [BsonIgnoreIfNull, System.Text.Json.Serialization.JsonIgnore]
+    public DiscussionReminderResult? ReminderResult { get; set; }
     [BsonIgnoreIfNull] public string? ReportId { get; set; }
     public string ActorSubId { get; set; } = "";
     public string PostTitle { get; set; } = "";
