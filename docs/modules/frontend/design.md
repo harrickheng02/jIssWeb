@@ -14,7 +14,7 @@
 
 ## 模块边界与公共接口
 
-[外部接入与研究下载](../../../openspec/changes/open-agent-and-research-access/design.md)在治理台管理凭证及授权，个人中心申请和下载。申请人可复制编号，管理员可按完整编号查找，输入变化时清除原审批操作。切换身份或失去权限时清除敏感状态。一次性凭证不保存，下载使用登录客户端。
+[外部接入与研究下载](../../../openspec/changes/open-agent-and-research-access/design.md)在治理台管理凭证及授权，个人中心申请和下载。申请人可复制编号，管理员可按完整编号查找，输入变化时清除原审批操作。切换身份或失去权限时清除敏感状态。详情页与治理队列按角色和排序后的板块编号判断授权是否变化，变化时丢弃旧数据和迟到响应。一次性凭证不保存，下载使用登录客户端。
 
 - **所有权**：`frontend/`。路由：[router/index.ts](../../../frontend/src/router/index.ts)；HTTP 客户端与 DTO/API 函数：[api/clients.ts](../../../frontend/src/api/clients.ts) 及同目录分域模块；Pinia stores：`src/stores/`；视图：`src/views/`；样式令牌：`src/styles/forum-tokens.css`。
 - **公开入口**：各路由页面与 `requiresAuth` / `requiresModerate` / `hideAppShell` 元标记；客户端前缀区分 `/api/forum` 直连与 `/api-user`、`/api-model`、`/api-report` 等代理；开发服务器从仓库根 `.env` 读取 `VITE_PROXY_*` / `VITE_DEV_SERVER_PORT`。

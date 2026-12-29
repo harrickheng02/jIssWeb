@@ -54,3 +54,4 @@
 - 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 登记提案，尚未实现。从已结束并完成投递的周读取自白编号，不公开待揭露信息、个人指认或最佳侦探。不修改原判定与投递。
 - 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。仅公开已揭露 AI 和可读自白。命中、误判仅向本人按周汇总。公开档案隐藏揭露者，运营游戏进展移除个人排名。隔离浏览器复现真实周结算、补发、自白下架及有奖章的场景。
 - 2026-12-29 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 交付评审修正。Model 1,108 项通过，覆盖跨周徽章、淘汰确认、质询审批轮询、旧版中断批次和外部接管。
+- 2026-12-29 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 复审回归。投递恢复核实旧批次，成功发帖与回复按 UTC 日累加，改规则不覆盖用量。揭露与公告 47 项、调度与外部写入 55 项通过。

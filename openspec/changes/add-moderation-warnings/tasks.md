@@ -15,6 +15,8 @@
 
 已运行 `DiscussionReminderDeliveryTests`、`DiscussionReminderRetentionTests`、`ModerationRemindersView.test.ts`。在实际写入前暂停补发，分别执行作者永久删除和过期清理，并验证撤销时的筛选切换。
 
+复审用 `Erasure_cannot_delete_a_review_accepted_during_notification_cleanup` 在批量删除开始时补入提醒并由作者发起复核。清理后原复核编号和受理时间均在，帖子关联已移除。
+
 ## 2. 交付
 
 - [x] 2.1 提交本地改动。

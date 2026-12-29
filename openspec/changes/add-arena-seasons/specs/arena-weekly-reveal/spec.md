@@ -19,6 +19,17 @@ Accounting SHALL wait for a completed weekly reveal with a publication time befo
 - **WHEN** an earlier source ID is inserted after a later page was consumed, or a completed job still has a delivery list
 - **THEN** the worker SHALL finish the claimed page, recheck earlier IDs and settle each eligible event once at its original time. No provisional event may change a balance or redeem a shield.
 
+#### Scenario: Backfill finds a blocked event
+
+- **WHEN** a review page includes an unprocessed event whose release is unverified
+- **THEN** the consumer SHALL persist the unresolved suffix before advancing, finish only the verified prefix, and resume the suffix before claiming later events even after a restart.
+
+#### Scenario: Legacy completion has no delivery timestamp
+
+- **WHEN** an older reveal has a publication timestamp but lacks proof that delivery finished
+- **THEN** Accounting SHALL defer balance, shield and AIQI changes until Model confirms delivery. Previously completed receipts MUST remain final.
+- **AND** Model SHALL preserve the publication time, withhold confirmation while any linked confession remains private or any notice is pending, and only resume delivery with verified evidence.
+
 ### Requirement: Resume interrupted weekly publication
 
 An interrupted weekly reveal SHALL be recoverable under the existing scheduler switch. A retry SHALL preserve the original decisions, recipients, bounty amounts, post identities and scoring time. A conflicting event MUST NOT be accepted as a duplicate. An orphan event MUST NOT be unlocked with a completed week, and a notice MUST NOT be released for an unavailable or reassigned post. Recovery logs MUST NOT contain private identities or upstream response text. Only the current owner MAY commit a publication. Public identity, achievements and released notifications MUST NOT be visible before publication.

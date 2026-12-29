@@ -15,6 +15,8 @@
 
 已运行 `PersonalForumListTests`。两个独立客户端在提交计数前依次暂停，再将帖子转为待审，核对增加、取消两种操作的关系、时间和计数。
 
+复审用 `Disappearance_after_count_commit_keeps_relations_and_totals_consistent` 在计数写入后、读取快照前下架，核对点赞与收藏两种关系的新增、撤销和实际计数。相关论坛测试 104 项通过。
+
 ## 2. 交付
 
 - [x] 2.1 提交本地改动。

@@ -76,3 +76,4 @@
 - 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。Model 和 Report 共用公开周查询。实际 BFF 会话验证跨标签切换与续期失败。后端 1,424 项、四套隔离浏览器、构建、OpenSpec 和工作流检查通过。
 - 2026-12-29 [V1.0 功能冻结](../../development/V1-RELEASE.md)。从 `a5fffab` 到 `a37de28` 分 10 次提交，工作树导出内容与最后提交的 Git 树相同。按锁文件安装依赖，Debug 和 Release 构建均无警告或错误。后端五项目 1,424 项、前端 706 项、两套类型检查、前端生产构建和七服务发布通过。标准浏览器回归包含 4 项离线测试及 76 个检查点，另在临时副本中切到七服务的发布目录及静态 dist，沿用隔离配置和原业务断言，76 个检查点逐项一致。临时归档演练的 62 条需求均有唯一对应，正式归档待合并。提交钩子生成的本机索引已排除。
 - 2026-12-29 已提交 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80)，核对目标分支为 `master`、实现和本地验收记录相符。远端检查与评审按实际结果跟进，未归档。
+- 2026-12-29 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 复审回归。Debug、Release 和七服务发布通过，后端五项目 1,480 项均通过，含十万帖基准。升级时先启动 Accounting，未核实的旧周不入账。重启后只有已投递的旧周奖励到账，详见[交付记录](../../development/V1-RELEASE.md)。

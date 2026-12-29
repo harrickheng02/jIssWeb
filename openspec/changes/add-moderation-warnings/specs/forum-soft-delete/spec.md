@@ -47,3 +47,8 @@ The system SHALL run a background service (`DraftCleanupBackgroundService`) that
 
 - **WHEN** retention removes a reply or the containing post while decision delivery is pending
 - **THEN** the original content references SHALL be removed and the service SHALL still complete the private outcome and audit without recreating an association to erased text
+
+#### Scenario: The author requests a review during permanent cleanup
+
+- **WHEN** a retried reminder is inserted and a review is accepted during deletion of ordinary notifications
+- **THEN** cleanup SHALL retain the private request and detach the removed source, including its title and identifiers.

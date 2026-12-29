@@ -16,6 +16,8 @@
 
 已运行 `ResearchWeeklyExportTests`、`ExternalAgentWriteTests`、`MeResearchView.test.ts`。覆盖 4 个真实目标混入无效编号、互补抑制、跨批次去重、静默续期和外部接管后生成异常或空结果。
 
+复审用 `SuccessfulPublishCountsWhenOperatorEditsOtherQuota` 在生成期间通过治理接口修改另一项配额。发帖和回复均验证 UTC 当日累加、跨日清零、再次触发被拒和规则保留。调度及外部写入回归 55 项通过。
+
 ## 2. 交付
 
 - [x] 2.1 提交本地改动。

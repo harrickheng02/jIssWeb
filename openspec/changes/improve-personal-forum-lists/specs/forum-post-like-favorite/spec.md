@@ -39,3 +39,8 @@
 
 - **WHEN** two members change their own relations and the post becomes unavailable before either change is confirmed
 - **THEN** both unsuccessful operations SHALL restore their respective original relations, identifiers and timestamps.
+
+#### Scenario: A post disappears after its counter is saved
+
+- **WHEN** a like or favorite counter is saved but the public snapshot is no longer available
+- **THEN** a failed interaction SHALL restore its original relationship and reconcile the stored total with the remaining relationships.

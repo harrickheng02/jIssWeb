@@ -15,6 +15,8 @@
 
 已运行 `ArenaPointsConsumerTests`、`ArenaSeasonArchiveTests`、`ArenaRevealPipelineTests` 和 `ArenaBountyIntegrationTests`。覆盖新周先入账、旧游标前超过一页的漏项、并发停顿、归档人设和跨周悬赏。
 
+复审补测 `Unpublished_late_miss_must_block_later_credits_across_restarts`。有无已放行前缀两种情况均覆盖。零余额先遇未公开的误判，再有 50 分奖励，重启后仍等待原周。放行后余额为 50。消费及 AIQI 的 41 项回归连续通过 8 轮。
+
 ## 2. 交付
 
 - [x] 2.1 提交本地改动。

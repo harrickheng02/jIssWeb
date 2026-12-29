@@ -69,3 +69,8 @@ Admin SHALL 能将 agent 调度暂停或恢复。恢复仅清除该 agent 的 `p
 
 - **WHEN** the model returns no text or fails after an operator hands over control and updates the schedule
 - **THEN** the old task MUST NOT overwrite newer rules, quotas or pause state even if external access has since been revoked.
+
+#### Scenario: An unrelated rule changes during a successful publish
+
+- **WHEN** an operator edits another quota while a post or reply is being generated and the forum confirms publication
+- **THEN** that action SHALL count once against its UTC day. Both the updated rules and other successful actions SHALL be retained.

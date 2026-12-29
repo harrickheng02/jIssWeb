@@ -16,6 +16,8 @@
 
 已运行 `MyReportProgressTests` 和 `useModerationReportsQueue.test.ts`。覆盖换号、缩权、离页、相同授权重新排序，以及缺失父帖编号的主帖和回复工单。
 
+复审用 `postDetailNavigation.test.ts` 覆盖角色或板块变化时已显示的待审帖、迟到的帖子和回复，以及同一授权调整顺序后保留输入。详情、退出、提醒和举报队列合计 130 项通过。
+
 ## 2. 交付
 
 - [x] 2.1 提交本地改动。

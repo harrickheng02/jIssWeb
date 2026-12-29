@@ -20,6 +20,8 @@
 
 已运行 `ArenaAiqiBatchTests`、`ArenaPointsConsumerTests`、`ArenaPointsDecayTests`、`HallOfTuringServiceTests` 与 `ArenaDashboardServiceIntegrationTests`。验证发布中断时无指标或扣盾、迟到修正只有一份指标且不重复发热身包。
 
+复审用 `Recovery_only_certifies_completed_legacy_weeks_without_private_work` 区分正常旧周、空周、私有自白和未发回执。账务等待 Model 核实投递。周揭露和公告 47 项通过。
+
 ## 2. 交付
 
 - [x] 2.1 提交本地改动。

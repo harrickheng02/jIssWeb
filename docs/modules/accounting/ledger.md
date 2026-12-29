@@ -29,3 +29,4 @@
 - 2026-12-29 [侦探赛季](../../../openspec/changes/add-arena-seasons/tasks.md)用户确认按季度归档，保留可消费积分。核对已归档的周揭露条件发现消费者仍会提前领取消费。
 - 2026-12-29 [侦探赛季验收](../../../openspec/changes/add-arena-seasons/tasks.md)覆盖实际收支、匿名名次、UTC 边界、跨年、迟到补记与归档重跑。隔离浏览器中核对作者得分 295、余额 105，读者上季补记 65、本季无名次、余额 65。
 - 2026-12-29 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 交付评审修正。积分消费者、衰减、订单、赛季与指标 83 项通过。复现了旧编号晚到漏账、异常订单误写和未发布周提前统计，已修正。
+- 2026-12-29 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 复审回归。回查发现未放行事件后保留同页后续编号，旧周等待 Model 确认投递。消费与 AIQI 共 41 项连续通过 8 轮，Accounting 全部 87 项通过。

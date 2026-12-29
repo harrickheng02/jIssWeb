@@ -24,3 +24,8 @@
 
 - **WHEN** the page is disposed, the session changes, or the role or board grant changes while a request is outstanding
 - **THEN** the previous response MUST NOT trigger a download, expose a preview or alter the new queue. The current authorized scope SHALL be fetched again when applicable.
+
+#### Scenario: Moderation access changes while reading a reported post
+
+- **WHEN** a token renewal changes the role or board permissions while the post detail is open
+- **THEN** the page SHALL discard loaded and pending content from the old access scope and fetch the post and replies with current permissions. Reordering the same boards SHALL preserve the editor.
