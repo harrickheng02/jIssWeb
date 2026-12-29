@@ -21,7 +21,6 @@ public sealed class ArenaAiqiBatchService : BackgroundService
     private const string WarmupType = "warmup_pack";
     private const double SampleSufficientCoef = 0.3;
 
-    private readonly IMongoDatabase _db;
     private readonly ILogger<ArenaAiqiBatchService> _logger;
     private readonly IMongoCollection<ArenaSourceEventRecord> _events;
     private readonly IMongoCollection<UserPointsTransactionRecord> _transactions;
@@ -32,7 +31,6 @@ public sealed class ArenaAiqiBatchService : BackgroundService
 
     public ArenaAiqiBatchService(IMongoDatabase db, ILogger<ArenaAiqiBatchService> logger)
     {
-        _db = db;
         _logger = logger;
         _events = db.GetCollection<ArenaSourceEventRecord>("arena_points_events");
         _transactions = db.GetCollection<UserPointsTransactionRecord>(AccountingMongoSetup.TransactionsCollectionName);
@@ -133,46 +131,28 @@ public sealed class ArenaAiqiBatchService : BackgroundService
     /// <summary>向所有余额低于阈值的用户发放热身包（原子加余额 + 写流水），返回是否发放。</summary>
     private async Task<bool> IssueWarmupPacksAsync(CancellationToken ct)
     {
-        var low = await _ledger.Find(Builders<UserPointsLedgerRecord>.Filter.Lt(x => x.Balance, LowBalanceThreshold))
-            .ToListAsync(ct);
-        if (low.Count == 0) return false;
-
-        foreach (var user in low)
+        var issued = false;
+        var grant = Builders<UserPointsLedgerRecord>.Update.Inc(x => x.Balance, WarmupGrant)
+            .CurrentDate(x => x.UpdatedAtUtc);
+        await _ledger.Find(x => x.Balance < LowBalanceThreshold).Project(x => x.Id).ForEachAsync(async id =>
         {
-            var pipeline = new UpdateDefinitionBuilder<UserPointsLedgerRecord>().Pipeline(new[]
-            {
-                new MongoDB.Bson.BsonDocument("$set", new MongoDB.Bson.BsonDocument("Balance",
-                    new MongoDB.Bson.BsonDocument("$max", new MongoDB.Bson.BsonArray
-                    {
-                        0,
-                        new MongoDB.Bson.BsonDocument("$add", new MongoDB.Bson.BsonArray
-                        {
-                            new MongoDB.Bson.BsonDocument("$ifNull", new MongoDB.Bson.BsonArray { "$Balance", 0 }),
-                            WarmupGrant,
-                        }),
-                    }))),
-                new MongoDB.Bson.BsonDocument("$set", new MongoDB.Bson.BsonDocument("UpdatedAtUtc", DateTime.UtcNow)),
-            });
-            var updated = await _ledger.FindOneAndUpdateAsync(
-                Builders<UserPointsLedgerRecord>.Filter.Eq(x => x.Id, user.Id),
-                pipeline,
-                new FindOneAndUpdateOptions<UserPointsLedgerRecord> { IsUpsert = true, ReturnDocument = ReturnDocument.After },
-                cancellationToken: ct);
-
-            var actualDelta = updated!.Balance - user.Balance;
-            if (actualDelta <= 0) continue;
+            // 在写入时复核资格。已经入账的其他奖励不能计入本次发放额。
+            var updated = await _ledger.FindOneAndUpdateAsync(x => x.Id == id && x.Balance < LowBalanceThreshold,
+                grant, new FindOneAndUpdateOptions<UserPointsLedgerRecord> { ReturnDocument = ReturnDocument.After }, ct);
+            if (updated is null) return;
             await _transactions.InsertOneAsync(new UserPointsTransactionRecord
             {
                 TxId = Guid.NewGuid().ToString("N"),
-                UserId = user.UserId,
+                UserId = updated.UserId,
                 Type = WarmupType,
-                Delta = actualDelta,
+                Delta = WarmupGrant,
                 BalanceAfter = updated.Balance,
-                OccurredAtUtc = DateTime.UtcNow,
-            }, cancellationToken: ct);
-        }
+                OccurredAtUtc = updated.UpdatedAtUtc,
+            });
+            issued = true;
+        }, ct);
 
-        return true;
+        return issued;
     }
 
     /// <summary>

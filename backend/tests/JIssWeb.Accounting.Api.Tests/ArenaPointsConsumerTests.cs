@@ -33,6 +33,7 @@ public class ArenaPointsConsumerTests(AccountingIntegrationFixture fx)
             OccurredAtUtc = DateTime.UtcNow,
             NotifyEligible = type == "accusation_hit",
         };
+        await fx.PublishWeekAsync(week);
         await EventsCol().InsertOneAsync(ev);
         return ev;
     }
@@ -42,6 +43,219 @@ public class ArenaPointsConsumerTests(AccountingIntegrationFixture fx)
         var ledger = fx.GetDatabase().GetCollection<UserPointsLedgerRecord>(AccountingMongoSetup.LedgerCollectionName);
         var doc = await ledger.Find(Builders<UserPointsLedgerRecord>.Filter.Eq(x => x.UserId, userId)).FirstOrDefaultAsync();
         return doc?.Balance ?? 0;
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("settling", false)]
+    [InlineData("revealing", true)]
+    [InlineData("completed", false)]
+    public async Task Settlement_waits_for_publication_without_consuming_shields_or_passing_the_blocked_event(
+        string? state, bool hasTime)
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        var inventory = db.GetCollection<UserSkillInventoryRecord>(AccountingMongoSetup.SkillInventoryCollectionName);
+        var receipts = db.GetCollection<ArenaPointsConsumedEventRecord>(AccountingMongoSetup.ConsumedEventsCollectionName);
+        var cursor = db.GetCollection<ArenaPointsConsumerStateRecord>(AccountingMongoSetup.ConsumerStateCollectionName);
+        await inventory.InsertOneAsync(new UserSkillInventoryRecord { UserId = "me", SkillId = DetectiveSkillCatalog.DeathShield });
+        var first = await SeedEventAsync("me", "accusation_hit", 50, "past");
+        var blocked = await SeedEventAsync("me", "accusation_miss", -5, "pending");
+        await SeedEventAsync("me", "accusation_hit", 70, "pending");
+        var last = await SeedEventAsync("me", "accusation_hit", 80, "later");
+        var jobs = db.GetCollection<BsonDocument>("arena_reveal_jobs");
+        await jobs.DeleteOneAsync(x => x["WeekKey"] == "pending");
+        if (state is not null)
+            await jobs.InsertOneAsync(new BsonDocument
+            {
+                { "WeekKey", "pending" }, { "State", state },
+                { "PublishedAtUtc", hasTime ? new BsonDateTime(DateTime.UtcNow) : BsonNull.Value },
+            });
+
+        var service = Create();
+        await service.RunOnceAsync();
+        await service.RunOnceAsync();
+        Assert.Equal(50, await BalanceOfAsync("me"));
+        Assert.Equal(first.Id, (await cursor.Find(x => x.Id == "singleton").SingleAsync()).LastProcessedId);
+        Assert.False(await receipts.Find(x => x.EventId == blocked.EventId).AnyAsync());
+        Assert.False(await inventory.Find(x => x.Consumed).AnyAsync());
+
+        await fx.PublishWeekAsync("pending");
+        await service.RunOnceAsync();
+        await service.RunOnceAsync();
+        Assert.Equal(200, await BalanceOfAsync("me"));
+        Assert.Equal(last.Id, (await cursor.Find(x => x.Id == "singleton").SingleAsync()).LastProcessedId);
+        Assert.Equal(4, await receipts.CountDocumentsAsync(x => !x.Pending));
+        Assert.True(await inventory.Find(x => x.Consumed).AnyAsync());
+    }
+
+    [Fact]
+    public async Task Reveal_event_with_producer_timestamp_can_be_spent_and_is_not_replayed()
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        // 使用 Model.Api 写入的原始 BSON，避免读写同一个镜像类型掩盖契约错误。
+        var occurredAt = new DateTime(2026, 12, 25, 14, 1, 0, DateTimeKind.Utc);
+        var original = new BsonDocument
+        {
+            { "_id", ObjectId.GenerateNewId().ToString() },
+            { "EventId", "week|player|hidden|accusation_hit" },
+            { "UserId", "player" }, { "TargetUserId", "hidden" },
+            { "Type", "accusation_hit" }, { "Delta", 60 }, { "WeekId", "2026-12-25" },
+            { "AccusationId", "internal" }, { "OccurredAt", occurredAt }, { "NotifyEligible", true },
+        };
+        var events = db.GetCollection<BsonDocument>(Events);
+        await fx.PublishWeekAsync("2026-12-25");
+        await events.InsertOneAsync(original);
+        await Create().RunOnceAsync();
+        var purchase = await new ArenaSkillService(db).PurchaseAsync("player", DetectiveSkillCatalog.BehaviorScan);
+        Assert.True(purchase.Success);
+        await Create().RunOnceAsync();
+        Assert.Equal(30, await BalanceOfAsync("player"));
+        var tx = db.GetCollection<UserPointsTransactionRecord>(AccountingMongoSetup.TransactionsCollectionName);
+        var earned = await tx.Find(t => t.Type == "accusation_hit").SingleAsync();
+        Assert.Equal(occurredAt, earned.OccurredAtUtc);
+        Assert.Equal(60, earned.Delta);
+        Assert.Equal(original, await events.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync());
+    }
+
+    private async Task RejectWriteAsync(string collection, BsonDocument validator)
+    {
+        var db = fx.GetDatabase();
+        Task Configure(BsonDocument rule) => db.RunCommandAsync<BsonDocument>(new BsonDocument
+        {
+            { "collMod", collection }, { "validator", rule },
+        });
+        await Configure(validator);
+        try
+        {
+            await Assert.ThrowsAnyAsync<MongoException>(() => Create().RunOnceAsync());
+        }
+        finally
+        {
+            await Configure(new BsonDocument());
+        }
+    }
+
+    [Fact]
+    public async Task A_rejected_balance_write_is_retried_before_later_events()
+    {
+        await fx.ClearAsync();
+        await SeedEventAsync("resume", "accusation_hit", 50);
+        await SeedEventAsync("resume", "accusation_miss", -5);
+        await RejectWriteAsync(AccountingMongoSetup.LedgerCollectionName,
+            new BsonDocument("Balance", new BsonDocument("$ne", 50)));
+        Assert.Equal(0, await BalanceOfAsync("resume"));
+        await Create().RunOnceAsync();
+        Assert.Equal(45, await BalanceOfAsync("resume"));
+        var tx = fx.GetDatabase().GetCollection<UserPointsTransactionRecord>(AccountingMongoSetup.TransactionsCollectionName);
+        Assert.Equal(2, await tx.CountDocumentsAsync(t => t.UserId == "resume"));
+    }
+
+    [Fact]
+    public async Task Rejected_transaction_is_recovered_with_the_original_balance_after_an_intervening_purchase()
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        var ev = await SeedEventAsync("retry", "accusation_hit", 80);
+        await RejectWriteAsync(AccountingMongoSetup.TransactionsCollectionName,
+            new BsonDocument("Type", new BsonDocument("$ne", "accusation_hit")));
+        Assert.Equal(80, await BalanceOfAsync("retry"));
+        Assert.True((await new ArenaSkillService(db).PurchaseAsync("retry", DetectiveSkillCatalog.BehaviorScan)).Success);
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Create().RunOnceAsync()));
+        Assert.Equal(50, await BalanceOfAsync("retry"));
+        var tx = db.GetCollection<UserPointsTransactionRecord>(AccountingMongoSetup.TransactionsCollectionName);
+        var earned = await tx.Find(t => t.Type == "accusation_hit").SingleAsync();
+        Assert.Equal(80, earned.BalanceAfter);
+        Assert.Equal(80, earned.Delta);
+        Assert.Equal(ev.OccurredAtUtc, earned.OccurredAtUtc, TimeSpan.FromMilliseconds(1));
+        Assert.DoesNotContain(ev.EventId, earned.ToJson());
+        Assert.DoesNotContain(ev.TargetUserId, earned.ToJson());
+    }
+
+    [Fact]
+    public async Task A_stalled_consumer_cannot_apply_an_earlier_event_twice_or_skip_it()
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        await SeedEventAsync("ordered", "accusation_hit", 50);
+        await SeedEventAsync("ordered", "accusation_miss", -5);
+        await fx.BeforeFirstLedgerWriteAsync(
+            d => new ArenaPointsConsumerService(d, NullLogger<ArenaPointsConsumerService>.Instance).RunOnceAsync(),
+            () => Create().RunOnceAsync());
+        Assert.Equal(45, await BalanceOfAsync("ordered"));
+        var tx = db.GetCollection<UserPointsTransactionRecord>(AccountingMongoSetup.TransactionsCollectionName);
+        Assert.Equal(2, await tx.CountDocumentsAsync(t => t.UserId == "ordered"));
+        Assert.Equal(50, (await tx.Find(t => t.Type == "accusation_hit").SingleAsync()).BalanceAfter);
+    }
+
+    [Fact]
+    public async Task A_retry_after_the_shield_is_spent_cannot_spend_a_second_shield()
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        var inventory = db.GetCollection<UserSkillInventoryRecord>(AccountingMongoSetup.SkillInventoryCollectionName);
+        await inventory.InsertManyAsync(Enumerable.Range(0, 2).Select(_ =>
+            new UserSkillInventoryRecord { UserId = "shield", SkillId = DetectiveSkillCatalog.DeathShield }));
+        await SeedEventAsync("shield", "accusation_miss", -5);
+        // 允许领取事件，拒绝最后一步完成标记。
+        await RejectWriteAsync(AccountingMongoSetup.ConsumedEventsCollectionName, new BsonDocument("Pending", true));
+        Assert.Equal(1, await inventory.CountDocumentsAsync(s => s.Consumed));
+        await Create().RunOnceAsync();
+        Assert.Equal(1, await inventory.CountDocumentsAsync(s => s.Consumed));
+        await SeedEventAsync("shield", "accusation_miss", -5, "2026-W48");
+        await Create().RunOnceAsync();
+        Assert.Equal(2, await inventory.CountDocumentsAsync(s => s.Consumed));
+    }
+
+    [Fact]
+    public async Task Startup_drains_a_backlog_without_waiting_for_a_timer_between_pages()
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        await fx.PublishWeekAsync("backlog");
+        var backlog = Enumerable.Range(1, 201).Select(index => new ArenaSourceEventRecord
+        {
+            Id = ObjectId.GenerateNewId().ToString(), EventId = $"previous-{index}", UserId = "backlog", WeekId = "backlog",
+            Type = "accusation_hit", Delta = 50, OccurredAtUtc = DateTime.UtcNow,
+        }).ToList();
+        await EventsCol().InsertManyAsync(backlog);
+        var consumed = db.GetCollection<ArenaPointsConsumedEventRecord>(AccountingMongoSetup.ConsumedEventsCollectionName);
+        await consumed.InsertManyAsync(backlog.Take(200).Select(e => new ArenaPointsConsumedEventRecord { EventId = e.EventId }));
+        await Create().RunOnceAsync();
+        Assert.Equal(50, await BalanceOfAsync("backlog"));
+        Assert.Equal(201, await consumed.CountDocumentsAsync(FilterDefinition<ArenaPointsConsumedEventRecord>.Empty));
+        Assert.False(await consumed.Find(x => x.Pending).AnyAsync());
+    }
+
+    [Fact]
+    public async Task Retrying_after_a_completed_debit_cannot_redeem_a_newly_purchased_shield()
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        var ledger = db.GetCollection<UserPointsLedgerRecord>(AccountingMongoSetup.LedgerCollectionName);
+        await ledger.InsertOneAsync(new UserPointsLedgerRecord { UserId = "late-buyer", Balance = 90 });
+        await SeedEventAsync("late-buyer", "accusation_miss", -5);
+        await RejectWriteAsync(AccountingMongoSetup.ConsumedEventsCollectionName, new BsonDocument("Pending", true));
+        Assert.True((await new ArenaSkillService(db).PurchaseAsync("late-buyer", DetectiveSkillCatalog.DeathShield)).Success);
+        await Create().RunOnceAsync();
+        var shop = await new ArenaSkillService(db).GetShopAsync("late-buyer");
+        Assert.Equal(1, shop.Skills.Single(s => s.SkillId == DetectiveSkillCatalog.DeathShield).Owned);
+        Assert.Equal(35, shop.Balance);
+        var tx = db.GetCollection<UserPointsTransactionRecord>(AccountingMongoSetup.TransactionsCollectionName);
+        Assert.Equal(85, (await tx.Find(t => t.Type == "accusation_miss").SingleAsync()).BalanceAfter);
+    }
+
+    [Fact]
+    public async Task Existing_completion_markers_remain_final_even_if_the_checkpoint_is_lost()
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        var ev = await SeedEventAsync("existing", "accusation_hit", 50);
+        var consumed = db.GetCollection<BsonDocument>(AccountingMongoSetup.ConsumedEventsCollectionName);
+        await consumed.InsertOneAsync(new BsonDocument("EventId", ev.EventId));
+        await Create().RunOnceAsync();
+        Assert.Equal(0, await BalanceOfAsync("existing"));
     }
 
     [Fact]

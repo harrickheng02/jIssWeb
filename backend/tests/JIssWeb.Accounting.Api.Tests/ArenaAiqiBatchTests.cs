@@ -126,6 +126,39 @@ public class ArenaAiqiBatchTests(AccountingIntegrationFixture fx)
         Assert.True(nf.InflationAlert);
     }
 
+    [Theory]
+    [InlineData(50, 55, false)]
+    [InlineData(-5, 15, true)]
+    public async Task Warmup_uses_balance_at_grant_time_and_records_only_the_pack(int delta, int expected, bool granted)
+    {
+        await fx.ClearAsync();
+        var start = new DateTime(2026, 2, 2, 0, 0, 0, DateTimeKind.Utc);
+        await SeedLedgerAsync("buyer", 5);
+        await SeedTransactionAsync("buyer", -30, start);
+        await SeedEventAsync("buyer", delta > 0 ? "accusation_hit" : "accusation_miss", start.AddDays(8), delta);
+        await fx.PublishWeekAsync("wk");
+        await fx.BeforeFirstLedgerWriteAsync(
+            batch => new ArenaAiqiBatchService(batch, NullLogger<ArenaAiqiBatchService>.Instance)
+                .RunWeekAsync("2026-02-02", start, start.AddDays(7)),
+            () => new ArenaPointsConsumerService(Db(), NullLogger<ArenaPointsConsumerService>.Instance).RunOnceAsync());
+
+        var entry = await Db().GetCollection<UserPointsLedgerRecord>(AccountingMongoSetup.LedgerCollectionName)
+            .Find(t => t.UserId == "buyer").SingleAsync();
+        Assert.Equal(expected, entry.Balance);
+        var summary = await Db().GetCollection<ArenaNetflowResultRecord>(AccountingMongoSetup.NetflowResultsCollectionName)
+            .Find(n => n.WeekKey == "2026-02-02").SingleAsync();
+        Assert.Equal(granted, summary.WarmupPackIssued);
+        var packs = await Db().GetCollection<UserPointsTransactionRecord>(AccountingMongoSetup.TransactionsCollectionName)
+            .Find(t => t.Type == "warmup_pack").ToListAsync();
+        if (granted)
+        {
+            var pack = Assert.Single(packs);
+            Assert.Equal(15, pack.Delta);
+            Assert.Equal(expected, pack.BalanceAfter);
+        }
+        else Assert.Empty(packs);
+    }
+
     [Fact]
     public async Task RunWeekAsync_issues_warmup_pack_when_netflow_below_15pct_stock()
     {

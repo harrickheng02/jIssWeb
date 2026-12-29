@@ -14,6 +14,36 @@ public class UserPointsLedgerRecord
     public string UserId { get; set; } = "";
     public int Balance { get; set; }
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    // 与余额在同一条写入中更新。补记流水时不取可能已被购买等操作改变的当前余额。
+    [BsonIgnoreIfNull]
+    public SettlementSnapshot? LastSettlement { get; set; }
+
+    // 完成后保留版本，防止暂停在核对和扣款之间的旧请求二次扣款。
+    [BsonIgnoreIfNull]
+    public string? PurchaseVersion { get; set; }
+    [BsonIgnoreIfNull]
+    public PendingSkillPurchase? PendingPurchase { get; set; }
+}
+
+/// <summary>扣款时一并持久化的发货依据。ItemId 只在服务内部使用。</summary>
+public sealed class PendingSkillPurchase
+{
+    public string ItemId { get; set; } = ObjectId.GenerateNewId().ToString();
+    public string OrderId { get; set; } = "";
+    public string SkillId { get; set; } = "";
+    public int Price { get; set; }
+    public int BalanceAfter { get; set; }
+    public DateTime PurchasedAtUtc { get; set; }
+    public bool Reserved { get; set; }
+}
+
+/// <summary>只保留最近一笔结算的源文档序号和余额，不含内嵌目标的 EventId。</summary>
+public sealed class SettlementSnapshot
+{
+    public string SourceId { get; set; } = "";
+    public int Before { get; set; }
+    public int After { get; set; }
 }
 
 /// <summary>
@@ -34,7 +64,7 @@ public class UserPointsTransactionRecord
 }
 
 /// <summary>
-/// 消费去重集合（内部）。仅存 eventId 唯一键，用于消费者幂等（重放/崩溃续跑不重复计）。
+/// 消费去重集合（内部）。事件唯一。未完成的记录可续跑，缺少 Pending 的旧记录视为已完成。
 /// 绝不序列化到 API 响应。
 /// </summary>
 public class ArenaPointsConsumedEventRecord
@@ -43,6 +73,10 @@ public class ArenaPointsConsumedEventRecord
     [BsonRepresentation(BsonType.ObjectId)]
     public string Id { get; set; } = ObjectId.GenerateNewId().ToString();
     public string EventId { get; set; } = "";
+    [BsonIgnoreIfDefault]
+    public bool Pending { get; set; }
+    [BsonIgnoreIfNull]
+    public BsonValue? ShieldId { get; set; }
 }
 
 /// <summary>
@@ -117,11 +151,22 @@ public class ArenaNetflowResultRecord
 /// </summary>
 public class UserSkillInventoryRecord
 {
-    [BsonId]
-    [BsonRepresentation(BsonType.ObjectId)]
-    public string Id { get; set; } = ObjectId.GenerateNewId().ToString();
+    // 新库存用 ObjectId，旧库存保留原生字符串键。
+    public BsonValue Id { get; set; } = ObjectId.GenerateNewId();
     public string UserId { get; set; } = "";
     public string SkillId { get; set; } = "";
     public DateTime GrantedAtUtc { get; set; } = DateTime.UtcNow;
     public bool Consumed { get; set; }
+    [BsonIgnoreIfNull]
+    public string? ShieldReceiptId { get; set; }
+
+    // 预留时 Consumed=true，旧版核销逻辑也不会提前领取。只有正式发放后才写入购买凭证。
+    [BsonIgnoreIfDefault]
+    public bool GrantPending { get; set; }
+    [BsonIgnoreIfNull]
+    public string? OrderId { get; set; }
+    [BsonIgnoreIfNull]
+    public int? PurchasePrice { get; set; }
+    [BsonIgnoreIfNull]
+    public int? BalanceAfterPurchase { get; set; }
 }
