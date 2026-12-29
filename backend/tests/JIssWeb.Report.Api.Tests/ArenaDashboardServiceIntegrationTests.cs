@@ -78,7 +78,7 @@ public class ArenaDashboardServiceIntegrationTests
         var jobs = db.GetCollection<BsonDocument>("arena_reveal_jobs");
         await jobs.InsertManyAsync(new[]
         {
-            new BsonDocument { { "_id", "j-done" }, { "State", "completed" } },
+            new BsonDocument { { "_id", "j-done" }, { "State", "completed" }, { "WeekKey", oldWeek }, { "PublishedAtUtc", sow } },
             new BsonDocument { { "_id", "j-pending" }, { "State", "pending" } },
         });
 
@@ -93,7 +93,8 @@ public class ArenaDashboardServiceIntegrationTests
         var aiqi = db.GetCollection<BsonDocument>("arena_aiqi_results");
         await aiqi.InsertManyAsync(new[]
         {
-            new BsonDocument { { "WeekKey", weekKey }, { "Aiqi", 0.85 }, { "SampleSufficient", true } },
+            new BsonDocument { { "WeekKey", AddDays(weekKey, 7) }, { "Aiqi", 0.99 }, { "SampleSufficient", true } },
+            new BsonDocument { { "WeekKey", weekKey }, { "SourceWeeks", new BsonArray { oldWeek } }, { "Aiqi", 0.85 }, { "SampleSufficient", true } },
             new BsonDocument { { "WeekKey", oldWeek }, { "Aiqi", 0.1 }, { "SampleSufficient", false } },
         });
 
@@ -200,12 +201,7 @@ public class ArenaDashboardServiceIntegrationTests
 
         // ── 游戏 ──
         Assert.Equal(3, vm.Gameplay.WeeklyAccusations); // 仅本周 3 条
-        Assert.Equal(2, vm.Gameplay.TopDetectives.Count);
-        Assert.Equal("det1", vm.Gameplay.TopDetectives[0].UserId);
-        Assert.Equal(2, vm.Gameplay.TopDetectives[0].Count);
-        Assert.Single(vm.Gameplay.LegendaryPrey);
-        Assert.Equal("agent-sub-1", vm.Gameplay.LegendaryPrey[0].PersonaId);
-        Assert.Equal(1000, vm.Gameplay.LegendaryPrey[0].CurrentBounty);
+        Assert.Equal(1, vm.Gameplay.LegendaryPreyCount);
         Assert.True(vm.Gameplay.NextRevealAtUtc > DateTime.UtcNow);
         Assert.Equal(DayOfWeek.Friday,
             TimeZoneInfo.ConvertTime(vm.Gameplay.NextRevealAtUtc, ArenaDashboardSchedule.Resolve("Asia/Shanghai")).DayOfWeek);
@@ -240,6 +236,7 @@ public class ArenaDashboardServiceIntegrationTests
         Assert.Equal(0, vm.SystemHealth.AgentTotalCount);
         Assert.Equal(0, vm.Economy.WeeklyNetFlow);
         Assert.Equal(0, vm.Gameplay.WeeklyAccusations);
+        Assert.Equal(0, vm.Gameplay.LegendaryPreyCount);
         Assert.Empty(vm.Queue.PendingReports);
         Assert.Empty(vm.Queue.AgentAlerts);
         Assert.Equal(0, vm.Community.WeeklyPostsTotal);

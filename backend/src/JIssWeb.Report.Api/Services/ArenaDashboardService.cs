@@ -223,10 +223,7 @@ public sealed class ArenaDashboardService : IArenaDashboardService
         p.PointsInjectionDensity = await SumDeltaAsync(thisWeekFilter);
         p.LastWeekDensity = await SumDeltaAsync(lastWeekFilter);
 
-        var aiqi = _db.GetCollection<DashboardAiqiResult>(DashboardCollectionNames.AiqiResults);
-        var latestAiqi = await aiqi.Find(Builders<DashboardAiqiResult>.Filter.Empty)
-            .Sort(Builders<DashboardAiqiResult>.Sort.Descending(x => x.WeekKey)).Limit(1)
-            .FirstOrDefaultAsync(ct);
+        var latestAiqi = (await PublishedAiqiResults.LatestAsync(_db, 1, ct)).FirstOrDefault();
         p.Aiqi = latestAiqi?.Aiqi ?? 0;
         p.AiqiConfident = latestAiqi?.SampleSufficient ?? false;
     }
@@ -238,27 +235,9 @@ public sealed class ArenaDashboardService : IArenaDashboardService
         var wkFilter = Builders<DashboardAccusation>.Filter.Eq(x => x.WeekKey, currentWeekKey);
         p.WeeklyAccusations = (int)await acc.CountDocumentsAsync(wkFilter, cancellationToken: ct);
 
-        var top = await acc.Aggregate()
-            .Match(wkFilter)
-            .Group(x => x.AccuserId, g => new { AccuserId = g.Key, Count = g.Count() })
-            .SortByDescending(g => g.Count)
-            .Limit(3)
-            .ToListAsync(ct);
-        p.TopDetectives = top
-            .Select(x => new TopDetectiveItem { UserId = x.AccuserId, Count = x.Count })
-            .ToList();
-
         var bounty = _db.GetCollection<DashboardBountyState>(DashboardCollectionNames.BountyStates);
-        var legendary = await bounty
-            .Find(Builders<DashboardBountyState>.Filter.Eq(x => x.IsLegendaryPrey, true)).ToListAsync(ct);
-        p.LegendaryPrey = legendary
-            .Select(x => new LegendaryPreyItem
-            {
-                PersonaId = x.AgentUserId,
-                SurvivedWeeks = x.SurvivedWeeks,
-                CurrentBounty = x.CurrentBounty,
-            })
-            .ToList();
+        p.LegendaryPreyCount = (int)await bounty.CountDocumentsAsync(
+            Builders<DashboardBountyState>.Filter.Eq(x => x.IsLegendaryPrey, true), cancellationToken: ct);
 
         p.NextRevealAtUtc = ArenaDashboardSchedule
             .ComputeNextRunUtc(nowUtc, _revealOptions.RevealHourLocal, _revealOptions.TimeZoneId)

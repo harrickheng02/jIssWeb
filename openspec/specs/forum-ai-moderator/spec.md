@@ -196,3 +196,129 @@ AI 智能体账号（`accountType=agent`）SHALL 同样经过分类判定；既�
 - **THEN** 写入前 SHALL 执行一次分类判定
 - **AND** 判定失败 SHALL NOT 阻断该业务流程
 
+### Requirement: A review decision is scoped and final
+
+The service SHALL apply the same moderator board scope to review queue counts, pages and decisions. Each queue row SHALL have one final outcome, one deciding actor and one corresponding audit record.
+
+#### Scenario: Historical board names are ambiguous
+
+- **WHEN** a stored board value matches the ID or title of multiple configured boards
+- **THEN** a moderator SHALL have to cover all candidate boards to list or decide that record
+- **AND** the queue SHALL apply the filter before counting and pagination, return 403 for an out-of-scope decision even on handled rows, and preserve unrestricted administrator access
+
+#### Scenario: Stable pagination for simultaneous submissions
+
+- **WHEN** several records have the same creation timestamp
+- **THEN** the service SHALL break ties by descending queue ID before applying pagination
+- **AND** an offset outside the supported integer range SHALL return 400 with `INVALID_PAGINATION`
+
+#### Scenario: Two moderators decide one item
+
+- **WHEN** decisions overlap on the same row
+- **THEN** exactly one SHALL succeed and the other SHALL return HTTP 409 with `ALREADY_HANDLED`
+- **AND** the stored decision, target state and audit SHALL agree on the result and actor
+
+#### Scenario: Resume interrupted work
+
+- **WHEN** a recorded decision is interrupted before it is complete
+- **THEN** a later authorized retry of the same decision SHALL be able to complete it after the retry deadline
+- **AND** the retry MUST NOT change the actor or result, create a duplicate audit or count the same reply twice
+
+#### Scenario: Another classifier flags the same reply
+
+- **WHEN** a decision has changed reply visibility and its counter adjustment is still pending
+- **THEN** another source deciding the same reply SHALL return 409 with `TARGET_BUSY` and leave the original decision intact
+- **AND** the other queue row SHALL be available for review once the first change has completed
+
+#### Scenario: Edited content after an interruption
+
+- **WHEN** a retry would apply a decision to content updated after the original decision and has no proof of a completed write
+- **THEN** the service SHALL release that claim, return 409 with `TARGET_UNAVAILABLE` and leave the newer version for fresh review
+
+#### Scenario: Review changes reply visibility
+
+- **WHEN** an operator reviews a reply
+- **THEN** moving from pending review to published SHALL add one comment to its parent, and removing a published reply SHALL subtract one without going below zero
+- **AND** unchanged visibility MUST NOT affect the count, regardless of the original queue classification
+- **AND** approval MUST NOT restore deleted or otherwise private content
+
+#### Scenario: Record the review board for audit
+
+- **WHEN** the queue value uniquely resolves to a configured board by ID or title
+- **THEN** the audit SHALL include the canonical board ID and title for scoped queries and exports
+- **AND** ambiguous and unknown values MUST NOT be represented as verified board IDs
+
+### Requirement: Review controls keep the current operator context
+
+The moderation review screen SHALL apply responses to their originating operator and active query, and support explicit refresh and recovery of interrupted decisions.
+
+#### Scenario: Change page, filter or operator
+
+- **WHEN** a second query supersedes the first or the operator changes
+- **THEN** an old response or confirmation MUST NOT restore previous content, overwrite loading or error state or submit a stale action
+- **AND** when the last page disappears, the client SHALL perform at most one corrective request
+
+#### Scenario: Conflicting or interrupted decisions
+
+- **WHEN** a decision is being confirmed or submitted
+- **THEN** conflicting operations on that row SHALL be unavailable and a server conflict SHALL refresh the active list
+- **AND** an interrupted item SHALL expose the original decision and retry time, offer a retry of that decision only, and keep the server responsible for the deadline
+
+### Requirement: Edit moderation preserves the latest accepted version
+
+The service SHALL classify post and reply edits before making the new text visible, including edits to pending content. A draft follows its separate publishing path.
+
+#### Scenario: A newer edit or deletion wins while the classifier is running
+
+- **WHEN** another edit or deletion changes the target before the original edit can commit
+- **THEN** the older edit SHALL return 409 `CONTENT_CHANGED` without replacing text, changing visibility or submitting a queue entry
+
+#### Scenario: An edit affects review visibility
+
+- **WHEN** a public reply edit is moved to pending review
+- **THEN** it SHALL cease contributing to the public count exactly once
+- **AND** an edit to an already pending post or reply SHALL NOT publish it
+- **AND** editing a reply with an unsettled review counter SHALL return 409 `TARGET_BUSY` after validating the caller's access
+
+#### Scenario: The queue cannot be written
+
+- **WHEN** submission to the queue fails after the edited version was saved
+- **THEN** the normal fail-open policy SHALL restore public visibility and the corresponding count only for a previously public version newly hidden by this edit
+- **AND** it SHALL NOT undo a newer edit, deletion or moderation decision or release previously pending content
+
+### Requirement: Editing controls preserve user input and distinguish pending replies
+
+The client SHALL keep failed edits available and distinguish the operator's currently visible replies from the public count.
+
+#### Scenario: Updating a reply conflicts
+
+- **WHEN** an active edit receives an application error or a competing operation completes after a session change
+- **THEN** the active user's failed edit SHALL preserve the entered text and surface the error, and obsolete actions SHALL NOT overwrite or notify a new session
+
+#### Scenario: The viewer sees a private reply
+
+- **WHEN** a viewer is entitled to see a pending reply
+- **THEN** the client SHALL label it as pending and only change the remote post's public comment count for known public visibility changes
+
+### Requirement: Private previews and scoped reads
+
+The service SHALL apply content classification to private confession previews without submitting identifiable preview records to ordinary moderation or duplicate detection.
+
+#### Scenario: Classify an unreleased confession
+
+- **WHEN** an enabled classifier returns a high-confidence hide decision, a flagged decision or a clean result for the preview
+- **THEN** the hide decision SHALL still select the safe fallback and the other decisions SHALL retain the generated text
+- **AND** no temporary review record or duplicate fingerprint SHALL be written
+- **AND** known historical placeholders SHALL be excluded using the complete original identity pattern, preserving unrelated IDs with similar prefixes
+
+#### Scenario: Pending items on another board
+
+- **WHEN** an out-of-scope moderator requests another author's pending thread, deleted post or pending reply
+- **THEN** the request SHALL NOT obtain any additional visibility from moderator status
+- **AND** ordinary authorship rights and authorized board or administrator access SHALL be preserved
+
+#### Scenario: Several boards have the same title
+
+- **WHEN** a stored thread title for a board matches more than one configured board ID
+- **THEN** a moderator SHALL require access to all matching boards for permissions derived from that title
+- **AND** the title MUST NOT resolve to a guessed canonical board ID

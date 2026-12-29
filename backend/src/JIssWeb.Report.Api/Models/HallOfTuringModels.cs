@@ -20,8 +20,6 @@ public sealed class HallCard
     public string Nickname { get; set; } = "";
     public int FinalBounty { get; set; }
     public bool Discovered { get; set; } = true;
-    /// <summary>猎手标识列表。本期为隐私脱敏代号（侦探#短哈希）；真实姓名解析需内部用户读端点，不在 #37 范围。</summary>
-    public List<string> DiscoveredBy { get; set; } = new();
     public string DrivingModel { get; set; } = "";
     public string Generation { get; set; } = ""; // Gen-1 ...
     /// <summary>#38 血统：来源 Persona 昵称列表（Gen-N 溯源）；来源缺失时为占位文本。</summary>

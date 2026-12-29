@@ -3,6 +3,7 @@ using JIssWeb.Common.Hosting;
 using JIssWeb.Common.Middleware;
 using JIssWeb.Common.Options;
 using JIssWeb.Infrastructure;
+using JIssWeb.Model.Api.Authorization;
 using JIssWeb.Model.Api.Middleware;
 using JIssWeb.Model.Api.Mongo;
 using JIssWeb.Model.Api.Options;
@@ -97,6 +98,8 @@ builder.Services.AddSingleton<IAgentRotationService, AgentRotationService>();
 // AI 版主阶段一：ILlmChatClient 是 typed HttpClient（transient），故分类器与门禁同为 transient。
 builder.Services.AddTransient<IContentModerator, LlmContentModerator>();
 builder.Services.AddTransient<IDuplicateContentDetector, DuplicateContentDetector>();
+builder.Services.AddSingleton<DiscussionReminderDelivery>();
+builder.Services.AddHostedService<DiscussionReminderDeliveryWorker>();
 builder.Services.AddTransient<IContentModerationGate, ContentModerationGate>();
 builder.Services.AddSingleton<AgentSchedulerEngine>();
 builder.Services.AddHostedService<AgentSchedulerBackgroundService>();
@@ -165,11 +168,14 @@ builder.Services.AddScoped<ArenaSkillEffectsService>(sp =>
 {
     var client = sp.GetRequiredService<IMongoClient>();
     var opts = sp.GetRequiredService<IOptions<MongoSettings>>();
-    return new ArenaSkillEffectsService(client.GetDatabase(opts.Value.DatabaseName));
+    return new ArenaSkillEffectsService(client.GetDatabase(opts.Value.DatabaseName),
+        sp.GetRequiredService<IContentModerationGate>(), sp.GetRequiredService<IOptions<ForumBoardsOptions>>().Value,
+        sp.GetRequiredService<ILogger<ArenaSkillEffectsService>>(), sp.GetRequiredService<DiscussionReminderDelivery>());
 });
 builder.Services.AddApplication();
 builder.Services.AddMongoInfrastructure(builder.Configuration);
 builder.Services.AddJIssWebCoreApi(builder.Configuration);
+builder.Services.AddExternalAgentWrites();
 
 if (builder.Configuration.GetValue<bool>($"{ForumClientIpOptions.SectionName}:{nameof(ForumClientIpOptions.TrustForwardedHeaders)}"))
 {

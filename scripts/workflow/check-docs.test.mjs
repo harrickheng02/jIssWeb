@@ -130,6 +130,31 @@ test("active change 未登记到任何账本时失败", (t) => {
   assert.ok(result.errors.some((error) => error.includes("active change 未在任一模块账本登记：unregistered")));
 });
 
+for (const [description, entry] of [
+  ["仅存在于当前状态和历史记录", "无。"],
+  ["较长变更名包含当前名称", "- change-one-more 与 another-change-one"],
+  ["围栏代码中的示例", "~~~md\n## 进行中\n- change-one\n~~~"],
+]) {
+  test(`进行中漏登时失败：${description}`, (t) => {
+    const root = fixture(t);
+    const ledger = LEDGER.replace("- `change-one` 尚未合并。", entry)
+      .replace("建档。", "上次已归档 change-one。");
+    write(root, "docs/modules/alpha/ledger.md", ledger);
+    const { errors } = checkWorkflow(root);
+    assert.ok(errors.some(error => error.includes("进行中") && error.includes("change-one")));
+  });
+}
+
+test("进行中子标题下的完整变更路径可以登记，兼容 CRLF", (t) => {
+  const root = fixture(t);
+  const ledger = LEDGER.replace("- 进行中：change-one。", "- 进行中见下。")
+    .replace("- `change-one` 尚未合并。", "### 验证\n\n[任务](../../../openspec/changes/change-one/tasks.md)")
+    .replaceAll("\n", "\r\n");
+  write(root, "docs/modules/alpha/ledger.md", ledger);
+  const result = checkWorkflow(root);
+  assert.equal(result.ok, true, result.errors.join("\n"));
+});
+
 test("模块地图漏掉模块链接时失败", (t) => {
   const root = fixture(t);
   write(root, "docs/modules/README.md", "# 模块\n");

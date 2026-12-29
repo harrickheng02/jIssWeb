@@ -1,4 +1,4 @@
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { getForumUnreadNotificationCount } from '@/api/clients'
 import { formatBadgeCount } from '@/utils/formatBadgeCount'
@@ -15,21 +15,18 @@ export function useNotificationBadge(options?: {
   onRouteChange?: (handler: () => void) => (() => void) | undefined
 }) {
   const auth = useAuthStore()
-  const { forumUnreadCount } = useCurrentUser()
-  const unreadCount = ref(0)
+  const { forumUnreadCount: unreadCount, captureUnreadUpdate } = useCurrentUser()
   const unreadBadgeValue = computed(() => formatBadgeCount(unreadCount.value, 99))
 
   let pollTimer: ReturnType<typeof setInterval> | undefined
 
+  let disposed = false
+
   function refresh() {
-    if (!auth.token) {
-      unreadCount.value = 0
-      return
-    }
-    const version = auth.sessionVersion
+    if (!auth.token) return
+    const update = captureUnreadUpdate()
     void getForumUnreadNotificationCount().then((r) => {
-      if (auth.sessionVersion !== version) return
-      unreadCount.value = r.success && r.data ? r.data.count : 0
+      if (!disposed && r.success && r.data) update(r.data.count)
     }).catch(() => {
       // 网络异常保留当前账号的未读数，等待下次刷新。
     })
@@ -54,14 +51,8 @@ export function useNotificationBadge(options?: {
 
   let removeRouteHook: (() => void) | undefined
 
-  // 页头跨账号复用，每个账号都应接收自己的 /bff/me 摘要。
-  watch(forumUnreadCount, (count) => {
-    unreadCount.value = count
-  })
-
   onMounted(() => {
-    // 初始未读数从 /bff/me 的结果（forumUnreadCount）读取，不发独立请求
-    unreadCount.value = forumUnreadCount.value
+    // 首屏沿用个人摘要，只有轮询、路由或通知变动时才单独读取。
     startPoll()
     window.addEventListener('jiss-forum-notifications-changed', refresh)
     document.addEventListener('visibilitychange', onVisibilityChange)
@@ -69,6 +60,7 @@ export function useNotificationBadge(options?: {
   })
 
   onUnmounted(() => {
+    disposed = true
     stopPoll()
     window.removeEventListener('jiss-forum-notifications-changed', refresh)
     document.removeEventListener('visibilitychange', onVisibilityChange)
@@ -79,7 +71,6 @@ export function useNotificationBadge(options?: {
   watch(
     () => auth.sub,
     (sub, previous) => {
-      unreadCount.value = 0
       if (!sub) {
         stopPoll()
         return

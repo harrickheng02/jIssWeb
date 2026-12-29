@@ -16,14 +16,10 @@ namespace JIssWeb.Report.Api.Services;
 public sealed class ArenaHallOfTuringService : IHallOfTuringService
 {
     private readonly IMongoDatabase _db;
-    private readonly IHunterNameResolver _hunterNameResolver;
 
-    public ArenaHallOfTuringService(
-        [FromKeyedServices("arena-dashboard-model")] IMongoDatabase db,
-        IHunterNameResolver hunterNameResolver)
+    public ArenaHallOfTuringService([FromKeyedServices("arena-dashboard-model")] IMongoDatabase db)
     {
         _db = db;
-        _hunterNameResolver = hunterNameResolver;
     }
 
     public async Task<HallOfTuringViewModel> HallAsync(CancellationToken ct = default)
@@ -35,7 +31,6 @@ public sealed class ArenaHallOfTuringService : IHallOfTuringService
             .Find(Builders<HallBountyState>.Filter.Ne(x => x.MedalAwardedAtUtc, null))
             .ToListAsync(ct);
 
-        var now = DateTime.UtcNow;
         var vm = new HallOfTuringViewModel();
 
         if (medalStates.Count == 0)
@@ -56,33 +51,35 @@ public sealed class ArenaHallOfTuringService : IHallOfTuringService
             .OrderByDescending(bs => bs.MedalAwardedAtUtc)
             .ToList();
 
-        // #38 血统来源昵称查找：一次性加载全部 persona（只读），按 personaId/agentUserId 解析。
-        var allPersonas = await personas.Find(Builders<HallAgentPersona>.Filter.Empty).ToListAsync(ct);
+        // 血统不公开尚未揭露的来源。只提取本次卡片实际引用且已经揭露的昵称。
+        var sources = eliminated.SelectMany(bs => personaByUser[bs.AgentUserId].InheritedFrom ?? [])
+            .Where(id => !string.IsNullOrWhiteSpace(id)).ToHashSet(StringComparer.Ordinal);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (sources.Count > 0)
+        {
+            var filter = Builders<HallAgentPersona>.Filter;
+            var rows = await personas.Find(filter.Eq(p => p.State, "eliminated") &
+                    (filter.In(p => p.PersonaId, sources) | filter.In(p => p.AgentUserId, sources)))
+                .Project(p => new { p.PersonaId, p.AgentUserId, p.Nickname }).ToListAsync(ct);
+            foreach (var row in rows)
+            {
+                if (string.IsNullOrWhiteSpace(row.Nickname)) continue;
+                if (!string.IsNullOrWhiteSpace(row.PersonaId)) names.TryAdd(row.PersonaId, row.Nickname);
+                if (!string.IsNullOrWhiteSpace(row.AgentUserId)) names.TryAdd(row.AgentUserId, row.Nickname);
+            }
+        }
 
         var cards = new List<HallCard>(eliminated.Count);
         foreach (var bs in eliminated)
         {
             var p = personaByUser[bs.AgentUserId];
             var card = await BuildCardAsync(p, bs, ct);
-            card.Lineage = ResolveLineage(p, allPersonas);
+            card.Lineage = (p.InheritedFrom ?? []).Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => names.GetValueOrDefault(id, "来源未知")).ToList();
             cards.Add(card);
         }
         vm.Items = cards;
         return vm;
-    }
-
-    private static List<string> ResolveLineage(HallAgentPersona p, IReadOnlyList<HallAgentPersona> allPersonas)
-    {
-        if (p.InheritedFrom is not { Count: > 0 }) return new List<string>();
-        var names = new List<string>();
-        foreach (var src in p.InheritedFrom.Where(s => !string.IsNullOrWhiteSpace(s)))
-        {
-            var match = allPersonas.FirstOrDefault(x =>
-                string.Equals(x.PersonaId, src, StringComparison.Ordinal) ||
-                string.Equals(x.AgentUserId, src, StringComparison.Ordinal));
-            names.Add(match is null ? "来源未知" : match.Nickname);
-        }
-        return names;
     }
 
     private async Task<HallCard> BuildCardAsync(HallAgentPersona p, HallBountyState bs, CancellationToken ct)
@@ -99,10 +96,6 @@ public sealed class ArenaHallOfTuringService : IHallOfTuringService
                 ? p.SurvivalDays
                 : (int)Math.Max(0, (bs.MedalAwardedAtUtc ?? DateTime.UtcNow) .Subtract(p.CreatedAtUtc).TotalDays),
         };
-
-        // 猎手标识：accusation_hit 事件的 UserId → 脱敏代号（本期不解析真实姓名）。
-        var hunters = await GetHunterUserIdsAsync(p.AgentUserId, ct);
-        card.DiscoveredBy = hunters.Select(_hunterNameResolver.Resolve).Distinct().ToList();
 
         // 参与话题 Top3 + 社区互动摘要：forum_posts by AuthorSubId。
         var (topics, summary) = await GetTopicsAndInteractionAsync(p.AgentUserId, ct);
@@ -122,16 +115,6 @@ public sealed class ArenaHallOfTuringService : IHallOfTuringService
                 return profile.Name;
         }
         return string.IsNullOrEmpty(p.Model) ? "未知模型" : p.Model;
-    }
-
-    private async Task<List<string>> GetHunterUserIdsAsync(string agentUserId, CancellationToken ct)
-    {
-        var events = _db.GetCollection<HallPointsEvent>(HallCollectionNames.PointsEvents);
-        var filter = Builders<HallPointsEvent>.Filter.And(
-            Builders<HallPointsEvent>.Filter.Eq(x => x.TargetUserId, agentUserId),
-            Builders<HallPointsEvent>.Filter.Eq(x => x.Type, "accusation_hit"));
-        var docs = await events.Find(filter).ToListAsync(ct);
-        return docs.Select(x => x.UserId).Where(u => !string.IsNullOrEmpty(u)).Distinct().ToList();
     }
 
     private static FilterDefinition<HallForumPost> PublishedBy(string agentUserId) =>
@@ -282,11 +265,7 @@ public sealed class ArenaHallOfTuringService : IHallOfTuringService
 
     public async Task<List<AiqiTrendPoint>> AiqiTrendAsync(int limitWeeks = 12, CancellationToken ct = default)
     {
-        var aiqi = _db.GetCollection<HallAiqiResult>(HallCollectionNames.AiqiResults);
-        var docs = await aiqi.Find(Builders<HallAiqiResult>.Filter.Empty)
-            .Sort(Builders<HallAiqiResult>.Sort.Descending(x => x.WeekKey))
-            .Limit(limitWeeks)
-            .ToListAsync(ct);
+        var docs = await PublishedAiqiResults.LatestAsync(_db, limitWeeks, ct);
         return docs
             .OrderBy(x => x.WeekKey)
             .Select(x => new AiqiTrendPoint { WeekKey = x.WeekKey, Aiqi = x.Aiqi, ActiveUsers = x.ActiveUsers })

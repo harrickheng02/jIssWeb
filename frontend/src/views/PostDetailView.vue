@@ -1,9 +1,16 @@
 <script setup lang="ts">
+import AuthorAiBadge from '@/components/forum/AuthorAiBadge.vue'
+import { weeklyReturnLocation } from '@/utils/weeklyLinks'
+import ForumEngagementButtons from '@/components/forum/ForumEngagementButtons.vue'
+import { applyForumPostListPatch } from '@/utils/applyForumPostListPatch'
+import { canEngagePost } from '@/composables/useForumPostEngagement'
 import ForumRepliesLockedMark from '@/components/forum/ForumRepliesLockedMark.vue'
+import InquiryStatus from '@/components/forum/InquiryStatus.vue'
 import ForumPostGovernancePanel from '@/components/forum/ForumPostGovernancePanel.vue'
-import { computed, nextTick, onMounted, onScopeDispose, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onScopeDispose, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { isReportId, myReportsRoute } from '@/utils/forumReportLinks'
 import { formatForumMutedMessage } from '@/utils/forumMutedMessage'
 import {
   createForumReply,
@@ -16,6 +23,7 @@ import {
   type ForumPostDetail,
   type ForumReply,
 } from '@/api/clients'
+import { forumScopeKey } from '@/utils/forumScope'
 import { useAuthStore } from '@/stores/auth'
 import { useForumBoards } from '@/composables/useForumBoards'
 import { useForumComposeForm } from '@/composables/useForumComposeForm'
@@ -33,14 +41,32 @@ import {
   updateLocalReply,
 } from '@/utils/forumLocalContent'
 import { confirmDeleteModerationForumReply } from '@/utils/moderationForumConfirm'
+import type { SkillTarget } from '@/composables/useSkillShop'
+
+const SkillShopView = defineAsyncComponent(async () => (await import('./SkillShopView.vue')).default)
+const skillTarget = ref<SkillTarget>()
 
 const route = useRoute()
 const router = useRouter()
+const weeklyBack = computed(() => weeklyReturnLocation(route.query))
 const auth = useAuthStore()
 
 const post = ref<ForumPostDetail | null>(null)
 const replies = ref<ForumReply[]>([])
 const loading = ref(true)
+const replyForm = ref<HTMLElement>()
+const repliesLoaded = ref(false)
+const hasPendingAnswer = computed(() => {
+  const inquiry = post.value?.myInquiry
+  return !!inquiry && replies.value.some(reply => reply.authorId === auth.sub && isPendingReply(reply)
+    && !reply.localOnly && !isLocalContentId(reply.id)
+    && Date.parse(reply.createdAtUtc) < Date.parse(inquiry.respondByUtc))
+})
+
+function focusReply() {
+  replyForm.value?.querySelector('textarea')?.focus()
+}
+
 const replyBody = ref('')
 const submitting = ref(false)
 const highlightedReplyId = ref<string | null>(null)
@@ -54,9 +80,17 @@ const reportReason = ref('')
 // 请求按目标互斥，结果只属于提交时的那一次弹窗。
 const reportDialogId = ref(0)
 const pendingReports = reactive(new Set<string>())
-const reportKey = computed(() => `${auth.sessionVersion}:${reportTargetType.value}:${reportTargetId.value}`)
+const reportReceipts = reactive(new Map<string, string>())
+const reportFollowup = ref<'duplicate' | 'uncertain'>()
+const receiptKey = (type: 'post' | 'reply', id: string) => type + ':' + id
+const reportKey = computed(() => receiptKey(reportTargetType.value, reportTargetId.value))
 const reportSubmitting = computed(() => pendingReports.has(reportKey.value))
-watch(() => auth.sessionVersion, () => { reportOpen.value = false }, { flush: 'sync' })
+watch(() => auth.sessionVersion, () => {
+  reportOpen.value = false
+  reportReceipts.clear()
+  resetReportDialog()
+  skillTarget.value = undefined
+}, { flush: 'sync' })
 
 // ── Post / Reply self-delete ──────────────────────────────────────────────────
 const deletingPost = ref(false)
@@ -89,6 +123,8 @@ const {
     if (!isCurrent() || !post.value || updated.id !== postId) return
     post.value = {
       ...post.value,
+      state: updated.state ?? post.value.state,
+      pendingReview: updated.pendingReview ?? (updated.state ?? post.value.state) === 'pending_review',
       title: updated.title,
       body: composeBody.value.trim(),
       tags: updated.tags,
@@ -97,23 +133,23 @@ const {
   },
 })
 
-// App keys this view by post and visitor. A delayed confirmation must not retarget
+// App keys this view by post and session. A delayed confirmation must not retarget
 // an action to whichever route or account happens to be active when it resolves.
 const postId = String(route.params.id ?? '')
 const visitor = auth.sub
+const visitorVersion = auth.sessionVersion
+const visitorScope = forumScopeKey(auth)
 let disposed = false
 let highlightTimer: number | undefined
 onScopeDispose(() => {
   disposed = true
   window.clearTimeout(highlightTimer)
 })
-const isCurrent = () => !disposed && route.params.id === postId && auth.sub === visitor
-function captureMutationSession() {
-  const version = auth.sessionVersion
-  return () => isCurrent() && auth.isCurrentSession(version)
-}
+const isCurrent = () => !disposed && route.params.id === postId && auth.sub === visitor &&
+  auth.isCurrentSession(visitorVersion) && forumScopeKey(auth) === visitorScope
 const isAuthed = computed(() => Boolean(auth.token))
-const canReport = computed(() => isAuthed.value && post.value && post.value.state !== 'deleted')
+const canReport = computed(() => isAuthed.value && !isLocalPost && post.value &&
+  post.value.state !== 'local' && post.value.state !== 'deleted')
 const canModerate = computed(() => auth.canModerate)
 const isPostAuthor = computed(() => Boolean(auth.sub && post.value && auth.sub === post.value.authorId))
 
@@ -199,7 +235,19 @@ function forumAuthorLabel(displayName: string | undefined, authorId: string) {
 
 const isLocalPost = isLocalPostId(postId)
 
+function canSelectAuthor(content: ForumPostDetail | ForumReply) {
+  return !!auth.sub && !isLocalPost && post.value?.state === 'published' && !post.value.pendingReview &&
+    content.state === 'published' && !content.pendingReview && !isLocalContentId(content.id) &&
+    !!content.authorId && content.authorId !== auth.sub
+}
+
+function selectAuthor(content: ForumPostDetail | ForumReply) {
+  if (!isCurrent() || !canSelectAuthor(content)) return
+  skillTarget.value = { id: content.authorId, label: content.authorDisplayName?.trim() || '社区成员' }
+}
+
 async function load() {
+  repliesLoaded.value = false
   loading.value = true
   post.value = null
   replies.value = []
@@ -217,32 +265,33 @@ async function load() {
       }
       post.value = localPostToDetail(sub, local)
       replies.value = listLocalRepliesForPost(sub, postId).map((r) => localReplyToForumReply(r))
-      return
-    }
-
-    const res = await getForumPost(postId)
-    if (!isCurrent()) return
-    if (!res.success || !res.data) {
-      ElMessage.error(res.message ?? '加载失败')
-      return
-    }
-    post.value = res.data
-    try {
-      const rr = await listForumReplies(postId)
+      repliesLoaded.value = true
+    } else {
+      const res = await getForumPost(postId)
       if (!isCurrent()) return
-      if (rr.success && rr.data) {
-        replies.value = auth.sub
-          ? mergeLocalRepliesIntoServerReplies(auth.sub, postId, rr.data)
-          : rr.data
+      if (!res.success || !res.data) {
+        if (!weeklyBack.value) ElMessage.error(res.message ?? '加载失败')
+        return
       }
-    } catch {
-      if (!isCurrent()) return
-      replies.value = []
-      ElMessage.warning('回复列表加载失败')
+      post.value = res.data
+      try {
+        const rr = await listForumReplies(postId)
+        if (!isCurrent()) return
+        if (rr.success && rr.data) {
+          repliesLoaded.value = true
+          replies.value = auth.sub
+            ? mergeLocalRepliesIntoServerReplies(auth.sub, postId, rr.data)
+            : rr.data
+        }
+      } catch {
+        if (!isCurrent()) return
+        replies.value = []
+        ElMessage.warning('回复列表加载失败')
+      }
     }
   } catch (e) {
     if (!isCurrent()) return
-    ElMessage.error(e instanceof Error ? e.message : '加载失败')
+    if (!weeklyBack.value) ElMessage.error(e instanceof Error ? e.message : '加载失败')
     post.value = null
   } finally {
     loading.value = false
@@ -251,6 +300,14 @@ async function load() {
   if (!post.value || !isCurrent()) return
 
   await nextTick()
+  if (!isCurrent()) return
+  const inquiry = post.value?.myInquiry
+  if (route.hash === '#reply' && !targetReplyId.value && inquiry && isAuthed.value &&
+    post.value?.state === 'published' && !post.value.repliesLocked && repliesLoaded.value &&
+    !inquiry.responded && !hasPendingAnswer.value &&
+    Date.parse(inquiry.respondByUtc) > Date.now() + (inquiry.clockOffsetMs ?? 0)) {
+    focusReply()
+  }
   await scrollToReplyQueryAnchor()
 }
 
@@ -283,9 +340,11 @@ function removeReply(reply: ForumReply) {
   else updateReplyCount(reply)
 }
 
+const acceptsReplies = computed(() => !!post.value && !post.value.repliesLocked &&
+  !post.value.pendingReview && (!post.value.state || post.value.state === 'published'))
+
 async function submitReply() {
-  const current = captureMutationSession()
-  if (submitting.value || !current()) return
+  if (submitting.value || !isCurrent() || !acceptsReplies.value) return
   if (!isAuthed.value) {
     void router.push('/auth')
     return
@@ -317,7 +376,7 @@ async function submitReply() {
     }
 
     const res = await createForumReply(postId, text)
-    if (!current()) return
+    if (!isCurrent()) return
     if (!res.success) {
       ElMessage.error(res.code === 'FORUM_MUTED' ? formatForumMutedMessage(res) : (res.message ?? '回复失败'))
       return
@@ -334,22 +393,27 @@ async function submitReply() {
       replies.value.push(localReplyToForumReply(local))
     } else if (res.data) {
       updateReplyCount(undefined, res.data)
+      if (post.value?.myInquiry && isPublicReply(res.data) && res.data.authorId === sub &&
+          Date.parse(res.data.createdAtUtc) < Date.parse(post.value.myInquiry.respondByUtc)) {
+        post.value.myInquiry.responded = true
+      }
       replies.value.push(res.data)
     }
     // 编辑、删除会替换列表，较早发出的刷新不能覆盖之后确认的变更。
     const snapshot = replies.value
     try {
       const rr = await listForumReplies(postId)
-      if (!current() || snapshot !== replies.value) return
+      if (!isCurrent() || snapshot !== replies.value) return
       if (rr.success && rr.data) {
+        repliesLoaded.value = true
         replies.value = mergeLocalRepliesIntoServerReplies(sub, postId, rr.data)
       }
     } catch {
-      if (!current()) return
+      if (!isCurrent()) return
       ElMessage.warning('回复已提交，刷新回复列表失败')
     }
   } catch (e) {
-    if (!current()) return
+    if (!isCurrent()) return
     ElMessage.error(e instanceof Error ? e.message : '回复失败')
   } finally {
     submitting.value = false
@@ -361,6 +425,8 @@ function openReport(kind: 'post' | 'reply', targetId: string) {
     void router.push('/auth')
     return
   }
+  if (!isCurrent() || !canReport.value || isLocalContentId(targetId)) return
+  reportFollowup.value = undefined
   reportDialogId.value++
   reportTargetType.value = kind
   reportTargetId.value = targetId
@@ -368,33 +434,49 @@ function openReport(kind: 'post' | 'reply', targetId: string) {
   reportOpen.value = true
 }
 
+function canReportReply(reply: ForumReply) {
+  return reply.state !== 'deleted' && reply.state !== 'local' && !reply.localOnly && !isLocalContentId(reply.id)
+}
+
 async function submitReport() {
-  const current = captureMutationSession()
   const dialogId = reportDialogId.value
-  const active = () => current() && reportOpen.value && dialogId === reportDialogId.value
+  const active = () => isCurrent() && reportOpen.value && dialogId === reportDialogId.value
   if (!active() || reportSubmitting.value || !canReport.value) return
   const targetType = reportTargetType.value
   const targetId = reportTargetId.value.trim()
-  if (!targetId || (targetType === 'reply' && !replies.value.some(r => r.id === targetId && r.state !== 'deleted'))) {
+  if (!targetId || isLocalContentId(targetId) || (targetType === 'post'
+    ? post.value?.id !== targetId
+    : !replies.value.some(r => r.id === targetId && canReportReply(r)))) {
     ElMessage.warning('举报目标无效')
     return
   }
   const key = reportKey.value
-  const networkError = '网络异常，暂时无法确认举报结果，请稍后重试'
+  const uncertain = () => {
+    reportFollowup.value = 'uncertain'
+    ElMessage.error('网络或服务异常，暂时无法确认举报结果，请先核对再重试')
+  }
+  reportFollowup.value = undefined
   pendingReports.add(key)
   try {
-    if (!isLocalContentId(targetId)) {
-      const res = await submitForumReport({ targetType, targetId, reason: reportReason.value.trim() || undefined })
-      if (!active()) return
-      if (!res.success) {
-        ElMessage.error(res.code === 'REQUEST_FAILED' ? networkError : res.message ?? '提交失败')
-        return
-      }
+    const res = await submitForumReport({ targetType, targetId, reason: reportReason.value.trim() || undefined })
+    if (!active()) return
+    if (res.success || res.code === 'DUPLICATE_PENDING_REPORT') {
+      if (isReportId(res.data?.id)) reportReceipts.set(key, res.data.id)
+      else reportReceipts.delete(key)
     }
-    ElMessage.success('已提交举报，感谢你的反馈')
-    reportOpen.value = false
+    if (res.success) {
+      ElMessage.success('已提交举报，感谢你的反馈')
+      reportOpen.value = false
+    } else if (res.code === 'DUPLICATE_PENDING_REPORT') {
+      reportFollowup.value = 'duplicate'
+      ElMessage.error('待处理举报已存在')
+    } else if (res.code === 'REQUEST_FAILED') {
+      uncertain()
+    } else {
+      ElMessage.error(res.message || '提交失败')
+    }
   } catch {
-    if (active()) ElMessage.error(networkError)
+    if (active()) uncertain()
   } finally {
     pendingReports.delete(key)
   }
@@ -406,16 +488,15 @@ function onGovernancePostUpdated(patch: Partial<ForumPostDetail>) {
 }
 
 async function confirmDeleteReply(reply: ForumReply) {
-  const current = captureMutationSession()
   if (!canModerate.value) return
   const ok = await confirmDeleteModerationForumReply()
-  if (!ok || !current()) return
+  if (!ok || !isCurrent()) return
 
   deleteReplyBusyId.value = reply.id
   try {
     // 走 /api/forum 直连 Model API；后端对版主会委派到软删逻辑
     const res = await deleteForumReply(postId, reply.id)
-    if (!current()) return
+    if (!isCurrent()) return
     if (!res.success) {
       ElMessage.error(res.message ?? '删除失败')
       return
@@ -429,18 +510,18 @@ async function confirmDeleteReply(reply: ForumReply) {
 }
 
 function resetReportDialog() {
+  reportFollowup.value = undefined
   reportReason.value = ''
   reportTargetId.value = ''
 }
 
 async function handleDeletePost() {
-  const current = captureMutationSession()
   const ok = await ElMessageBox.confirm('确定要删除这篇帖子吗？删除后其他人将无法查看。', '删除帖子', {
     confirmButtonText: '删除',
     cancelButtonText: '取消',
     type: 'warning',
   }).catch(() => false)
-  if (!ok || !current()) return
+  if (!ok || !isCurrent()) return
   deletingPost.value = true
   try {
     if (isLocalPost) {
@@ -455,12 +536,12 @@ async function handleDeletePost() {
       return
     }
     const res = await deleteForumPost(postId)
-    if (!current()) return
+    if (!isCurrent()) return
     if (!res.success) { ElMessage.error(res.message ?? '删除失败'); return }
     ElMessage.success('帖子已删除')
     await router.push('/')
   } catch (e) {
-    if (!current()) return
+    if (!isCurrent()) return
     ElMessage.error(e instanceof Error ? e.message : '删除失败')
   } finally {
     deletingPost.value = false
@@ -468,13 +549,12 @@ async function handleDeletePost() {
 }
 
 async function handleDeleteReply(reply: ForumReply) {
-  const current = captureMutationSession()
   const ok = await ElMessageBox.confirm('确定要删除这条回复吗？', '删除回复', {
     confirmButtonText: '删除',
     cancelButtonText: '取消',
     type: 'warning',
   }).catch(() => false)
-  if (!ok || !current()) return
+  if (!ok || !isCurrent()) return
   deletingReplyId.value = reply.id
   try {
     if (isLocalContentId(reply.id)) {
@@ -489,12 +569,12 @@ async function handleDeleteReply(reply: ForumReply) {
       return
     }
     const res = await deleteForumReply(postId, reply.id)
-    if (!current()) return
+    if (!isCurrent()) return
     if (!res.success) { ElMessage.error(res.message ?? '删除失败'); return }
     removeReply(reply)
     ElMessage.success('回复已删除')
   } catch (e) {
-    if (!current()) return
+    if (!isCurrent()) return
     ElMessage.error(e instanceof Error ? e.message : '删除失败')
   } finally {
     deletingReplyId.value = null
@@ -524,8 +604,7 @@ function cancelEditReply() {
 }
 
 async function saveEditReply(reply: ForumReply) {
-  const current = captureMutationSession()
-  if (editReplyBusy.value || editingReplyId.value !== reply.id || !current()) return
+  if (editReplyBusy.value || editingReplyId.value !== reply.id || !isCurrent()) return
   const newBody = editReplyBody.value.trim()
   if (!newBody) {
     ElMessage.warning('回复内容不能为空')
@@ -551,7 +630,7 @@ async function saveEditReply(reply: ForumReply) {
       return
     }
     const res = await updateForumReply(postId, reply.id, { body: newBody })
-    if (!current()) return
+    if (!isCurrent()) return
     if (!res.success || !res.data) {
       ElMessage.error(res.message ?? '编辑失败')
       return
@@ -561,7 +640,7 @@ async function saveEditReply(reply: ForumReply) {
     editReplyBody.value = ''
     ElMessage.success('回复已更新')
   } catch (e) {
-    if (!current()) return
+    if (!isCurrent()) return
     ElMessage.error(e instanceof Error ? e.message : '编辑失败')
   } finally {
     editReplyBusy.value = false
@@ -590,7 +669,8 @@ watch(
 <template>
   <div class="post-detail">
     <div class="post-detail__inner">
-      <el-button class="back" text type="primary" @click="router.push('/')">← 返回首页</el-button>
+      <el-button v-if="weeklyBack" class="back" text type="primary" @click="router.replace(weeklyBack)">← 返回周报</el-button>
+      <el-button v-else class="back" text type="primary" @click="router.push('/')">← 返回首页</el-button>
 
       <el-skeleton v-if="loading" :rows="8" animated />
 
@@ -621,7 +701,10 @@ watch(
           </div>
           <h1 class="post-title">{{ post.title }}</h1>
           <div class="post-meta">
-            <span class="author">{{ forumAuthorLabel(post.authorDisplayName, post.authorId) }}</span>
+            <div class="post-author">
+              <span class="author">{{ forumAuthorLabel(post.authorDisplayName, post.authorId) }}</span>
+              <AuthorAiBadge v-if="canEngagePost(post)" :key="post.authorId" :author-id="post.authorId" inline />
+            </div>
             <div class="post-meta-right">
               <span v-if="post.updatedAtUtc" class="post-edited">已编辑 {{ formatRelativeTime(post.updatedAtUtc) }}</span>
               <div class="tag-list">
@@ -632,18 +715,33 @@ watch(
           <div v-if="post.state === 'deleted' && post.deletedBySub === auth.sub" class="post-deleted-banner">
             <span>该帖子已被你删除，其他人无法查看。</span>
           </div>
-          <div v-if="post.pendingReview" class="post-pending-banner">
+          <div v-if="post.pendingReview || post.state === 'pending_review'" class="post-pending-banner">
             <span>该内容正在人工复审中，仅你本人与版主可见。</span>
           </div>
           <div class="post-body">{{ post.body }}</div>
+          <InquiryStatus
+            v-if="post.myInquiry && isAuthed" :inquiry="post.myInquiry" :locked="post.repliesLocked"
+            :pending="hasPendingAnswer" :unavailable="!repliesLoaded" @reply="focusReply"
+          />
           <div class="post-stats">
-            <span class="stat-text">赞 {{ post.likes }}</span>
+            <ForumEngagementButtons
+              v-if="canEngagePost(post)"
+              :post="post"
+              detail
+              @patch-post="applyForumPostListPatch([post], $event)"
+            />
+            <span v-else class="stat-text">赞 {{ post.likes }}</span>
             <span class="stat-text">评 {{ post.comments }}</span>
             <span class="stat-text">看 {{ post.views }}</span>
           </div>
 
           <div v-if="canReport" class="report-bar">
+            <el-button v-if="canSelectAuthor(post)" type="primary" link @click="selectAuthor(post)">侦探技能</el-button>
             <el-button type="primary" link @click="openReport('post', post.id)">举报帖子</el-button>
+            <RouterLink
+              v-if="reportReceipts.get(receiptKey('post', post.id))" class="report-progress"
+              :to="myReportsRoute('all', 1, reportReceipts.get(receiptKey('post', post.id)))"
+            >查看举报进度</RouterLink>
           </div>
 
           <ForumPostGovernancePanel
@@ -706,8 +804,15 @@ watch(
                   删除
                 </el-button>
               </div>
-              <div v-if="canReport && r.state !== 'deleted'" class="reply-report">
+              <el-button v-if="canSelectAuthor(r)" type="primary" link size="small" @click="selectAuthor(r)">
+                侦探技能
+              </el-button>
+              <div v-if="canReport && canReportReply(r)" class="reply-report">
                 <el-button type="primary" link size="small" @click="openReport('reply', r.id)">举报</el-button>
+                <RouterLink
+                  v-if="reportReceipts.get(receiptKey('reply', r.id))" class="report-progress"
+                  :to="myReportsRoute('all', 1, reportReceipts.get(receiptKey('reply', r.id)))"
+                >查看举报进度</RouterLink>
               </div>
             </div>
           </div>
@@ -715,8 +820,8 @@ watch(
 
           <div v-if="post.repliesLocked" class="reply-locked-hint">本帖已由版主锁定，暂不可发表新回复。</div>
 
-          <template v-else>
-            <div v-if="isAuthed" class="reply-form">
+          <template v-else-if="acceptsReplies">
+            <div v-if="isAuthed" ref="replyForm" class="reply-form">
               <el-input v-model="replyBody" type="textarea" :rows="4" placeholder="写回复…" />
               <el-button type="primary" class="reply-submit" :loading="submitting" @click="submitReply">
                 发表回复
@@ -727,9 +832,24 @@ watch(
         </el-card>
         </div>
       </template>
+      <div v-else-if="weeklyBack" class="forum-card" role="status">
+        这篇帖子暂时无法查看。请返回周报，查看本期可阅读的自白。
+      </div>
     </div>
 
     <!-- 帖子编辑对话框 -->
+    <el-dialog
+      v-if="skillTarget"
+      :model-value="true"
+      title="侦探技能"
+      width="min(960px, calc(100% - var(--space-xl)))"
+      top="6vh"
+      destroy-on-close
+      @close="skillTarget = undefined"
+    >
+      <SkillShopView :target="skillTarget" />
+    </el-dialog>
+
     <el-dialog v-model="composeOpen" title="编辑帖子" width="520px" destroy-on-close>
       <el-form label-position="top" :disabled="composeSubmitting">
         <el-form-item label="标题">
@@ -771,7 +891,7 @@ watch(
       :key="reportDialogId"
       v-model="reportOpen"
       title="举报"
-      width="480px"
+      width="min(480px, calc(100% - var(--space-xl)))"
       destroy-on-close
       @closed="resetReportDialog"
     >
@@ -786,6 +906,19 @@ watch(
         show-word-limit
         placeholder="可选：补充说明（滥用、骚扰、违法内容等）"
       />
+      <p v-if="reportFollowup" class="report-dialog__followup" role="status">
+        <template v-if="reportFollowup === 'duplicate' && reportReceipts.has(reportKey)">
+          之前提交的举报仍在处理，本次说明未提交。
+          <RouterLink :to="myReportsRoute('all', 1, reportReceipts.get(reportKey))">查看原举报</RouterLink>
+        </template>
+        <template v-else>
+          {{ reportFollowup === 'duplicate' ? '之前提交的举报仍在处理。' : '提交结果尚未确认，请先核对记录再决定是否重试。' }}
+          <RouterLink
+            :to="myReportsRoute()" target="_blank" rel="noopener"
+            title="在新标签页核对，当前说明会保留"
+          >去我的举报核对</RouterLink>
+        </template>
+      </p>
       <template #footer>
         <el-button @click="reportOpen = false">取消</el-button>
         <el-button type="primary" :loading="reportSubmitting" @click="submitReport">提交</el-button>
@@ -873,12 +1006,15 @@ watch(
   align-items: center;
 }
 
+.post-author,
 .post-meta-right {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
   flex-wrap: wrap;
 }
+
+.post-author { min-width: 0; overflow-wrap: anywhere; }
 
 .author {
   color: var(--color-primary);
@@ -904,6 +1040,8 @@ watch(
 }
 
 .post-stats {
+  flex-wrap: wrap;
+  align-items: center;
   margin-top: var(--space-lg);
   display: flex;
   gap: var(--space-md);
@@ -929,6 +1067,26 @@ watch(
 .report-bar {
   margin-top: var(--space-md);
 }
+
+.report-bar, .reply-report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-12);
+}
+
+.report-bar .el-button + .el-button { margin-left: 0; }
+
+.report-progress, .report-dialog__followup a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  color: var(--color-primary);
+  font-size: var(--font-sm);
+  text-decoration: none;
+}
+.report-progress:hover, .report-dialog__followup a:hover { text-decoration: underline; }
+.report-dialog__followup { margin: var(--space-sm) 0 0; color: var(--text-secondary); line-height: var(--line-height); }
 
 .report-dialog__hint {
   margin: 0 0 var(--space-md);

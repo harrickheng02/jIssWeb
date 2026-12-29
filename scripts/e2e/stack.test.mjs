@@ -86,6 +86,7 @@ test('仅使用临时配置和凭据，启动失败仍逐一回收自建资源�
   }
   Object.assign(process.env, {
     ASPNETCORE_ENVIRONMENT: 'Production', Mongo__ConnectionString: 'mongodb://example.invalid',
+    Forum__ContentModeration__Enabled: 'true', Forum__ContentModeration__RemindersEnabled: 'true',
     Redis__Password: 'canary', Jwt__Key: 'canary', SmtpEmail__Enabled: 'true', SmtpEmail__Password: 'canary',
   })
   const failure = new Error('simulated startup failure')
@@ -100,6 +101,11 @@ test('仅使用临时配置和凭据，启动失败仍逐一回收自建资源�
     assert.equal(env.Mongo__ConnectionString, 'mongodb://127.0.0.1:31001')
     assert.equal(env.Redis__ConnectionString, '127.0.0.1:31002')
     assert.equal(env.Redis__Password, '')
+    assert.equal(env.ArenaReveal__Enabled, 'false')
+    assert.equal(env.ArenaReveal__CatchUpEnabled, 'false')
+    assert.equal(env.Forum__ContentModeration__Enabled, 'false')
+    assert.equal(env.Forum__ContentModeration__RemindersEnabled, 'false')
+    assert.equal(env.AgentRotation__Enabled, 'false')
     assert.equal(env.SmtpEmail__Enabled, 'false')
     assert.equal(env.SmtpEmail__Password, undefined)
     assert.match(env.Jwt__Key, /^[0-9a-f]{64}$/)

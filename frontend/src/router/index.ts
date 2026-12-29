@@ -39,6 +39,12 @@ const router = createRouter({
           component: () => import('../views/ModerationReviewQueueView.vue'),
         },
         {
+          path: 'reminders',
+          name: 'moderation-reminders',
+          meta: { requiresAuth: true, requiresModerate: true },
+          component: () => import('../views/ModerationRemindersView.vue'),
+        },
+        {
           path: 'tags',
           name: 'moderation-tags',
           meta: { requiresAuth: true, requiresModerate: true },
@@ -49,6 +55,12 @@ const router = createRouter({
           name: 'moderation-blocked-words',
           meta: { requiresAuth: true, requiresModerate: true },
           component: () => import('../views/AdminBlockedWordsView.vue'),
+        },
+        {
+          path: 'access',
+          name: 'moderation-access',
+          meta: { requiresAuth: true, requiresAdmin: true },
+          component: () => import('../views/ModerationAccessView.vue'),
         },
         {
           path: 'agents',
@@ -101,10 +113,22 @@ const router = createRouter({
           component: () => import('../views/ProfileView.vue'),
         },
         {
+          path: 'inquiries',
+          name: 'me-inquiries',
+          meta: { requiresAuth: true },
+          component: () => import('../views/me/MeInquiriesView.vue'),
+        },
+        {
           path: 'points',
           name: 'me-points',
           meta: { requiresAuth: true },
           component: () => import('../components/forum/PointsPanel.vue'),
+        },
+        {
+          path: 'seasons',
+          name: 'me-seasons',
+          meta: { requiresAuth: true },
+          component: () => import('../views/me/MeSeasonsView.vue'),
         },
         {
           path: 'hunter-badge',
@@ -125,6 +149,12 @@ const router = createRouter({
           component: () => import('../views/me/MeRepliesView.vue'),
         },
         {
+          path: 'reports',
+          name: 'me-reports',
+          meta: { requiresAuth: true },
+          component: () => import('../views/me/MeReportsView.vue'),
+        },
+        {
           path: 'favorites',
           name: 'me-favorites',
           meta: { requiresAuth: true },
@@ -135,6 +165,12 @@ const router = createRouter({
           name: 'me-drafts',
           meta: { requiresAuth: true },
           component: () => import('../views/me/MeDraftsView.vue'),
+        },
+        {
+          path: 'research',
+          name: 'me-research',
+          meta: { requiresAuth: true },
+          component: () => import('../views/me/MeResearchView.vue'),
         },
         {
           path: 'settings',
@@ -179,6 +215,11 @@ const router = createRouter({
       name: 'admin-arena-dashboard',
       component: () => import('../views/AdminArenaDashboardView.vue'),
       meta: { requiresAuth: true, requiresModerate: true },
+    },
+    {
+      path: '/arena/weekly',
+      name: 'arena-weekly',
+      component: () => import('../views/ArenaWeeklyView.vue'),
     },
     {
       // 图灵名人堂（#37）：公开匿名页，不加 requiresAuth / requiresModerate

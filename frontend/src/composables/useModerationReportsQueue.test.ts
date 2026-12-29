@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, nextTick } from 'vue'
+import { createApp, nextTick, reactive } from 'vue'
 import type { ForumReportQueueItem } from '@/api/clients'
 import { useModerationReportsQueue } from './useModerationReportsQueue'
 
 const api = vi.hoisted(() => ({
+  downloadModReportEvidence: vi.fn(),
   listModerationForumReports: vi.fn(),
   getForumPost: vi.fn(),
   getModForumReply: vi.fn(),
@@ -12,8 +13,14 @@ const api = vi.hoisted(() => ({
 }))
 const error = vi.hoisted(() => vi.fn())
 vi.mock('@/api/clients', () => api)
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canModerate: true }) }))
-vi.mock('element-plus', () => ({ ElMessage: { error, success: vi.fn() } }))
+const session = vi.hoisted(() => ({ current: true }))
+const success = vi.hoisted(() => vi.fn())
+const grant = reactive({
+  canModerate: true, sub: 'owner', forumRole: 'moderator', forumBoardIds: ['tech', 'b'],
+  sessionVersion: 1, isCurrentSession: (v: number) => session.current && v === grant.sessionVersion,
+})
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => grant }))
+vi.mock('element-plus', () => ({ ElMessage: { error, success } }))
 vi.mock('vue-router', () => ({ useRouter: () => ({}) }))
 
 const first: ForumReportQueueItem = {
@@ -37,8 +44,10 @@ function delayed() {
 }
 
 let queue: ReturnType<typeof useModerationReportsQueue>
-let app: ReturnType<typeof createApp>
+let app: ReturnType<typeof createApp> | undefined
 beforeEach(async () => {
+  session.current = true
+  Object.assign(grant, { forumRole: 'moderator', forumBoardIds: ['tech', 'b'], sessionVersion: 1 })
   api.listModerationForumReports.mockResolvedValue(page(first, second, other))
   api.getForumPost.mockImplementation(async (id: string) => post(id))
   app = createApp({ setup() {
@@ -49,7 +58,8 @@ beforeEach(async () => {
   await flush()
 })
 afterEach(() => {
-  app.unmount()
+  app?.unmount()
+  vi.restoreAllMocks()
   vi.resetAllMocks()
 })
 
@@ -58,6 +68,57 @@ async function filter(status: string) {
   queue.onFilterChange()
   await nextTick()
 }
+
+describe('举报治理权限', () => {
+  it.each(['switch', 'unmount', 'boards', 'role', 'same'])('%s 返回的证据包只在原授权仍有效时下载', async mode => {
+    const url = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:evidence')
+    const release = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    const pending = delayed()
+    api.downloadModReportEvidence.mockReturnValueOnce(pending.promise)
+    const action = queue.exportReportEvidence({ ...first, status: 'resolved' })
+    expect(api.downloadModReportEvidence).toHaveBeenCalledWith('r1')
+    if (mode === 'unmount') {
+      app?.unmount()
+      app = undefined
+    } else if (mode === 'switch') session.current = false
+    else if (mode === 'boards') grant.forumBoardIds = ['b']
+    else if (mode === 'role') grant.forumRole = 'admin'
+    else grant.forumBoardIds = ['b', 'tech']
+    pending.resolve({ success: true, data: new Blob(['evidence']) })
+    await action
+    const count = mode === 'same' ? 1 : 0
+    expect(url).toHaveBeenCalledTimes(count)
+    expect(click).toHaveBeenCalledTimes(count)
+    expect(release).toHaveBeenCalledTimes(count)
+    expect(success).toHaveBeenCalledTimes(count)
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  it('同账号缩权立即清除预览和处置弹窗，迟到决定不能影响新范围', async () => {
+    queue.toggleReportRow(first)
+    queue.openSanctionDialog(first, 'mute')
+    await flush()
+    expect(queue.governancePostSnapshotList(first)).toHaveLength(1)
+    const pending = delayed()
+    api.postModReportAcknowledge.mockReturnValueOnce(pending.promise)
+    const action = queue.acknowledgeReport(first)
+    const narrower = delayed()
+    api.listModerationForumReports.mockReturnValueOnce(narrower.promise)
+    grant.forumBoardIds = ['b']
+    await nextTick()
+    expect(queue.items.value).toEqual([])
+    expect(queue.sanctionDialogOpen.value).toBe(false)
+    expect(queue.governancePostSnapshotList(first)).toEqual([])
+    narrower.resolve(page({ ...other, boardId: 'b' }))
+    pending.resolve({ success: true })
+    await action
+    await flush()
+    expect(api.listModerationForumReports).toHaveBeenCalledTimes(2)
+    expect(queue.items.value.map(row => row.boardId)).toEqual(['b'])
+    expect(success).not.toHaveBeenCalled()
+  })
+})
 
 describe('举报队列切换', () => {
   it('默认待处理，从第二页切换全部状态只发一次第一页查询', async () => {
@@ -310,5 +371,73 @@ describe('举报队列末页收缩', () => {
     expect(api.listModerationForumReports.mock.calls).toEqual([
       [4, 20, 'pending'], ...(correcting ? [[2, 20, 'pending']] : []), [1, 20, 'resolved'],
     ])
+  })
+})
+
+describe('举报队列的跨页面处理', () => {
+  it.each(['ack', 'close'])('把所见的更新时间原样用于 %s，冲突后重读原筛选，不重发提交', async kind => {
+    const newest = { ...first, acknowledgedAtUtc: first.updatedAtUtc, updatedAtUtc: '2026-12-01T01:21:11.094Z' }
+    api.listModerationForumReports.mockResolvedValueOnce(page(newest))
+    const operation = kind === 'ack' ? api.postModReportAcknowledge : api.patchModerationForumReportStatus
+    operation.mockResolvedValueOnce({ success: false, code: 'REPORT_CHANGED', message: '举报状态已变更，请刷新后重试' })
+    queue.toggleReportRow(first)
+    if (kind === 'ack') await queue.acknowledgeReport(first)
+    else await queue.applyStatus(first, 'resolved')
+    expect(operation.mock.calls).toEqual([kind === 'ack'
+      ? [first.id, first.updatedAtUtc] : [first.id, 'resolved', first.updatedAtUtc]])
+    expect(error).toHaveBeenCalledOnce()
+    expect(error.mock.calls[0][0]).toContain('已变更')
+    expect(api.listModerationForumReports).toHaveBeenCalledTimes(2)
+    expect(api.listModerationForumReports).toHaveBeenLastCalledWith(1, 20, 'pending')
+    expect(queue.expandedReportId.value).toBe(first.id)
+    expect(queue.items.value[0]).toEqual(newest)
+    expect(queue.statusRowLabel(queue.items.value[0])).toBe('已受理')
+  })
+
+  it.each(['REPORT_NOT_PENDING', 'NOT_FOUND'])('已结案或消失时 %s 移除过时的待处理工单', async code => {
+    api.postModReportAcknowledge.mockResolvedValueOnce({ success: false, code })
+    api.listModerationForumReports.mockResolvedValueOnce(page(other))
+    queue.toggleReportRow(first)
+    await queue.acknowledgeReport(first)
+    expect(queue.expandedReportId.value).toBeNull()
+    expect(queue.items.value).toEqual([other])
+    expect(api.postModReportAcknowledge).toHaveBeenCalledOnce()
+  })
+
+  it('不同记录可分别处理，同一记录不能在另一操作未完成时重复受理或结案', async () => {
+    const one = delayed()
+    const two = delayed()
+    api.postModReportAcknowledge.mockReturnValueOnce(one.promise).mockResolvedValue(fail)
+    api.patchModerationForumReportStatus.mockReturnValueOnce(two.promise).mockResolvedValue(fail)
+    const saving = queue.acknowledgeReport(first)
+    const otherSaving = queue.applyStatus(second, 'resolved')
+    await queue.acknowledgeReport(first)
+    await queue.applyStatus(first, 'rejected')
+    expect(api.postModReportAcknowledge).toHaveBeenCalledOnce()
+    expect(api.patchModerationForumReportStatus).toHaveBeenCalledOnce()
+    one.resolve(fail)
+    await saving
+    expect(queue.busyIds.has(first.id)).toBe(false)
+    expect(queue.busyIds.has(second.id)).toBe(true)
+    two.resolve(fail)
+    await otherSaving
+    expect(queue.busyIds.size).toBe(0)
+    expect(api.listModerationForumReports).toHaveBeenCalledOnce()
+  })
+
+  it.each(['leave', 'switch'])('%s 后不显示上一个治理页面的提示或重新查询', async mode => {
+    const saving = delayed()
+    api.patchModerationForumReportStatus.mockReturnValueOnce(saving.promise)
+    const action = queue.applyStatus(first, 'resolved')
+    if (mode === 'leave') {
+      app?.unmount()
+      app = undefined
+    } else session.current = false
+    saving.resolve({ success: false, code: 'REPORT_CHANGED' })
+    await action
+    expect(error).not.toHaveBeenCalled()
+    expect(api.listModerationForumReports).toHaveBeenCalledOnce()
+    await queue.acknowledgeReport(first)
+    expect(api.postModReportAcknowledge).not.toHaveBeenCalled()
   })
 })

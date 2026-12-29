@@ -12,6 +12,7 @@ namespace JIssWeb.Accounting.Api.Controllers;
 [ApiController]
 [Route("api/accounting/points")]
 [Authorize]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class PointsController : ControllerBase
 {
     private readonly IMongoCollection<UserPointsLedgerRecord> _ledger;
@@ -51,9 +52,11 @@ public class PointsController : ControllerBase
 
         page = Math.Max(1, page);
         size = Math.Clamp(size, 1, 100);
+        if ((long)(page - 1) * size > int.MaxValue)
+            return BadRequest(ApiResult<List<PointsHistoryItem>>.Fail("分页参数无效", "INVALID_PAGINATION"));
         var items = await _transactions
             .Find(Builders<UserPointsTransactionRecord>.Filter.Eq(x => x.UserId, target))
-            .Sort(Builders<UserPointsTransactionRecord>.Sort.Descending(x => x.OccurredAtUtc))
+            .SortByDescending(t => t.OccurredAtUtc).ThenByDescending(t => t.Id)
             .Skip((page - 1) * size).Limit(size).ToListAsync();
 
         var dtos = items.Select(i => new PointsHistoryItem(i.Type, i.Delta, i.BalanceAfter, i.OccurredAtUtc)).ToList();

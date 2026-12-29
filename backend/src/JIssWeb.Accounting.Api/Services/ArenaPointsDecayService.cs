@@ -1,5 +1,6 @@
 using JIssWeb.Accounting.Api.Mongo;
 using JIssWeb.Accounting.Api.Models;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace JIssWeb.Accounting.Api.Services;
@@ -12,7 +13,6 @@ public sealed class ArenaPointsDecayService : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromHours(24);
 
-    private readonly IMongoDatabase _db;
     private readonly ILogger<ArenaPointsDecayService> _logger;
     private readonly IMongoCollection<UserPointsLedgerRecord> _ledger;
     private readonly IMongoCollection<UserPointsTransactionRecord> _transactions;
@@ -20,7 +20,6 @@ public sealed class ArenaPointsDecayService : BackgroundService
 
     public ArenaPointsDecayService(IMongoDatabase db, ILogger<ArenaPointsDecayService> logger)
     {
-        _db = db;
         _logger = logger;
         _ledger = db.GetCollection<UserPointsLedgerRecord>(AccountingMongoSetup.LedgerCollectionName);
         _transactions = db.GetCollection<UserPointsTransactionRecord>(AccountingMongoSetup.TransactionsCollectionName);
@@ -65,30 +64,40 @@ public sealed class ArenaPointsDecayService : BackgroundService
             return;
         }
 
-        var users = await _ledger.Find(Builders<UserPointsLedgerRecord>.Filter.Gt(x => x.Balance, 0))
-            .ToListAsync(ct);
-        foreach (var u in users)
+        // 遍历期间可能有购买或奖励。按写入时的真实余额计算，正数转整数等价于向下取整。
+        var remaining = new BsonDocument("$divide", new BsonArray
         {
-            var newBalance = (int)Math.Floor(u.Balance * 0.9);
-            if (newBalance >= u.Balance) continue; // 理论上 balance>0 时必减小
-            var delta = newBalance - u.Balance;
-            await _ledger.UpdateOneAsync(
-                Builders<UserPointsLedgerRecord>.Filter.Eq(x => x.Id, u.Id),
-                Builders<UserPointsLedgerRecord>.Update
-                    .Set(x => x.Balance, newBalance).Set(x => x.UpdatedAtUtc, DateTime.UtcNow),
-                cancellationToken: ct);
+            new BsonDocument("$multiply", new BsonArray { "$Balance", 9L }), 10,
+        });
+        var decay = Builders<UserPointsLedgerRecord>.Update.Pipeline(new[]
+        {
+            new BsonDocument("$set", new BsonDocument
+            {
+                { "Balance", new BsonDocument("$toInt", remaining) },
+                { "UpdatedAtUtc", "$$NOW" },
+            }),
+        });
+        var count = 0;
+        await _ledger.Find(x => x.Balance > 0).Project(u => u.Id).ForEachAsync(async id =>
+        {
+            var before = await _ledger.FindOneAndUpdateAsync(x => x.Id == id && x.Balance > 0, decay,
+                new FindOneAndUpdateOptions<UserPointsLedgerRecord> { ReturnDocument = ReturnDocument.Before }, ct);
+            if (before is null) return;
+
+            var balance = (int)(before.Balance * 9L / 10);
             await _transactions.InsertOneAsync(new UserPointsTransactionRecord
             {
                 TxId = Guid.NewGuid().ToString("N"),
-                UserId = u.UserId,
+                UserId = before.UserId,
                 Type = "monthly_decay",
-                Delta = delta,
-                BalanceAfter = newBalance,
+                Delta = balance - before.Balance,
+                BalanceAfter = balance,
                 OccurredAtUtc = DateTime.UtcNow,
-            }, cancellationToken: ct);
-        }
+            });
+            count++;
+        }, ct);
 
-        _logger.LogInformation("Monthly decay applied for {Month}: {Count} users", yearMonth, users.Count);
+        _logger.LogInformation("Monthly decay applied for {Month}: {Count} users", yearMonth, count);
     }
 
     private async Task<string?> LatestRunMonthAsync(CancellationToken ct)

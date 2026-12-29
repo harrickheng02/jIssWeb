@@ -1,18 +1,18 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { runTestBash } from "./bash-fixture.mjs";
 import { readdirSync } from "node:fs";
 import test from "node:test";
 
 // Stub the two external commands so failure paths never need a real Docker daemon.
 function runGate(failure = "") {
-  return spawnSync("bash", ["-c", `
+  return runTestBash(`
     docker() { echo "docker $*"; if [[ "$FAIL" == docker ]]; then return 23; fi; }
     dotnet() {
       echo "dotnet $*"
       if [[ -n "$FAIL" && "$*" == *"$FAIL"* ]]; then return 37; fi
     }
     source scripts/workflow/test-backend.sh
-  `], { encoding: "utf8", env: { ...process.env, FAIL: failure } });
+  `, [], { env: { ...process.env, FAIL: failure } });
 }
 
 test("后端门禁逐个执行全部测试项目，禁止筛选和零发现通过", () => {

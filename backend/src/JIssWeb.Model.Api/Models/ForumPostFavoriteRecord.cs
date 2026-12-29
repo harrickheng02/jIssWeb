@@ -1,6 +1,6 @@
 namespace JIssWeb.Model.Api.Models;
 
-public class ForumPostFavoriteRecord
+public class ForumPostFavoriteRecord : IForumPostInteraction
 {
     public string Id { get; set; } = "";
     public string PostId { get; set; } = "";

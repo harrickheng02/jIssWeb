@@ -1,90 +1,26 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import ForumPostListCard from '@/components/forum/ForumPostListCard.vue'
 import { useMeForumPosts } from '@/composables/useMeForumPosts'
+import MeContentList from './MeContentList.vue'
 
 const router = useRouter()
-const { loading, error, items, page, totalPages, applyPostListPatch } = useMeForumPosts()
+const { items, status, load, applyPostListPatch } = useMeForumPosts()
 
 function goPost(id: string) {
   void router.push({ name: 'post-detail', params: { id } })
 }
-
-function onAuthor() {
-  ElMessage.info('用户主页开发中')
-}
-
-function prevPage() {
-  if (page.value > 1) page.value -= 1
-}
-
-function nextPage() {
-  if (page.value < totalPages.value) page.value += 1
-}
 </script>
 
 <template>
-  <div class="me-section">
-    <h1 class="me-title">我的帖子</h1>
-    <el-skeleton v-if="loading" :rows="6" animated />
-    <div v-else-if="error" class="list-error">{{ error }}</div>
-    <div v-else-if="!items.length" class="list-empty">暂无帖子</div>
-    <div v-else class="post-list">
-      <ForumPostListCard
-        v-for="post in items"
-        :key="post.id"
-        :post="post"
-        @title-click="goPost"
-        @patch-post="applyPostListPatch"
-        @comment-stat-click="goPost"
-        @author-click="onAuthor"
-      />
-    </div>
-    <div v-if="!loading && !error && items.length" class="pager">
-      <el-button :disabled="page <= 1" @click="prevPage">上一页</el-button>
-      <el-button type="primary" plain>第 {{ page }} / {{ totalPages }} 页</el-button>
-      <el-button :disabled="page >= totalPages" @click="nextPage">下一页</el-button>
-    </div>
-  </div>
+  <MeContentList noun="帖子" :status="status" @reload="load">
+    <ForumPostListCard
+      v-for="post in items"
+      :key="post.id"
+      :post="post"
+      @title-click="goPost"
+      @comment-stat-click="goPost"
+      @patch-post="applyPostListPatch"
+    />
+  </MeContentList>
 </template>
-
-<style scoped>
-.me-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-
-.me-title {
-  margin: 0;
-  font-size: var(--font-xl);
-  font-weight: 700;
-  line-height: 1.4;
-}
-
-.list-error {
-  color: var(--text-secondary);
-  padding: var(--space-md);
-}
-
-.list-empty {
-  color: var(--text-secondary);
-  padding: var(--space-md);
-  font-size: var(--font-sm);
-  line-height: var(--line-height);
-}
-
-.post-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-
-.pager {
-  display: flex;
-  justify-content: center;
-  gap: var(--space-12);
-  flex-wrap: wrap;
-}
-</style>

@@ -1,15 +1,12 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
-import { ChatDotRound, Star, StarFilled, View } from '@element-plus/icons-vue'
+import ForumEngagementButtons from '@/components/forum/ForumEngagementButtons.vue'
+import { ChatDotRound, View } from '@element-plus/icons-vue'
 import ForumRepliesLockedMark from '@/components/forum/ForumRepliesLockedMark.vue'
 import AuthorAiBadge from '@/components/forum/AuthorAiBadge.vue'
 import ArenaAccuseButton from '@/components/forum/ArenaAccuseButton.vue'
-import type { Component } from 'vue'
 import type { ForumPostListItem, ForumPostListPatch } from '@/api/clients'
-import IconThumbUp from '@/components/icons/IconThumbUp.vue'
-import IconThumbUpOutline from '@/components/icons/IconThumbUpOutline.vue'
-import { useForumPostEngagement } from '@/composables/useForumPostEngagement'
-import { useCurrentUser } from '@/composables/useCurrentUser'
+import { isLocalPostId } from '@/utils/forumLocalContent'
+import { canEngagePost } from '@/composables/useForumPostEngagement'
 import { forumAuthorLabel, formatPublishedUtc } from '@/utils/forumPostDisplay'
 
 const props = withDefaults(
@@ -32,19 +29,8 @@ const emit = defineEmits<{
   commentStatClick: [id: string]
   authorClick: [id: string]
   patchPost: [patch: ForumPostListPatch]
+  favoriteRemoved: []
 }>()
-
-const { isLoggedIn } = useCurrentUser()
-const router = useRouter()
-
-const { busyLike, busyFavorite, toggleLike, toggleFavorite } = useForumPostEngagement(
-  () => props.post,
-  (patch) => emit('patchPost', patch),
-  {
-    isAuthed: () => isLoggedIn.value,
-    onUnauthenticated: () => void router.push({ name: 'auth' }),
-  },
-)
 
 function onTitle() {
   emit('titleClick', props.post.id)
@@ -62,12 +48,6 @@ function onCommentStat() {
 function onAuthor() {
   emit('authorClick', props.post.authorId)
 }
-
-const liked = () => Boolean(props.post.likedByMe)
-const favorited = () => Boolean(props.post.favoritedByMe)
-const favoriteCount = () => props.post.favoriteCount ?? 0
-
-const favoriteIcon = (): Component => (favorited() ? StarFilled : Star)
 </script>
 
 <template>
@@ -77,10 +57,14 @@ const favoriteIcon = (): Component => (favorited() ? StarFilled : Star)
         <el-tag size="small" effect="plain">{{ post.board }}</el-tag>
         <el-tag v-if="post.isSticky" size="small" type="warning" effect="plain">置顶</el-tag>
         <el-tag v-if="post.isFeatured" size="small" type="success" effect="plain" class="featured-mark">精华</el-tag>
-        <el-tag v-if="post.pendingReview" size="small" type="warning" effect="plain" class="pending-mark">审核中</el-tag>
+        <el-tag v-if="isLocalPostId(post.id)" size="small" type="info">仅本机</el-tag>
+        <el-tag v-else-if="post.pendingReview || post.state === 'pending_review'" size="small" type="warning" effect="plain" class="pending-mark">审核中</el-tag>
         <ForumRepliesLockedMark v-if="post.repliesLocked" :size="16" />
       </div>
-      <span class="post-time">{{ formatPublishedUtc(post.publishedAtUtc) }}</span>
+      <time v-if="post.favoritedAtUtc" class="post-time" :datetime="post.favoritedAtUtc">
+        收藏于 {{ formatPublishedUtc(post.favoritedAtUtc) }}
+      </time>
+      <time v-else class="post-time" :datetime="post.publishedAtUtc">{{ formatPublishedUtc(post.publishedAtUtc) }}</time>
     </div>
 
     <div
@@ -96,11 +80,12 @@ const favoriteIcon = (): Component => (favorited() ? StarFilled : Star)
     <p class="post-excerpt">{{ post.excerpt }}</p>
 
     <div class="post-meta">
-      <el-link class="post-author-link" underline="never" @click="onAuthor">
+      <el-link v-if="tagClickable" class="post-author-link" underline="never" @click="onAuthor">
         {{ forumAuthorLabel(post.authorDisplayName, post.authorId) }}
       </el-link>
+      <span v-else class="post-author-link">{{ forumAuthorLabel(post.authorDisplayName, post.authorId) }}</span>
       <AuthorAiBadge :author-id="post.authorId" inline />
-      <ArenaAccuseButton :author-id="post.authorId" />
+      <ArenaAccuseButton v-if="canEngagePost(post)" :author-id="post.authorId" />
       <div class="tag-list">
         <el-tag
           v-for="tag in post.tags"
@@ -116,29 +101,11 @@ const favoriteIcon = (): Component => (favorited() ? StarFilled : Star)
     </div>
 
     <div class="post-stats">
-      <button
-        type="button"
-        class="stat-chip"
-        :class="{ 'stat-chip--liked': liked(), 'stat-chip--busy': busyLike }"
-        title="点赞"
-        :disabled="busyLike"
-        @click="toggleLike"
-      >
-        <IconThumbUpOutline v-if="!liked()" class="stat-svg" aria-hidden="true" />
-        <IconThumbUp v-else class="stat-svg" aria-hidden="true" />
-        <span class="stat-num">{{ post.likes }}</span>
-      </button>
-      <button
-        type="button"
-        class="stat-chip stat-chip--fav"
-        :class="{ 'stat-chip--favorited': favorited(), 'stat-chip--busy': busyFavorite }"
-        title="收藏"
-        :disabled="busyFavorite"
-        @click="toggleFavorite"
-      >
-        <el-icon class="stat-ep" aria-hidden="true"><component :is="favoriteIcon()" /></el-icon>
-        <span class="stat-num">{{ favoriteCount() }}</span>
-      </button>
+      <ForumEngagementButtons
+        :post="post"
+        @patch-post="emit('patchPost', $event)"
+        @favorite-removed="emit('favoriteRemoved')"
+      />
       <button type="button" class="stat-chip" title="评论" @click="onCommentStat">
         <el-icon class="stat-ep" aria-hidden="true"><ChatDotRound /></el-icon>
         <span class="stat-num">{{ post.comments }}</span>
@@ -165,11 +132,14 @@ const favoriteIcon = (): Component => (favorited() ? StarFilled : Star)
 }
 
 .post-topline {
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--space-12);
 }
 
 .post-topline-left {
+  flex-wrap: wrap;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: var(--space-sm);
@@ -183,6 +153,7 @@ const favoriteIcon = (): Component => (favorited() ? StarFilled : Star)
 }
 
 .post-title {
+  overflow-wrap: anywhere;
   margin-top: var(--space-12);
   font-size: var(--font-lg);
   font-weight: 700;
@@ -266,24 +237,6 @@ const favoriteIcon = (): Component => (favorited() ? StarFilled : Star)
 
 .stat-chip:hover:not(:disabled) {
   color: var(--color-primary);
-}
-
-.stat-chip:disabled,
-.stat-chip--busy {
-  opacity: 0.65;
-  cursor: default;
-}
-
-.stat-chip--liked,
-.stat-chip--fav.stat-chip--favorited {
-  color: var(--color-primary);
-}
-
-.stat-svg {
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-  color: currentColor;
 }
 
 .stat-ep {

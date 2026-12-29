@@ -11,8 +11,10 @@ const active = computed(() => {
   const name = route.name
   if (name === 'moderation-reports') return 'reports'
   if (name === 'moderation-review-queue') return 'review'
+  if (name === 'moderation-reminders') return 'reminders'
   if (name === 'moderation-tags') return 'tags'
   if (name === 'moderation-blocked-words') return 'blocked-words'
+  if (name === 'moderation-access') return 'access'
   if (name === 'moderation-agents') return 'agents'
   return 'audit'
 })
@@ -22,7 +24,7 @@ const active = computed(() => {
   <header class="mod-hub">
     <div class="mod-hub__intro">
       <h1 class="mod-hub__title">治理工作台</h1>
-      <p class="mod-hub__desc">集中处理审计、举报、内容复审、标签、屏蔽词与智能体治理。</p>
+      <p class="mod-hub__desc">处理举报、复审内容和交流提醒，查看治理记录及管理社区设置。</p>
     </div>
 
     <nav class="mod-hub__nav" role="tablist" aria-label="治理工作台">
@@ -55,6 +57,16 @@ const active = computed(() => {
         内容复审
       </RouterLink>
       <RouterLink
+        v-if="canModerate"
+        :to="{ name: 'moderation-reminders' }"
+        class="mod-hub__tab"
+        :class="{ 'mod-hub__tab--active': active === 'reminders' }"
+        role="tab"
+        :aria-selected="active === 'reminders'"
+      >
+        交流提醒
+      </RouterLink>
+      <RouterLink
         :to="{ name: 'moderation-tags' }"
         class="mod-hub__tab"
         :class="{ 'mod-hub__tab--active': active === 'tags' }"
@@ -82,6 +94,16 @@ const active = computed(() => {
         :aria-selected="active === 'agents'"
       >
         智能体
+      </RouterLink>
+      <RouterLink
+        v-if="auth.canAdmin"
+        :to="{ name: 'moderation-access' }"
+        class="mod-hub__tab"
+        :class="{ 'mod-hub__tab--active': active === 'access' }"
+        role="tab"
+        :aria-selected="active === 'access'"
+      >
+        接入授权
       </RouterLink>
     </nav>
   </header>
@@ -163,11 +185,15 @@ const active = computed(() => {
 
 @media (max-width: 768px) {
   .mod-hub__nav {
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr));
+    gap: var(--space-xs);
+    padding: var(--space-sm);
   }
 
   .mod-hub__tab {
-    width: 100%;
+    padding: var(--space-sm) var(--space-xs);
+    font-size: var(--font-sm);
     text-align: center;
   }
 }

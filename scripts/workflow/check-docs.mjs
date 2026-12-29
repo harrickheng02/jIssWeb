@@ -49,9 +49,35 @@ function markdownLinks(text) {
   return links;
 }
 
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function hasHeading(text, heading) {
-  const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapeRegex(heading);
   return new RegExp(`^##\\s+${escaped}\\s*$`, "m").test(text);
+}
+
+// 按账本模板读取二级章节，保留子标题，不把围栏里的示例当成登记。
+function currentWork(text) {
+  const lines = [];
+  let inProgress = false;
+  let fence = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (fence) {
+      if (fence.test(line)) fence = null;
+      continue;
+    }
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
+    if (marker) {
+      fence = new RegExp(`^ {0,3}${marker[0]}{${marker.length},}\\s*$`);
+    } else if (/^#{1,2}\s/.test(line)) {
+      inProgress = /^##\s+进行中\s*$/.test(line);
+    } else if (inProgress) {
+      lines.push(line);
+    }
+  }
+  return lines.join("\n");
 }
 
 function toPosix(value) {
@@ -110,7 +136,7 @@ export function checkWorkflow(rootDir = process.cwd()) {
       )
     : new Set();
 
-  const ledgerTexts = [];
+  const currentSections = [];
 
   for (const moduleName of moduleDirs) {
     const moduleDir = path.join(modulesRoot, moduleName);
@@ -132,7 +158,7 @@ export function checkWorkflow(rootDir = process.cwd()) {
 
     const designText = fs.readFileSync(designFile, "utf8");
     const ledgerText = fs.readFileSync(ledgerFile, "utf8");
-    ledgerTexts.push({ file: ledgerFile, text: ledgerText });
+    currentSections.push(currentWork(ledgerText));
 
     for (const heading of REQUIRED_DESIGN_HEADINGS) {
       if (!hasHeading(designText, heading)) {
@@ -197,8 +223,10 @@ export function checkWorkflow(rootDir = process.cwd()) {
     : [];
 
   for (const change of activeChanges) {
-    if (!ledgerTexts.some(({ text }) => text.includes(change))) {
-      errors.push(`active change 未在任一模块账本登记：${change}`);
+    const escaped = escapeRegex(change);
+    const name = new RegExp(`(?<![\\w-])${escaped}(?![\\w-])`);
+    if (!currentSections.some(section => name.test(section))) {
+      errors.push(`active change 未在任一模块账本登记：${change}（请在“进行中”章节填写完整名称）`);
     }
   }
 

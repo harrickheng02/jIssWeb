@@ -34,6 +34,12 @@ export async function prepareReview(page, { query }) {
         AuthorSubId:reply.AuthorSubId, Source:'llm', CreatedAtUtc:new Date(), Verdict:'other',
         Status:index === 0 ? 'pending' : 'flagged', Reason:'合成复审样本'}
     })
+    // 模拟分类发生在发表前。移除测试中两条待审回复先前作为普通回复生成的提醒。
+    const moderated = model.forum_replies.distinct('_id', {PostId:post._id, State:'pending_review'})
+    const withheld = model.forum_in_app_notifications.deleteMany({
+      PostId:post._id, Type:'ReplyToPost', ReplyId:{$in:moderated}
+    })
+    if (moderated.length !== 2 || withheld.deletedCount !== 2) throw new Error('Pending notification fixture mismatch')
     const hidden = ${JSON.stringify(unreleased)}
     model.forum_posts.insertOne({_id:hidden, State:'arena_pending', Board:post.Board,
       Title:'合成私有帖', Body:'等待揭露', AuthorSubId:post.AuthorSubId, CreatedAtUtc:new Date(), ViewCount:0})

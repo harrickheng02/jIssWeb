@@ -7,7 +7,7 @@ namespace JIssWeb.Report.Api.Models;
 /// 图灵名人堂（#37）只读聚合使用的轻量 Bson 投影模型。
 /// 与 #36 同范式：源集合含远超投影的字段，统一标记 BsonIgnoreExtraElements 以稳健反序列化；
 /// Accounting 的 arena_aiqi_results 的 _id 为原生 ObjectId，对应 Id 加 BsonRepresentation(ObjectId)。
-/// 源集合（arena_points_events / arena_target_tallies / arena_reveal_jobs）的 _id 为字符串，无需特殊处理。
+/// 源集合（arena_target_tallies / arena_reveal_jobs）的 _id 为字符串，无需特殊处理。
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1812", Justification = "反序列化目标")]
 [BsonIgnoreExtraElements]
@@ -94,26 +94,6 @@ internal sealed class HallTargetTally
     public int Count { get; set; }
     public string Status { get; set; } = "";
     public DateTime UpdatedAtUtc { get; set; }
-}
-
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1812", Justification = "反序列化目标")]
-[BsonIgnoreExtraElements]
-internal sealed class HallPointsEvent
-{
-    [BsonId] public string Id { get; set; } = "";
-    public string UserId { get; set; } = "";
-    public string Type { get; set; } = "";
-    public string TargetUserId { get; set; } = "";
-}
-
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1812", Justification = "反序列化目标")]
-[BsonIgnoreExtraElements]
-internal sealed class HallAiqiResult
-{
-    [BsonId, BsonRepresentation(BsonType.ObjectId)] public string Id { get; set; } = "";
-    public string WeekKey { get; set; } = "";
-    public double Aiqi { get; set; }
-    public int ActiveUsers { get; set; }
 }
 
 internal static class HallCollectionNames

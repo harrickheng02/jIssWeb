@@ -46,7 +46,7 @@ public sealed class HallOfTuringVisibilityTests(HallOfTuringFixture fixture)
             Reply("draft-parent", "draft"), Reply("missing-parent", "gone"),
             Reply("under-review", "ordinary", "pending_review"), Reply("removed-reply", "ordinary", "deleted"),
         });
-        return new ArenaHallOfTuringService(db, new MaskedHunterNameResolver());
+        return new ArenaHallOfTuringService(db);
     }
 
     private Task<ArenaHallOfTuringService> CreateAsync() =>

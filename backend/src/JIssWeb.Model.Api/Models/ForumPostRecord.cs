@@ -5,7 +5,29 @@ namespace JIssWeb.Model.Api.Models;
 
 public class ForumPostRecord
 {
+    // BSON dates have millisecond precision. A second edit in the same
+    // millisecond must still invalidate an older writer's snapshot.
+    internal static DateTime NextEditTime(DateTime? previous)
+    {
+        var now = DateTime.UtcNow;
+        return previous.HasValue && previous.Value.AddMilliseconds(1) > now
+            ? previous.Value.AddMilliseconds(1)
+            : now;
+    }
+
+    internal static string MakeExcerpt(string body, int maxLen = 200)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return "";
+        var t = body.Trim().Replace('\r', ' ').Replace('\n', ' ');
+        while (t.Contains("  ", StringComparison.Ordinal))
+            t = t.Replace("  ", " ", StringComparison.Ordinal);
+        if (t.Length <= maxLen) return t;
+        return t[..maxLen] + "…";
+    }
+
     public string Id { get; set; } = "";
+    [BsonIgnoreIfNull, JsonIgnore]
+    public DiscussionReminderTicket? Reminder { get; set; }
     // Only present between an atomic moderation write and its audit. Never sent to clients.
     [BsonIgnoreIfNull, JsonIgnore]
     public List<string>? PendingReviewCounts { get; set; }
@@ -13,6 +35,10 @@ public class ForumPostRecord
     public string Body { get; set; } = "";
     public string Excerpt { get; set; } = "";
     public string AuthorSubId { get; set; } = "";
+    [BsonIgnoreIfDefault, JsonIgnore]
+    public bool IsInquiry { get; set; }
+    [BsonIgnoreIfNull, JsonIgnore]
+    public DateTime? InquiryPublishedAtUtc { get; set; }
     public string Board { get; set; } = "综合";
     public List<string> Tags { get; set; } = new();
     public bool IsSticky { get; set; }
@@ -26,6 +52,11 @@ public class ForumPostRecord
     public bool IsFeatured { get; set; }
     public DateTime? FeaturedAtUtc { get; set; }
     public string? FeaturedBySub { get; set; }
+    // Only the latest in-flight recount of each kind can publish a new total.
+    [BsonIgnoreIfNull, JsonIgnore]
+    public string? PendingLikeCount { get; set; }
+    [BsonIgnoreIfNull, JsonIgnore]
+    public string? PendingFavoriteCount { get; set; }
     public int LikeCount { get; set; }
     public int FavoriteCount { get; set; }
     public int CommentCount { get; set; }

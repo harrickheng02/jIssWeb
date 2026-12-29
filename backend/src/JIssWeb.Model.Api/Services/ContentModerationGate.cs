@@ -24,6 +24,9 @@ public sealed record ModerationRequest(
 public sealed record ModerationDecision(string State, bool Enqueued, ModerationVerdict? Verdict = null)
 {
     public static readonly ModerationDecision Pass = new(ForumContentStates.Published, false);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DiscussionReminderTicket? Reminder { get; init; }
 }
 
 /// <summary>已判定的编辑。仅在内容条件写入成功后提交队列，失败由调用方处理。</summary>
@@ -37,6 +40,20 @@ public sealed class PreparedModeration(ModerationDecision decision, Func<Cancell
         await enqueue(ct);
         Decision = Decision with { Enqueued = true };
     }
+
+    internal async Task<bool> TryEnqueueAsync(ILogger logger)
+    {
+        try
+        {
+            await EnqueueAsync();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Moderation queue write failed after content update ({ErrorType})", ex.GetType().Name);
+            return false;
+        }
+    }
 }
 
 public interface IContentModerationGate
@@ -48,7 +65,7 @@ public interface IContentModerationGate
 }
 
 /// <summary>
-/// AI 版主阶段一内容门禁：开关 → 日上限 → 分类（带超时）→ 三档处置 → 入队。
+/// AI 版主共用一次分类和日调用额度，公开复审与私下提醒分别处理。
 /// 判定异常和超时按 Pass 放行。直接发布保留原有的入队失败放行策略。
 /// </summary>
 public sealed class ContentModerationGate : IContentModerationGate
@@ -86,7 +103,8 @@ public sealed class ContentModerationGate : IContentModerationGate
         }
         catch (Exception ex)
         {
-            return FailOpen(request, ex);
+            var fallback = FailOpen(request, ex);
+            return prepared.Decision.Reminder is { } ticket ? fallback with { Reminder = ticket } : fallback;
         }
     }
 
@@ -105,13 +123,14 @@ public sealed class ContentModerationGate : IContentModerationGate
             var verdict = await ClassifyWithTimeoutAsync(request, ct);
             if (verdict is null) return new(ModerationDecision.Pass);
 
-            PreparedModeration Deferred(string state, string status, string source = ForumModerationSources.Llm) =>
+            PreparedModeration Deferred(string state, string status) =>
                 request.PrivatePreview
                     ? new(new ModerationDecision(state, false, verdict))
                     : new(new ModerationDecision(state, false, verdict),
-                        token => EnqueueAsync(request, verdict, status, token, source));
+                        token => EnqueueAsync(request, verdict, status, token, ForumModerationSources.Llm));
 
-            if (verdict.IsViolation)
+            var mild = ForumModerationVerdicts.IsReminder(verdict.Verdict);
+            if (!mild && verdict.IsViolation)
             {
                 var autoHide = verdict.Confidence >= _options.AutoHideConfidence
                                && _options.AutoHideVerdicts.Contains(verdict.Verdict, StringComparer.OrdinalIgnoreCase);
@@ -123,11 +142,33 @@ public sealed class ContentModerationGate : IContentModerationGate
                     return Deferred(ForumContentStates.Published, ForumModerationQueueStatuses.Flagged);
             }
 
-            // LLM 未命中时用零成本哈希兜底：同作者窗口内重复内容只标记、不隐藏。
-            if (!request.PrivatePreview && _duplicates is not null && await _duplicates.DetectAndRecordAsync(request, ct))
-                return Deferred(ForumContentStates.Published, ForumModerationQueueStatuses.Flagged, ForumModerationSources.Duplicate);
+            var published = mild ? ModerationDecision.Pass : new ModerationDecision(ForumContentStates.Published, false, verdict);
+            if (request.PrivatePreview) return new(published);
+            if (mild && _options.CanRemind && verdict.Confidence is >= 0 and <= 1
+                && verdict.Confidence >= _options.ReminderConfidence)
+                published = published with
+                {
+                    Reminder = new DiscussionReminderTicket { Kind = verdict.Verdict, Confidence = verdict.Confidence },
+                };
 
-            return new(new ModerationDecision(ForumContentStates.Published, false, verdict));
+            // Same-author duplicate checks are independent of the private classification.
+            // Only the local finding may be sent to the ordinary review queue.
+            if (_duplicates != null)
+            {
+                try
+                {
+                    if (await _duplicates.DetectAndRecordAsync(request, ct))
+                        return new(published, token => EnqueueAsync(request,
+                            new ModerationVerdict(ForumModerationSources.Duplicate, 1, null),
+                            ForumModerationQueueStatuses.Flagged, token, ForumModerationSources.Duplicate));
+                }
+                catch (Exception ex) when (published.Reminder != null && !ct.IsCancellationRequested)
+                {
+                    _logger.LogWarning("Duplicate detection unavailable ({ErrorType})", ex.GetType().Name);
+                }
+            }
+
+            return new(published);
         }
         catch (Exception ex)
         {
@@ -140,7 +181,7 @@ public sealed class ContentModerationGate : IContentModerationGate
         if (request.PrivatePreview)
             _logger.LogWarning("Private preview moderation failed ({ErrorType}); fail-open.", ex.GetType().Name);
         else
-            _logger.LogWarning(ex, "Content moderation gate failed for {TargetType}/{TargetId}; fail-open.", request.TargetType, request.TargetId);
+            _logger.LogWarning("Content moderation gate failed for {TargetType} ({ErrorType})", request.TargetType, ex.GetType().Name);
         return ModerationDecision.Pass;
     }
 
@@ -150,7 +191,11 @@ public sealed class ContentModerationGate : IContentModerationGate
         cts.CancelAfter(Math.Max(1, _options.TimeoutMs));
         try
         {
-            return await _moderator.ClassifyAsync(request.Title, request.Body, cts.Token);
+            // Enforce the deadline even if a provider ignores its cancellation token.
+            var task = _moderator.ClassifyAsync(request.Title, request.Body, cts.Token);
+            var result = await task.WaitAsync(cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            return result;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -193,18 +238,22 @@ public sealed class ContentModerationGate : IContentModerationGate
     {
         if (_options.DailyLlmCallCap <= 0) return true;
 
-        var day = DateTime.UtcNow.ToString("yyyy-MM-dd");
-        var filter = Builders<ForumModerationDailyCallRecord>.Filter.Eq(x => x.Day, day);
-        var existing = await _dailyCalls.Find(filter).FirstOrDefaultAsync(ct);
-        if (existing is not null && existing.Count >= _options.DailyLlmCallCap) return false;
-
-        await _dailyCalls.UpdateOneAsync(
-            filter,
-            Builders<ForumModerationDailyCallRecord>.Update
-                .Inc(x => x.Count, 1)
-                .SetOnInsert(x => x.Id, ObjectId.GenerateNewId().ToString()),
-            new UpdateOptions { IsUpsert = true },
+        var day = DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var cap = _options.DailyLlmCallCap;
+        // 在同一次原子更新中读取旧值、领取名额。降低配置上限也不能把已有次数调小。
+        var used = new BsonDocument("$ifNull", new BsonArray { "$Count", 0 });
+        var next = new BsonDocument("$cond", new BsonArray
+        {
+            new BsonDocument("$lt", new BsonArray { used, cap }),
+            new BsonDocument("$add", new BsonArray { used, 1 }), used,
+        });
+        var update = Builders<ForumModerationDailyCallRecord>.Update.Pipeline(new[]
+        {
+            new BsonDocument("$set", new BsonDocument("Count", next)),
+        });
+        var before = await _dailyCalls.FindOneAndUpdateAsync(d => d.Day == day, update,
+            new FindOneAndUpdateOptions<ForumModerationDailyCallRecord> { IsUpsert = true, ReturnDocument = ReturnDocument.Before },
             ct);
-        return true;
+        return before is null || before.Count < cap;
     }
 }

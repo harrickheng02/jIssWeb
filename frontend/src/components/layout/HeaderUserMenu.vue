@@ -122,12 +122,19 @@ function goArenaDashboard() {
           <el-avatar :size="48">{{ avatarText }}</el-avatar>
           <div class="user-pop-meta">
             <div class="user-pop-name">{{ displayName }}</div>
-            <div class="user-pop-desc">社区统计与积分即将推出</div>
           </div>
         </div>
         <el-divider class="user-pop-divider" />
         <router-link class="user-pop-row" to="/me" @click="closeMenu">
           <span>个人中心</span>
+          <el-icon class="user-pop-row-icon"><ArrowRight /></el-icon>
+        </router-link>
+        <router-link class="user-pop-row" to="/me/points" @click="closeMenu">
+          <span>侦探积分</span>
+          <el-icon class="user-pop-row-icon"><ArrowRight /></el-icon>
+        </router-link>
+        <router-link class="user-pop-row" to="/skills" @click="closeMenu">
+          <span>技能商店</span>
           <el-icon class="user-pop-row-icon"><ArrowRight /></el-icon>
         </router-link>
         <button v-if="canModerate" type="button" class="user-pop-row" @click="goModeration">
@@ -215,11 +222,9 @@ function goArenaDashboard() {
   white-space: nowrap;
 }
 
-.user-pop-desc {
-  margin-top: var(--space-xs);
-  font-size: var(--font-xs);
-  color: var(--text-secondary);
-  line-height: var(--line-height);
+.user-pop {
+  max-height: calc(100dvh - 4 * var(--space-xl));
+  overflow-y: auto;
 }
 
 .user-pop-divider {

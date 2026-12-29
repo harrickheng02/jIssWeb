@@ -27,6 +27,8 @@ public class ForumDraftsController : ControllerBase
     private readonly IForumBlockedWordFilter _blockedWords;
     private readonly IForumPostRateLimitService _postRateLimit;
     private readonly IForumBehaviorSignalService _behaviorSignals;
+    private readonly ILogger<ForumDraftsController> _logger;
+    private readonly DiscussionReminderDelivery _reminders;
     private readonly IContentModerationGate _moderation;
 
     public ForumDraftsController(
@@ -37,6 +39,8 @@ public class ForumDraftsController : ControllerBase
         IForumBlockedWordFilter blockedWords,
         IForumPostRateLimitService postRateLimit,
         IForumBehaviorSignalService behaviorSignals,
+        ILogger<ForumDraftsController> logger,
+        DiscussionReminderDelivery reminders,
         IContentModerationGate moderation)
     {
         var db = mongoClient.GetDatabase(mongoOptions.Value.DatabaseName);
@@ -47,6 +51,8 @@ public class ForumDraftsController : ControllerBase
         _blockedWords = blockedWords;
         _postRateLimit = postRateLimit;
         _behaviorSignals = behaviorSignals;
+        _logger = logger;
+        _reminders = reminders;
         _moderation = moderation;
     }
 
@@ -84,6 +90,12 @@ public class ForumDraftsController : ControllerBase
         return Ok(ApiResult<PublishDraftResultDto>.Ok(new PublishDraftResultDto { Id = doc.Id, State = "draft" }));
     }
 
+    // Publish, edit and delete must agree on the same draft seen before validation.
+    private static FilterDefinition<ForumPostRecord> OriginalDraft(ForumPostRecord draft) =>
+        Builders<ForumPostRecord>.Filter.Where(x => x.Id == draft.Id && x.AuthorSubId == draft.AuthorSubId
+            && x.State == ForumContentStates.Draft && x.UpdatedAtUtc == draft.UpdatedAtUtc
+            && x.Board == draft.Board && x.Title == draft.Title && x.Body == draft.Body);
+
     // PUT api/forum/posts/drafts/{draftId}
     [HttpPut("{draftId}")]
     [BlockForumMuted]
@@ -104,7 +116,7 @@ public class ForumDraftsController : ControllerBase
         if (request.Title is not null && string.IsNullOrWhiteSpace(request.Title.Trim()))
             return BadRequest(ApiResult<PostDetailDto>.Fail("标题不能为空", "INVALID_INPUT"));
 
-        var update = Builders<ForumPostRecord>.Update.Set(x => x.UpdatedAtUtc, DateTime.UtcNow);
+        var update = Builders<ForumPostRecord>.Update.Set(x => x.UpdatedAtUtc, ForumPostRecord.NextEditTime(draft.UpdatedAtUtc));
         if (request.Title is not null) update = update.Set(x => x.Title, request.Title.Trim());
         if (request.Body is not null)
         {
@@ -117,10 +129,11 @@ public class ForumDraftsController : ControllerBase
             if (resolved is not null) update = update.Set(x => x.Board, resolved);
         }
         if (tagsResult.Tags is not null) update = update.Set(x => x.Tags, tagsResult.Tags);
-        await _posts.UpdateOneAsync(x => x.Id == draftId, update);
-
-        var updated = await _posts.Find(x => x.Id == draftId).FirstOrDefaultAsync();
-        var names = await _authorNames.ResolveAsync(new[] { updated!.AuthorSubId });
+        var updated = await _posts.FindOneAndUpdateAsync(OriginalDraft(draft), update,
+            new FindOneAndUpdateOptions<ForumPostRecord> { ReturnDocument = ReturnDocument.After });
+        if (updated is null)
+            return Conflict(ApiResult<PostDetailDto>.Fail("草稿已变更，请刷新后核对", "CONTENT_CHANGED"));
+        var names = await _authorNames.ResolveAsync(new[] { updated.AuthorSubId });
         return Ok(ApiResult<PostDetailDto>.Ok(ForumDtoMapping.MapDetail(updated, names)));
     }
 
@@ -136,7 +149,8 @@ public class ForumDraftsController : ControllerBase
         if (!string.Equals(draft.AuthorSubId, sub, StringComparison.Ordinal))
             return StatusCode(StatusCodes.Status403Forbidden, ApiResult<object>.Fail("无权操作", "FORBIDDEN"));
 
-        await _posts.DeleteOneAsync(x => x.Id == draftId);
+        if ((await _posts.DeleteOneAsync(OriginalDraft(draft))).DeletedCount == 0)
+            return Conflict(ApiResult<object>.Fail("草稿已变更，请刷新后核对", "CONTENT_CHANGED"));
         return Ok(ApiResult<object>.Ok(new object()));
     }
 
@@ -180,8 +194,9 @@ public class ForumDraftsController : ControllerBase
                 ApiResult<PublishDraftResultDto>.Fail("请勿重复提交相同内容", "DUPLICATE_CONTENT_REJECTED"));
 
         // AI 版主阶段一：草稿发布等同于首次公开，判定在限流之后、落库之前。
-        var moderation = await _moderation.EvaluateAsync(new ModerationRequest(
+        var prepared = await _moderation.PrepareEditAsync(new ModerationRequest(
             "post", draft.Id, draft.Id, boardTitle, sub, draft.Title, draft.Body));
+        var moderation = prepared.Decision;
         var publishUpdate = Builders<ForumPostRecord>.Update
             .Set(x => x.State, moderation.State)
             .Set(x => x.Board, boardTitle);
@@ -189,7 +204,24 @@ public class ForumDraftsController : ControllerBase
             publishUpdate = publishUpdate
                 .Set(x => x.ModerationFlag, moderation.Verdict.Verdict)
                 .Set(x => x.ModerationConfidence, moderation.Verdict.Confidence);
-        await _posts.UpdateOneAsync(x => x.Id == draftId, publishUpdate);
+        if (moderation.Reminder is not null)
+            publishUpdate = publishUpdate.Set(x => x.Reminder, moderation.Reminder);
+        if ((await _posts.UpdateOneAsync(OriginalDraft(draft), publishUpdate)).MatchedCount == 0)
+            return Conflict(ApiResult<PublishDraftResultDto>.Fail("草稿已变更，请刷新后核对", "CONTENT_CHANGED"));
+
+        // A losing publish must not enqueue the draft. Keep fail-open limited to this exact version.
+        if (!await prepared.TryEnqueueAsync(_logger) && moderation.Reminder is null)
+        {
+            var restored = await _posts.UpdateOneAsync(x => x.Id == draftId && x.AuthorSubId == sub
+                && x.State == moderation.State && x.UpdatedAtUtc == draft.UpdatedAtUtc,
+                Builders<ForumPostRecord>.Update.Set(x => x.State, ForumContentStates.Published)
+                    .Set(x => x.ModerationFlag, draft.ModerationFlag)
+                    .Set(x => x.ModerationConfidence, draft.ModerationConfidence));
+            if (restored.MatchedCount == 0)
+                return Conflict(ApiResult<PublishDraftResultDto>.Fail("帖子已变更，请刷新后核对", "CONTENT_CHANGED"));
+            moderation = ModerationDecision.Pass;
+        }
+        await _reminders.TryDeliverAsync(moderation.Reminder, draftId);
 
         // Tags UseCount +1 for published tags in registry
         if (draft.Tags?.Count > 0)

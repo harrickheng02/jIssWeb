@@ -239,7 +239,10 @@ onMounted(() => {
       <section class="center-panel">
         <div ref="feedHead" tabindex="-1" class="feed-head">
           <div class="feed-title">
-            <h1>社区首页</h1>
+            <div class="feed-heading">
+              <h1>社区首页</h1>
+              <RouterLink class="weekly-link" to="/arena/weekly">图灵场周报</RouterLink>
+            </div>
             <p v-if="searchQuery">搜索结果按发布时间排序</p>
             <p v-else-if="activeFilter === 'trending'">综合近期互动和发布时间排序</p>
             <p v-else>先看内容，再决定互动。</p>
@@ -474,6 +477,25 @@ onMounted(() => {
   justify-content: space-between;
   align-items: flex-end;
   gap: var(--space-md);
+}
+
+.feed-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-12);
+}
+
+.weekly-link {
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+.weekly-link:hover, .weekly-link:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
 }
 
 .feed-title h1 {

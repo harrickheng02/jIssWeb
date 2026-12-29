@@ -48,6 +48,16 @@ public static class ArenaRevealSchedule
         return ArenaWeekKeys.For(targetOffset);
     }
 
+    /// <summary>从下一次周五触发点推算出已经到期的周，最早一周优先，避免启动时提前揭露。</summary>
+    public static IReadOnlyList<string> DueWeeks(DateTimeOffset nowUtc, int revealHourLocal, string timeZoneId, int count)
+    {
+        var nextRun = ComputeNextRunUtc(nowUtc, revealHourLocal, timeZoneId);
+        // 最近的触发点是下一次触发前一周，结算的是该触发点的上一自然周。
+        return Enumerable.Range(0, count)
+            .Select(i => WeekKeyForLocalDate(nextRun, -7 * (count - i + 1), timeZoneId))
+            .ToArray();
+    }
+
     /// <summary>揭露目标周键（上一自然周）。</summary>
     public static string ComputeRevealWeekKey(DateTimeOffset nowUtc, string timeZoneId)
         => WeekKeyForLocalDate(nowUtc, -7, timeZoneId);

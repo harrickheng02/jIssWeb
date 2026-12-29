@@ -10,6 +10,7 @@ using StackExchange.Redis;
 
 namespace JIssWeb.Model.Api.Tests;
 
+[Collection("Isolated timing")]
 public class ForumSearchRateLimitTests : IAsyncLifetime
 {
     private MongoDbRunner? _mongoRunner;

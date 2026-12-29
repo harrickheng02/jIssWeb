@@ -1,3 +1,5 @@
+using MongoDB.Bson.Serialization.Attributes;
+
 namespace JIssWeb.Accounting.Api.Models;
 
 /// <summary>
@@ -15,6 +17,7 @@ public class ArenaSourceEventRecord
     public string TargetUserId { get; set; } = "";
     public string AccusationId { get; set; } = "";
     public string WeekId { get; set; } = "";
+    [BsonElement("OccurredAt")]
     public DateTime OccurredAtUtc { get; set; }
     public bool NotifyEligible { get; set; }
 }

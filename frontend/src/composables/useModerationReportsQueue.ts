@@ -11,10 +11,11 @@ import {
   type ForumReportModStatus,
   type ModSanctionDurationPreset,
 } from '@/api/clients'
+import { forumScopeKey } from '@/utils/forumScope'
 import { useAuthStore } from '@/stores/auth'
 import { forumAuthorLabel } from '@/utils/forumPostDisplay'
 import { ElMessage } from 'element-plus'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, reactive, ref, watch } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 
 type ReportPreviewIdle = {
@@ -48,7 +49,7 @@ export function useModerationReportsQueue() {
   const page = ref(1)
   const pageSize = ref(20)
   const statusFilter = ref<string>('pending')
-  const busyId = ref<string | null>(null)
+  const busyIds = reactive(new Set<string>())
   const exportBusyId = ref<string | null>(null)
 
   let listRequestId = 0
@@ -72,6 +73,18 @@ export function useModerationReportsQueue() {
   ]
 
   const canModerate = computed(() => auth.canModerate)
+  const owner = auth.sub
+  let disposed = false
+  const scope = computed(() => forumScopeKey(auth))
+  let scopeVersion = 0
+
+  function captureScope() {
+    const session = auth.sessionVersion
+    const grant = scope.value
+    const version = scopeVersion
+    return () => !disposed && canModerate.value && auth.sub === owner && auth.isCurrentSession(session)
+      && grant === scope.value && version === scopeVersion
+  }
 
   function formatUtc(iso: string) {
     const d = new Date(iso)
@@ -107,11 +120,13 @@ export function useModerationReportsQueue() {
 
   async function loadContextPreview(row: ForumReportQueueItem) {
     const id = row.id
+    const currentScope = captureScope()
+    if (!currentScope()) return
     const requestId = listRequestId
     previewByReportId.value = { ...previewByReportId.value, [id]: { loading: true } }
     try {
       const postRes = await getForumPost(row.postId)
-      if (requestId !== listRequestId) return
+      if (requestId !== listRequestId || !currentScope()) return
       if (!postRes.success || !postRes.data) {
         previewByReportId.value = {
           ...previewByReportId.value,
@@ -129,7 +144,7 @@ export function useModerationReportsQueue() {
           : row.targetAuthorDisplayName?.trim()
       if (row.targetType === 'reply') {
         const modReply = await getModForumReply(row.targetId)
-        if (requestId !== listRequestId) return
+        if (requestId !== listRequestId || !currentScope()) return
         if (modReply.success && modReply.data?.id === row.targetId && modReply.data.postId === row.postId) {
           replyState = modReply.data.state
           replySnippet = clipText(modReply.data.body, 420)
@@ -154,7 +169,7 @@ export function useModerationReportsQueue() {
         },
       }
     } catch {
-      if (requestId !== listRequestId) return
+      if (requestId !== listRequestId || !currentScope()) return
       previewByReportId.value = {
         ...previewByReportId.value,
         [id]: { loading: false, unavailable: '加载上下文失败，请稍后重试。' },
@@ -163,6 +178,8 @@ export function useModerationReportsQueue() {
   }
 
   async function load() {
+    const currentScope = captureScope()
+    if (!currentScope()) return
     const requestId = ++listRequestId
     loading.value = true
     previewByReportId.value = {}
@@ -174,7 +191,7 @@ export function useModerationReportsQueue() {
         pageSize.value,
         statusFilter.value || undefined,
       )
-      if (requestId !== listRequestId) return
+      if (requestId !== listRequestId || !currentScope()) return
       if (!res.success || !res.data) {
         expandedReportId.value = null
         ElMessage.error(res.message ?? '加载失败')
@@ -240,20 +257,39 @@ export function useModerationReportsQueue() {
     return '已设为已处置'
   }
 
-  async function applyStatus(row: ForumReportQueueItem, next: ForumReportModStatus) {
-    if (row.status === next) return
-    busyId.value = row.id
+  async function saveDecision(row: ForumReportQueueItem, next?: ForumReportModStatus) {
+    const currentScope = captureScope()
+    if (!currentScope() || loading.value || busyIds.has(row.id)) return
+    if (!row.updatedAtUtc?.trim()) {
+      ElMessage.error('举报更新时间缺失，请刷新后重试')
+      return
+    }
+    busyIds.add(row.id)
     try {
-      const res = await patchModerationForumReportStatus(row.id, next)
-      if (!res.success) {
+      const res = next
+        ? await patchModerationForumReportStatus(row.id, next, row.updatedAtUtc)
+        : await postModReportAcknowledge(row.id, row.updatedAtUtc)
+      if (!currentScope()) return
+      if (res.success) {
+        ElMessage.success(next ? statusSuccessLabel(next) : '已标记受理')
+      } else if (res.code === 'REPORT_CHANGED' || res.code === 'REPORT_NOT_PENDING' || res.code === 'NOT_FOUND') {
+        ElMessage.error('举报状态已变更，正在刷新列表，请核对后再操作')
+      } else {
         ElMessage.error(res.message ?? '操作失败')
         return
       }
-      ElMessage.success(statusSuccessLabel(next))
       await load()
     } finally {
-      busyId.value = null
+      if (currentScope()) busyIds.delete(row.id)
     }
+  }
+
+  function applyStatus(row: ForumReportQueueItem, next: ForumReportModStatus) {
+    if (row.status !== next) return saveDecision(row, next)
+  }
+
+  function acknowledgeReport(row: ForumReportQueueItem) {
+    if (row.status === 'pending' && !row.acknowledgedAtUtc) return saveDecision(row)
   }
 
   function isClosedReport(row: ForumReportQueueItem) {
@@ -268,39 +304,28 @@ export function useModerationReportsQueue() {
   }
 
   async function exportReportEvidence(row: ForumReportQueueItem) {
-    if (!isClosedReport(row)) return
+    const currentScope = captureScope()
+    if (!currentScope() || !isClosedReport(row) || exportBusyId.value) return
     exportBusyId.value = row.id
     try {
       const res = await downloadModReportEvidence(row.id)
+      if (!currentScope()) return
       if (!res.success || !res.data) {
         ElMessage.error(exportEvidenceErrorMessage(res.code, res.message))
         return
       }
       const url = URL.createObjectURL(res.data)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = `report-${row.id}-evidence.zip`
-      anchor.click()
-      URL.revokeObjectURL(url)
-      ElMessage.success('证据包已开始下载')
-    } finally {
-      exportBusyId.value = null
-    }
-  }
-
-  async function acknowledgeReport(row: ForumReportQueueItem) {
-    if (row.status !== 'pending' || row.acknowledgedAtUtc) return
-    busyId.value = row.id
-    try {
-      const res = await postModReportAcknowledge(row.id)
-      if (!res.success) {
-        ElMessage.error(res.message ?? '操作失败')
-        return
+      try {
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = `report-${row.id}-evidence.zip`
+        anchor.click()
+        ElMessage.success('证据包已开始下载')
+      } finally {
+        URL.revokeObjectURL(url)
       }
-      ElMessage.success('已标记受理')
-      await load()
     } finally {
-      busyId.value = null
+      if (currentScope()) exportBusyId.value = null
     }
   }
 
@@ -368,6 +393,8 @@ export function useModerationReportsQueue() {
   )
 
   async function submitSanction() {
+    const currentScope = captureScope()
+    if (!currentScope()) return
     const row = sanctionTargetRow.value
     if (!row || !sanctionReason.value.trim()) return
     if (!targetAuthorSubForRow(row)) {
@@ -382,6 +409,7 @@ export function useModerationReportsQueue() {
         reason: sanctionReason.value.trim(),
         durationPreset: sanctionType.value === 'mute' ? sanctionDuration.value : undefined,
       })
+      if (!currentScope()) return
       if (!res.success) {
         ElMessage.error(res.message ?? '操作失败')
         return
@@ -389,16 +417,18 @@ export function useModerationReportsQueue() {
       ElMessage.success(sanctionType.value === 'warning' ? '已发出警告' : '已禁言')
       closeSanctionDialog()
     } finally {
-      sanctionBusy.value = false
+      if (currentScope()) sanctionBusy.value = false
     }
   }
 
   function reportContextForRow(row: ForumReportQueueItem) {
+    const currentScope = captureScope()
     const { id: reportId, postId } = row
     return {
       reportId,
       replyState: reportPreviewIdle(reportId)?.replyState,
       onPostUpdated(patch: Partial<ForumPostDetail>) {
+        if (!currentScope()) return
         const updates = confirmedByPostId.value
         updates.set(postId, { ...updates.get(postId), ...patch })
       },
@@ -416,6 +446,28 @@ export function useModerationReportsQueue() {
     void load()
   }, { flush: 'sync' })
 
+  watch([() => auth.sessionVersion, canModerate, scope], () => {
+    scopeVersion++
+    exportBusyId.value = null
+    sanctionBusy.value = false
+    listRequestId++
+    items.value = []
+    totalCount.value = 0
+    expandedReportId.value = null
+    previewByReportId.value = {}
+    confirmedByPostId.value.clear()
+    busyIds.clear()
+    sanctionDialogOpen.value = false
+    sanctionTargetRow.value = null
+    sanctionReason.value = ''
+    void load()
+  })
+
+  onScopeDispose(() => {
+    disposed = true
+    listRequestId++
+  })
+
   onMounted(() => {
     void load()
   })
@@ -429,7 +481,7 @@ export function useModerationReportsQueue() {
     page,
     pageSize,
     statusFilter,
-    busyId,
+    busyIds,
     exportBusyId,
     expandedReportId,
     previewByReportId,

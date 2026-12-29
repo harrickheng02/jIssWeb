@@ -83,7 +83,9 @@ public sealed class ArenaContentModerationTests
         };
         var svc = CreateSkillEffects(gate);
 
-        var postId = await svc.PublicInquiryAsync("caller-1", "target-1", "你是不是 AI？加我微信");
+        await Db().GetCollection<SkillInventoryRecord>("user_skill_inventory").InsertOneAsync(
+            new SkillInventoryRecord { UserId = "caller-1", SkillId = "public_inquiry" });
+        var postId = (await svc.PublicInquiryAsync("caller-1", "target-1", "你是不是 AI？加我微信"))!.PostId;
 
         Assert.Equal(1, gate.Calls);
         var post = await Db().GetCollection<ForumPostRecord>(ForumMongoSetup.PostsCollectionName)
@@ -102,7 +104,9 @@ public sealed class ArenaContentModerationTests
         await _fx.ClearAsync();
         var svc = CreateSkillEffects(new ThrowingModerationGate());
 
-        var postId = await svc.PublicInquiryAsync("caller-2", "target-2", "正常质询内容");
+        await Db().GetCollection<SkillInventoryRecord>("user_skill_inventory").InsertOneAsync(
+            new SkillInventoryRecord { UserId = "caller-2", SkillId = "public_inquiry" });
+        var postId = (await svc.PublicInquiryAsync("caller-2", "target-2", "正常质询内容"))!.PostId;
 
         var post = await Db().GetCollection<ForumPostRecord>(ForumMongoSetup.PostsCollectionName)
             .Find(x => x.Id == postId).FirstOrDefaultAsync();
@@ -137,6 +141,7 @@ public sealed class ArenaContentModerationTests
     [Theory]
     [InlineData(ForumModerationVerdicts.Spam, 0.95, true)]
     [InlineData(ForumModerationVerdicts.Spam, 0.72, false)]
+    [InlineData("personal_attack", 0.99, false)]
     [InlineData(ForumModerationVerdicts.Ok, 0.0, false)]
     public async Task Private_confession_is_classified_without_queue_or_duplicate_records(
         string verdict, double confidence, bool useTemplate)
@@ -162,7 +167,7 @@ public sealed class ArenaContentModerationTests
         var client = _fx.GetClient();
         var mongo = new OptionsStub<MongoSettings>(new MongoSettings { DatabaseName = _fx.DatabaseName });
         var options = new OptionsStub<ForumContentModerationOptions>(
-            new ForumContentModerationOptions { Enabled = true, DailyLlmCallCap = 0 });
+            new ForumContentModerationOptions { Enabled = true, RemindersEnabled = true, DailyLlmCallCap = 0 });
         var detector = new DuplicateContentDetector(client, mongo, options, NullLogger<DuplicateContentDetector>.Instance);
         var gate = new ContentModerationGate(client, mongo, moderator.Object, options,
             NullLogger<ContentModerationGate>.Instance, detector);
@@ -176,6 +181,8 @@ public sealed class ArenaContentModerationTests
         Assert.Equal("published", post.State);
         Assert.Equal(useTemplate ? ArenaConfessionTemplate.StaticBody(target) : generated, post.Body);
         Assert.Empty(await queue.Find(FilterDefinition<ForumModerationQueueRecord>.Empty).ToListAsync());
+        Assert.False(await db.GetCollection<InAppNotificationRecord>(ForumMongoSetup.NotificationsCollectionName)
+            .Find(n => n.Type == "DiscussionReminder").AnyAsync());
         Assert.Empty(await hashes.Find(FilterDefinition<ForumContentHashRecord>.Empty).ToListAsync());
     }
 

@@ -2,6 +2,7 @@ using JIssWeb.Accounting.Api.Mongo;
 using JIssWeb.Accounting.Api.Models;
 using JIssWeb.Accounting.Api.Services;
 using Microsoft.Extensions.Logging.Abstractions;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Xunit;
 
@@ -37,6 +38,36 @@ public class ArenaPointsDecayTests(AccountingIntegrationFixture fx)
 
         Assert.Equal(90, await BalanceOfAsync("u1"));
         Assert.Equal(1, await DecayTxCountAsync("u1"));
+        var raw = fx.GetDatabase().GetCollection<BsonDocument>(AccountingMongoSetup.LedgerCollectionName);
+        Assert.True((await raw.Find(_ => true).SingleAsync()).GetValue("UpdatedAtUtc", BsonNull.Value).IsBsonDateTime);
+    }
+
+    [Theory]
+    [InlineData(100, 63)]
+    [InlineData(31, 0)]
+    [InlineData(30, 0)]
+    public async Task Monthly_decay_cannot_overwrite_a_purchase_between_scan_and_update(int initial, int expected)
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        await db.GetCollection<UserPointsLedgerRecord>(AccountingMongoSetup.LedgerCollectionName)
+            .InsertOneAsync(new UserPointsLedgerRecord { UserId = "buyer", Balance = initial });
+
+        await fx.BeforeFirstLedgerWriteAsync(
+            batch => new ArenaPointsDecayService(batch, NullLogger<ArenaPointsDecayService>.Instance)
+                .RunMonthAsync("2026-11", default),
+            async () => Assert.True((await new ArenaSkillService(db).PurchaseAsync("buyer", "behavior_scan")).Success));
+
+        Assert.Equal(expected, await BalanceOfAsync("buyer"));
+        var afterPurchase = initial - 30;
+        Assert.Equal(afterPurchase == 0 ? 0 : 1, await DecayTxCountAsync("buyer"));
+        if (afterPurchase > 0)
+        {
+            var tx = await db.GetCollection<UserPointsTransactionRecord>(AccountingMongoSetup.TransactionsCollectionName)
+                .Find(t => t.Type == "monthly_decay").SingleAsync();
+            Assert.Equal(expected - afterPurchase, tx.Delta);
+            Assert.Equal(expected, tx.BalanceAfter);
+        }
     }
 
     [Fact]

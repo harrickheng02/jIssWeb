@@ -3,6 +3,7 @@ namespace JIssWeb.Common.Security;
 /// <summary>JWT claim for human vs authorized agent accounts (see openspec agent-account-protocol / token-identity-consistency).</summary>
 public static class AccountTypeClaim
 {
+    public const string HumanPolicy = "HumanAccount";
     public const string Name = "accountType";
 
     public const string Human = "human";

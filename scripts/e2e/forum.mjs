@@ -2,6 +2,18 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { readFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { chromium, expect as assertion } from 'playwright/test'
+import {
+  report, checkConcurrentModeration, checkReportIsolation, checkReportNotification, checkReportHistory,
+  checkLostReportReceipt,
+} from './reports.mjs'
+import { checkPendingReply, checkPersonalFavorites, checkPersonalIsolation } from './personal.mjs'
+import { checkReviewedNotification, checkNotificationCategories } from './notifications.mjs'
+import { checkInboxHistory } from './inquiries.mjs'
+import { answerInquiry, checkPostAuthor, seedPoints, useSkills } from './skills.mjs'
+import { checkReaderSeason, queueLateResult, seedSeasonHistory } from './seasons.mjs'
+import { checkExternalAccess } from './access.mjs'
+import { checkReminders } from './reminders.mjs'
+import { checkSeasonRecovery } from './settlement.mjs'
 import { withStack } from './stack.mjs'
 import { prepareReview, reviewReplies } from './review.mjs'
 
@@ -125,10 +137,14 @@ async function register(page, { base, verification }, address = email) {
   console.log('PASS registration, console email verification and BFF session')
 }
 
-async function login(page, base) {
+async function login(page, base, address = email) {
   await page.goto(base + '/auth')
+  await submitLogin(page, address)
+}
+
+async function submitLogin(page, address) {
   const form = page.getByRole('tabpanel', { name: '登录' })
-  await form.getByPlaceholder('请输入邮箱').fill(email)
+  await form.getByPlaceholder('请输入邮箱').fill(address)
   await form.getByPlaceholder('请输入密码').fill(password)
   await button(form, '登录').click()
   await expect(page.getByTitle('账号菜单')).toBeVisible()
@@ -225,30 +241,7 @@ async function verifyDraftIsolation(page, editor, base) {
   console.log('PASS cross-tab editor reset and reader has no author drafts')
 }
 
-async function report(page) {
-  await page.locator('.post-title').click()
-  await button(page, '举报帖子').click()
-  const dialog = page.getByRole('dialog', { name: '举报', exact: true })
-  await dialog.locator('textarea').fill('隔离测试工单')
-  await button(dialog, '提交').click()
-  await expect(page.getByText('已提交举报，感谢你的反馈')).toBeVisible()
-  await expect(dialog).toBeHidden()
-  await button(page, '举报帖子').click()
-  await dialog.locator('textarea').fill('保留这段举报原因')
-  const [duplicate] = await Promise.all([
-    page.waitForResponse(res => new URL(res.url()).pathname === '/api/forum/reports' && res.request().method() === 'POST'),
-    button(dialog, '提交').click(),
-  ])
-  expect(duplicate.status()).toBe(409)
-  expect((await duplicate.json()).code).toBe('DUPLICATE_PENDING_REPORT')
-  await expect(page.getByText('待处理举报已存在', { exact: true })).toBeVisible()
-  await expect(dialog.locator('textarea')).toHaveValue('保留这段举报原因')
-  await button(dialog, '取消').click()
-  await expect(dialog).toBeHidden()
-  console.log('PASS second member reported the post, duplicate rejected and reason retained')
-}
-
-async function moderate(page, base, postId) {
+async function moderate(page, base, postId, reportId, errors) {
   const [restore] = await Promise.all([
     page.waitForResponse('**/api/bff/auth/token'),
     page.goto(base + '/moderation/reports'),
@@ -265,10 +258,7 @@ async function moderate(page, base, postId) {
   await expect(row).toHaveAttribute('aria-expanded', 'false')
   await summary.click()
   await expect(button(row, '取消置顶')).toBeVisible()
-  await button(row, '标记已受理').click()
-  await expect(button(row, '已受理')).toBeDisabled()
-  await button(row, '已处置').click()
-  await expect(page.getByText('暂无举报', { exact: true })).toBeVisible()
+  await checkConcurrentModeration(page, base, row, reportId, errors)
   console.log('PASS report queue, sticky after re-expansion, acknowledge and resolve')
   await page.goto(base + '/posts/' + postId)
   await expect(button(page, '取消置顶')).toBeVisible()
@@ -348,6 +338,7 @@ await withStack(async stack => {
     await register(page, stack)
     await checkHeader(page, true)
     const postId = await publish(page)
+    seedPoints(stack, postId)
     await exerciseHeader(page, stack.base)
     const editor = await prepareDraft(page, stack.base)
     await checkLogout(page, stack, true)
@@ -359,10 +350,12 @@ await withStack(async stack => {
     await expect(page).toHaveURL(stack.base + '/auth')
     await register(page, stack, 'reader@example.test')
     await verifyDraftIsolation(page, editor, stack.base)
-    await report(page)
+    const reportId = await report(page, stack, postId)
     // Consume only the expected and explicitly asserted duplicate response.
     expect(errors.shift()).toBe('409 /api/forum/reports')
+    await checkPostAuthor(page)
     await prepareReview(page, stack)
+    await checkPendingReply(page, stack, postId, title)
     await checkLogout(page, stack, true)
     // Assign the fixture role only in the throwaway database. Log in via the normal UI.
     expect(stack.query('db.users.updateOne({Email:"journey@example.test",EmailVerifiedAtUtc:{$ne:null}},{$set:{ForumRole:"admin"}}).matchedCount')).toBe('1')
@@ -375,8 +368,12 @@ await withStack(async stack => {
       await delay(250)
       await route.continue()
     }, { times: 1 })
-    await moderate(page, stack.base, postId)
+    await moderate(page, stack.base, postId, reportId, errors)
+    await checkReportIsolation(page, stack, reportId, errors)
+    await checkPersonalIsolation(page, stack, title)
     const detail = await reviewReplies(page, stack, postId)
+    await checkReviewedNotification(page, stack, postId)
+    const inquiry = await useSkills(page, stack, postId, errors)
     await checkLogout(page, stack, false)
     await expect(detail.getByTitle('登录 / 注册')).toBeVisible()
     await expect(detail).toHaveURL(stack.base + '/posts/' + postId)
@@ -385,12 +382,26 @@ await withStack(async stack => {
     await expect(detail.locator('.reply-row')).toHaveCount(1)
     await detail.close()
     console.log('PASS public post retained without moderator controls after logout')
+    await login(page, stack.base, 'reader@example.test')
+    await answerInquiry(page, stack, inquiry)
+    queueLateResult(stack, inquiry.post)
+    await checkReaderSeason(page, stack)
+    await checkReportNotification(page, stack, reportId, postId)
+    await checkNotificationCategories(page, stack)
+    await checkInboxHistory(page, stack, errors)
+    await checkPersonalFavorites(page, stack, postId, title)
+    await checkReportHistory(page, stack, reportId, postId)
+    await checkLostReportReceipt(page, stack, postId, errors)
     expect(errors).toEqual([])
   } finally {
     await browser.close()
   }
-}).catch(error => {
-  // Do not expose a verification link or a one-time exchange code in CI diagnostics.
-  console.error(String(error.stack ?? error).replace(/([?&](?:token|verify_session)=)[^\s"'&]+/g, '$1[redacted]'))
-  process.exitCode = 1
-})
+}, { seed: seedSeasonHistory })
+  .then(() => checkSeasonRecovery(register))
+  .then(() => checkReminders(register, login))
+  .then(() => checkExternalAccess(register, login, submitLogin))
+  .catch(error => {
+    // Do not expose a verification link or a one-time exchange code in CI diagnostics.
+    console.error(String(error.stack ?? error).replace(/([?&](?:token|verify_session)=)[^\s"'&]+/g, '$1[redacted]'))
+    process.exitCode = 1
+  })

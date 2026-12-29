@@ -91,7 +91,7 @@ public class ArenaGenerationProjectionTests
         });
         var before = await CountAllAsync(db);
 
-        var service = new ArenaHallOfTuringService(db, new MaskedHunterNameResolver());
+        var service = new ArenaHallOfTuringService(db);
         var vm = await service.HallAsync();
         var child = vm.Items.Single(x => x.PersonaId == "child");
         Assert.Equal("Gen-2", child.Generation);

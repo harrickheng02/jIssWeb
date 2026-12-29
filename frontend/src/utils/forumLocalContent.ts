@@ -270,23 +270,23 @@ export function appendLocalReply(
   return reply
 }
 
+// 服务端已按创建时间和编号排序。时间可能省略零毫秒，按实际时刻稳定合入本机记录。
+function mergeIntoPersonalList<T extends { id: string }>(server: T[], local: T[], time: (item: T) => string): T[] {
+  if (!local.length) return server
+  const seen = new Set(server.map(item => item.id))
+  const merged = [...server, ...local.filter(item => !seen.has(item.id))]
+  return merged.sort((a, b) => Date.parse(time(b)) - Date.parse(time(a)))
+}
+
 export function mergeLocalPostsIntoMeList(
   sub: string,
   serverItems: ForumPostListItem[],
 ): ForumPostListItem[] {
-  const localItems = listLocalPosts(sub).map((p) => localPostToListItem(sub, p))
-  const merged = [...serverItems, ...localItems]
-  merged.sort((a, b) => b.publishedAtUtc.localeCompare(a.publishedAtUtc))
-  return merged
+  const local = listLocalPosts(sub).map(post => localPostToListItem(sub, post))
+  return mergeIntoPersonalList(serverItems, local, post => post.publishedAtUtc)
 }
 
 export function mergeLocalRepliesIntoMeList(sub: string, serverItems: ForumReply[]): ForumReply[] {
-  const localItems = listLocalRepliesForUser(sub).map((r) => localReplyToForumReply(r))
-  const seen = new Set(serverItems.map((r) => r.id))
-  const merged = [...serverItems]
-  for (const reply of localItems) {
-    if (!seen.has(reply.id)) merged.push(reply)
-  }
-  merged.sort((a, b) => b.createdAtUtc.localeCompare(a.createdAtUtc))
-  return merged
+  const local = listLocalRepliesForUser(sub).map(localReplyToForumReply)
+  return mergeIntoPersonalList(serverItems, local, reply => reply.createdAtUtc)
 }

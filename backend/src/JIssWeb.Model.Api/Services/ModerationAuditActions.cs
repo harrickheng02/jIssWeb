@@ -2,6 +2,8 @@ namespace JIssWeb.Model.Api.Services;
 
 internal static class ModerationAuditActions
 {
+    internal const string ReminderUphold = "reminder.uphold";
+    internal const string ReminderWithdraw = "reminder.withdraw";
     internal const string ContentApprove = "content.approve";
     internal const string ContentReject = "content.reject";
 
@@ -24,6 +26,8 @@ internal static class ModerationAuditActions
         "report.acknowledge",
         "report.statusChange",
         "audit.export",
+        ReminderUphold,
+        ReminderWithdraw,
         "content.approve",
         "content.reject",
     };

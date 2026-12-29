@@ -1,20 +1,32 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { accuseUser } from '@/api/arena'
 import { buildArenaAccusationEvent, getArenaWeekKey } from '@/utils/arenaAnalytics'
-import { useCurrentUser } from '@/composables/useCurrentUser'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
   authorId: string
 }>()
 
-const { userId, isLoggedIn } = useCurrentUser()
-
-// 仅登录用户可见；不能指认自己（后端也会 no-op，但前端直接隐藏更友好）。
-const visible = computed(() => isLoggedIn.value && userId.value !== null && userId.value !== props.authorId)
+const auth = useAuthStore()
+const visible = computed(() => !!auth.sub && !!props.authorId.trim() && auth.sub !== props.authorId)
+const busy = ref(false)
+let visit = 0
+watch([() => props.authorId, () => auth.sessionVersion], () => {
+  visit++
+  busy.value = false
+}, { flush: 'sync' })
+onScopeDispose(() => { visit++ })
 
 async function onAccuse() {
+  const user = auth.sub
+  const target = props.authorId
+  const version = auth.sessionVersion
+  const here = visit
+  const valid = () => here === visit && auth.isCurrentSession(version) && visible.value
+  if (busy.value || !user || !valid()) return
+  busy.value = true
   try {
     await ElMessageBox.confirm(
       '你确定要标记该用户为「可疑 AI」吗？\n\n这是一次匿名、不可撤销的反馈，不会告知对方，也不会显示是否生效。',
@@ -26,26 +38,21 @@ async function onAccuse() {
         customClass: 'arena-accuse-confirm',
       },
     )
+    if (!valid()) return
+    // 埋点不含目标。网络错误和所有业务结果均由静默接口统一处理。
+    buildArenaAccusationEvent({ accuserId: user, weekKey: getArenaWeekKey() })
+    await accuseUser(target)
+    if (valid()) ElMessage.success('已收到你的反馈')
   } catch {
-    // 用户取消，静默退出。
-    return
+    // 取消确认时不产生指认或反馈。
+  } finally {
+    if (here === visit) busy.value = false
   }
-
-  // 1) 静默上报指认者行为（仅 accuserIdHash + weekKey，绝不携带被指认者身份）。
-  if (userId.value) {
-    buildArenaAccusationEvent({ accuserId: userId.value, weekKey: getArenaWeekKey() })
-  }
-
-  // 2) 静默指认：后端统一 200，前端不展示成败。
-  await accuseUser(props.authorId)
-
-  // 3) 中性反馈：仅告知「已收到」，不泄露是否生效（维持零感知）。
-  ElMessage.success('已收到你的反馈')
 }
 </script>
 
 <template>
-  <button v-if="visible" type="button" class="arena-accuse-btn" @click="onAccuse">
+  <button v-if="visible" type="button" class="arena-accuse-btn" :disabled="busy" @click="onAccuse">
     怀疑是 AI？
   </button>
 </template>

@@ -5,8 +5,8 @@ import { computed, onScopeDispose, ref } from 'vue'
 const pendingEmailKey = 'jissweb.pending.email'
 const pendingVerifyCooldownUntilKey = 'jissweb.pending.verify.cooldown.until'
 const sessionTokenKey = 'jissweb.session.token'
-// This shared marker contains no identity or credential. Only explicit login/logout replaces it.
-const generationKey = 'jissweb.session.generation'
+// This shared marker contains no identity or credential. Same-account renewals preserve it.
+export const generationKey = 'jissweb.session.generation'
 const generation = () => localStorage.getItem(generationKey) ?? ''
 
 // 非敏感标志：仅标记"曾经登录过"，供 main.ts 决定是否发起 restoreSession，避免未登录用户看到 401
@@ -61,9 +61,11 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.setItem(generationKey, activeGeneration)
   }
 
+  const changesSubject = (value: string) => !!token.value &&
+    decodeJwtPayload(value)?.sub !== decodeJwtPayload(token.value)?.sub
+
   function setToken(value: string | null, newSession: boolean) {
-    if (newSession || !value || !token.value ||
-        decodeJwtPayload(value)?.sub !== decodeJwtPayload(token.value)?.sub) sessionVersion.value++
+    if (newSession || !value || !token.value || changesSubject(value)) sessionVersion.value++
     token.value = value
     if (value) {
       sessionStorage.setItem(generationKey, activeGeneration)
@@ -110,8 +112,10 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function applyAuthSession(accessToken: string, renewal = false) {
-    if (!renewal) startGeneration()
-    setToken(accessToken, !renewal)
+    // 静默换回其他身份时，正在关闭的页面和稍后恢复的本标签数据也要失效。
+    const newSession = !renewal || changesSubject(accessToken)
+    if (newSession) startGeneration()
+    setToken(accessToken, newSession)
     localStorage.setItem(sessionHintKey, '1')
     authChannel?.postMessage({ type: 'token', value: accessToken, generation: activeGeneration })
   }

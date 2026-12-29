@@ -7,6 +7,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Faithlife.JiebaNet.Segmenter" Version="0.1.1" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\JIssWeb.Common\JIssWeb.Common.csproj" />
     <ProjectReference Include="..\JIssWeb.Application\JIssWeb.Application.csproj" />
     <ProjectReference Include="..\JIssWeb.Infrastructure\JIssWeb.Infrastructure.csproj" />

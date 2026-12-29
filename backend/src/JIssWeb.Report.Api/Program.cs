@@ -21,6 +21,9 @@ builder.Services.AddJIssWebCoreApi(builder.Configuration);
 // Report 不掌握全站版区名册，不能从版主的局部权限推断全站访问权。
 builder.Services.AddAuthorizationBuilder().AddPolicy(CommunityPeriodReportController.AdminPolicy, policy =>
     policy.RequireAuthenticatedUser().RequireAssertion(ctx => ctx.User.GetForumPrincipalRole() == ForumPrincipalRole.Admin));
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<ArenaWeeklyRecapService>();
+builder.Services.AddScoped<ResearchWeeklyExportService>();
 builder.Services.AddScoped<CommunityPeriodReportService>();
 
 // 运营仪表盘：只读聚合层。连共享 Mongo 库（jissweb_model）聚合各集合，不得写入。
@@ -41,7 +44,6 @@ builder.Services.AddScoped<IsAgentSubResolver>();
 builder.Services.AddScoped<IArenaDashboardService, ArenaDashboardService>();
 
 // 图灵名人堂（#37）：只读聚合出口，沿用同一 keyed 模型库。匿名端点（无 RequireForumModerator）。
-builder.Services.AddScoped<IHunterNameResolver, MaskedHunterNameResolver>();
 builder.Services.AddScoped<IHallOfTuringService, ArenaHallOfTuringService>();
 
 var app = builder.Build();

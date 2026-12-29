@@ -43,6 +43,7 @@ public sealed class AgentMemoryWebFixture : IAsyncLifetime
             {
                 services.RemoveAll(typeof(IConnectionMultiplexer));
                 services.AddSingleton<IConnectionMultiplexer>(_ => Mock.Of<IConnectionMultiplexer>());
+                services.AddSingleton<IUserSanctionClient>(new TestUserSanctionClient());
                 services.RemoveAll<ILlmChatClient>();
                 services.AddSingleton<ILlmChatClient>(new StubLlmChatClient());
                 services.RemoveAll<IAgentForumHttpClient>();
@@ -70,7 +71,7 @@ public sealed class AgentMemoryWebFixture : IAsyncLifetime
     public async Task ClearAsync()
     {
         var db = Database();
-        foreach (var name in new[] { AgentMongoSetup.PersonasCollectionName, AgentMongoSetup.SchedulerStateCollectionName, AgentMongoSetup.LlmProfilesCollectionName, AgentMongoSetup.ExperiencesCollectionName, ForumMongoSetup.PostsCollectionName, ForumMongoSetup.RepliesCollectionName })
+        foreach (var name in new[] { AgentMongoSetup.PersonasCollectionName, AgentMongoSetup.SchedulerStateCollectionName, AgentMongoSetup.LlmProfilesCollectionName, AgentMongoSetup.ExperiencesCollectionName, ForumMongoSetup.PostsCollectionName, ForumMongoSetup.RepliesCollectionName, "arena_inquiry_tasks" })
             await db.GetCollection<MongoDB.Bson.BsonDocument>(name).DeleteManyAsync(MongoDB.Driver.FilterDefinition<MongoDB.Bson.BsonDocument>.Empty);
     }
 

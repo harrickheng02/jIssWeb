@@ -1,6 +1,9 @@
 import axios, { type AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios'
+import { gameTotals, publicHall, publicProfile } from './arenaPublicFields'
+import type { DiscussionReminder } from './discussionReminders'
 import { useAuthStore } from '@/stores/auth'
 import { sessionRequest } from '@/utils/sessionRequest'
+import { isReportId } from '@/utils/forumReportLinks'
 import { redirectToLogin } from '@/utils/authRedirect'
 
 export interface ApiResult<T> {
@@ -106,7 +109,7 @@ function createClient(prefix: string): AxiosInstance {
 export const userApi = createClient('/api')
 export const customerApi = createClient('/api')
 export const modelApi = createClient('/api')
-export const accountingApi = createClient('/api-accounting')
+export const accountingApi = createClient('/api/accounting')
 export const reportApi = createClient('/api')
 export const bffApi = createClient('/api')
 
@@ -157,22 +160,11 @@ export interface EconomyPanelDto {
   aiqiConfident: boolean
 }
 
-export interface LegendaryPreyItemDto {
-  personaId: string
-  survivedWeeks: number
-  currentBounty: number
-}
-
-export interface TopDetectiveItemDto {
-  userId: string
-  count: number
-}
-
 export interface GameplayPanelDto {
   weeklyAccusations: number
   nextRevealAtUtc: string
-  legendaryPrey: LegendaryPreyItemDto[]
-  topDetectives: TopDetectiveItemDto[]
+  /** 旧服务没有汇总字段时留空，不读取其名单。 */
+  legendaryPreyCount: number | null
 }
 
 export interface PendingReportItemDto {
@@ -264,7 +256,9 @@ export async function getCommunityPosts(fromUtc: string, toUtc: string) {
 
 export async function getArenaDashboard(): Promise<ApiResult<ArenaDashboardDto>> {
   const { data } = await reportApi.get<ArenaDashboardDto | ApiResult<ArenaDashboardDto>>('/report/arena-dashboard')
-  return normalizeReportResponse(data)
+  const response = normalizeReportResponse(data)
+  if (!response.success || !response.data?.gameplay) return response
+  return { ...response, data: { ...response.data, gameplay: gameTotals(response.data.gameplay) } }
 }
 
 // ── #37 图灵名人堂（只读聚合，公开匿名可访问） ────────────────────────────────
@@ -286,8 +280,6 @@ export interface HallCardDto {
   nickname: string
   finalBounty: number
   discovered: boolean
-  /** 猎手标识（本期为脱敏代号 侦探#短哈希；真实姓名解析不在 #37 范围） */
-  discoveredBy: string[]
   drivingModel: string
   generation: string
   /** #38 血统：来源 Persona 昵称列表（Gen-N 溯源） */
@@ -341,7 +333,9 @@ export interface AiqiTrendPointDto {
 
 export async function getHallOfTuring(): Promise<ApiResult<HallOfTuringDto>> {
   const { data } = await reportApi.get<HallOfTuringDto | ApiResult<HallOfTuringDto>>('/report/arena/hall-of-turing')
-  return normalizeReportResponse(data)
+  const response = normalizeReportResponse(data)
+  if (!response.success || !response.data) return response
+  return { ...response, data: publicHall(response.data) }
 }
 
 export async function getArenaProfile(personaId: string): Promise<ApiResult<ArenaProfileDto | null>> {
@@ -349,7 +343,9 @@ export async function getArenaProfile(personaId: string): Promise<ApiResult<Aren
     const { data } = await reportApi.get<ArenaProfileDto | ApiResult<ArenaProfileDto>>(
       `/report/arena/profile/${encodeURIComponent(personaId)}`,
     )
-    return normalizeReportResponse(data)
+    const response = normalizeReportResponse(data)
+    if (!response.success || !response.data) return response
+    return { ...response, data: publicProfile(response.data) }
   } catch (error: unknown) {
     const e = error as AxiosError<ApiResult<unknown>> | undefined
     const status = e?.response?.status
@@ -579,6 +575,8 @@ export interface ForumPostListItem {
   likes: number
   comments: number
   views: number
+  /** Only present on the current user’s favorites page. */
+  favoritedAtUtc?: string
   /** Present when API returns engagement snapshot for current user. */
   likedByMe?: boolean
   favoritedByMe?: boolean
@@ -613,6 +611,7 @@ export interface PagedForumPosts {
 
 export interface ForumPostDetail extends ForumPostListItem {
   body: string
+  myInquiry?: { respondByUtc: string; responded: boolean; clockOffsetMs?: number }
 }
 
 export interface ModerationSetStickyResult {
@@ -660,6 +659,8 @@ export type ModerationAuditActionFilter =
   | 'user.warn'
   | 'user.mute'
   | 'user.unmute'
+  | 'reminder.uphold'
+  | 'reminder.withdraw'
   | 'report.acknowledge'
   | 'report.resolve'
   | 'report.reject'
@@ -947,6 +948,9 @@ export async function listModerationAuditByPost(
 export interface ForumReply {
   id: string
   postId: string
+  /** The personal replies page only includes accessible parent titles. */
+  postTitle?: string
+  postAvailable?: boolean
   authorId: string
   authorDisplayName?: string
   body: string
@@ -1016,13 +1020,19 @@ export async function listForumPosts(
   return data
 }
 
-export async function listMyForumPosts(page = 1, pageSize = 20) {
-  const { data } = await modelApi.get<ApiResult<PagedForumPosts>>('/forum/me/posts', { params: { page, pageSize } })
+export type PersonalContentState = 'all' | 'published' | 'pending_review'
+
+export async function listMyForumPosts(page = 1, pageSize = 20, state: PersonalContentState = 'all') {
+  const { data } = await modelApi.get<ApiResult<PagedForumPosts>>('/forum/me/posts', {
+    params: { page, pageSize, state: state === 'all' ? undefined : state },
+  })
   return data
 }
 
-export async function listMyForumReplies(page = 1, pageSize = 20) {
-  const { data } = await modelApi.get<ApiResult<PagedForumReplies>>('/forum/me/replies', { params: { page, pageSize } })
+export async function listMyForumReplies(page = 1, pageSize = 20, state: PersonalContentState = 'all') {
+  const { data } = await modelApi.get<ApiResult<PagedForumReplies>>('/forum/me/replies', {
+    params: { page, pageSize, state: state === 'all' ? undefined : state },
+  })
   return data
 }
 
@@ -1040,7 +1050,12 @@ export async function getForumPopularTags(boardId?: string, limit?: number) {
 }
 
 export async function getForumPost(id: string) {
-  const { data } = await modelApi.get<ApiResult<ForumPostDetail>>(`/forum/posts/${id}`)
+  const { data, headers } = await modelApi.get<ApiResult<ForumPostDetail>>(`/forum/posts/${id}`)
+  // 仅在本次响应中校准回应倒计时，服务器仍以实际的回复提交时间判定。
+  if (data.data?.myInquiry && typeof headers?.date === 'string') {
+    const serverTime = Date.parse(headers.date)
+    if (Number.isFinite(serverTime)) data.data.myInquiry.clockOffsetMs = serverTime - Date.now()
+  }
   return data
 }
 
@@ -1122,6 +1137,52 @@ export async function createForumReply(postId: string, body: string) {
   }
 }
 
+export type MyReportFilter = 'all' | 'pending' | 'processing' | 'closed'
+export type MyReportStatus = 'pending' | 'processing' | 'resolved' | 'rejected'
+
+export interface MyReportItem {
+  id: string
+  targetType: 'post' | 'reply'
+  status: MyReportStatus
+  createdAtUtc: string
+  acknowledgedAtUtc?: string
+  handledAtUtc?: string
+  postId?: string
+  postTitle?: string
+  replyId?: string
+}
+
+export interface MyReportDetail extends MyReportItem {
+  reason?: string
+}
+
+export interface MyReportPage {
+  items: MyReportItem[]
+  counts: Record<MyReportFilter, number>
+  totalCount: number
+  page: number
+  pageSize: number
+}
+
+export async function listMyForumReports(page = 1, pageSize = 20, status: MyReportFilter = 'all') {
+  const { data } = await modelApi.get<ApiResult<MyReportPage>>('/forum/me/reports', {
+    params: { page, pageSize, status: status === 'all' ? undefined : status },
+  })
+  return data
+}
+
+export async function getMyForumReport(id: string): Promise<ApiResult<MyReportDetail>> {
+  const unavailable = { success: false, code: 'REPORT_NOT_FOUND' }
+  if (!isReportId(id)) return unavailable
+  try {
+    const { data } = await modelApi.get<ApiResult<MyReportDetail>>('/forum/me/reports/' + encodeURIComponent(id))
+    return data
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) return unavailable
+    throw error
+  }
+}
+
 export interface ForumReportCreated {
   id: string
 }
@@ -1141,17 +1202,23 @@ export async function submitForumReport(payload: { targetType: 'post' | 'reply';
   }
 }
 
-function mapForumReportSubmitError(error: unknown): ApiResult<never> {
-  const ex = error as AxiosError<ApiResult<unknown>> | undefined
+function mapForumReportSubmitError(error: unknown): ApiResult<ForumReportCreated> {
+  const ex = error as AxiosError<ApiResult<ForumReportCreated>> | undefined
   const status = ex?.response?.status
   const parsed = ex?.response?.data
+  if (status === undefined || status === 408 || status >= 500)
+    return { success: false, message: '暂时无法确认举报结果', code: 'REQUEST_FAILED' }
+  if (status === 409 && parsed?.success === false && parsed.code === 'DUPLICATE_PENDING_REPORT' &&
+      isReportId(parsed.data?.id)) {
+    return { success: false, code: parsed.code, message: parsed.message, data: { id: parsed.data.id } }
+  }
   if (parsed && typeof parsed === 'object' && parsed.success === false)
     return { success: false, message: parsed.message, code: parsed.code }
   if (status === 401) return { success: false, message: '请先登录', code: 'UNAUTHORIZED' }
   if (status === 404) return { success: false, message: '内容不存在或已删除', code: 'NOT_FOUND' }
   if (status === 409)
     return { success: false, message: parsed?.message ?? '已有待处理的举报', code: 'DUPLICATE_PENDING_REPORT' }
-  return { success: false, message: ex instanceof Error ? ex.message : '网络异常', code: 'REQUEST_FAILED' }
+  return { success: false, message: '暂时无法确认举报结果', code: 'REQUEST_FAILED' }
 }
 
 export type ForumReportModStatus = 'pending' | 'rejected' | 'resolved'
@@ -1283,19 +1350,23 @@ export async function listModerationForumReports(page = 1, pageSize = 20, status
   }
 }
 
-export async function patchModerationForumReportStatus(reportId: string, status: ForumReportModStatus) {
+export async function patchModerationForumReportStatus(
+  reportId: string, status: ForumReportModStatus, expectedUpdatedAtUtc: string,
+) {
   try {
-    const { data } = await modelApi.patch<ApiResult<ForumReportQueueItem>>(`/mod/reports/${reportId}`, { status })
+    const { data } = await modelApi.patch<ApiResult<ForumReportQueueItem>>(
+      `/mod/reports/${encodeURIComponent(reportId)}`, { status }, { params: { expectedUpdatedAtUtc } },
+    )
     return data
   } catch (e) {
     return mapModerationReportsError(e)
   }
 }
 
-export async function postModReportAcknowledge(reportId: string) {
+export async function postModReportAcknowledge(reportId: string, expectedUpdatedAtUtc: string) {
   try {
     const { data } = await modelApi.post<ApiResult<ForumReportQueueItem>>(
-      `/mod/reports/${encodeURIComponent(reportId)}/acknowledge`,
+      `/mod/reports/${encodeURIComponent(reportId)}/acknowledge`, undefined, { params: { expectedUpdatedAtUtc } },
     )
     return data
   } catch (e) {
@@ -1330,26 +1401,36 @@ export async function downloadModReportEvidence(reportId: string): Promise<ApiRe
 
 export interface ForumNotificationItem {
   id: string
+  reportId?: string
   type: string
   postId: string
   replyId: string | null
   actorId: string
   actorDisplayName?: string
   postTitle: string
+  reminder?: DiscussionReminder
+  linkState?: 'postOnly' | 'unavailable'
+  pointsAwarded?: number
   read: boolean
   createdAtUtc: string
 }
 
+export type NotificationCategory = 'all' | 'replies' | 'inquiries' | 'rewards' | 'system'
+export type NotificationUnreadCounts = Record<NotificationCategory, number>
+
 export interface PagedForumNotifications {
   items: ForumNotificationItem[]
+  unreadCounts?: NotificationUnreadCounts
   totalCount: number
   page: number
   pageSize: number
 }
 
-export async function listForumNotifications(page = 1, pageSize = 20, unreadOnly = false) {
+export async function listForumNotifications(
+  page = 1, pageSize = 20, unreadOnly = false, category: NotificationCategory = 'all',
+) {
   const { data } = await modelApi.get<ApiResult<PagedForumNotifications>>('/forum/notifications', {
-    params: { page, pageSize, unreadOnly },
+    params: { page, pageSize, unreadOnly, category: category === 'all' ? undefined : category },
   })
   return data
 }
@@ -1360,7 +1441,12 @@ export async function getForumUnreadNotificationCount() {
 }
 
 export async function markForumNotificationRead(id: string) {
-  const { data } = await modelApi.post<ApiResult<unknown>>(`/forum/notifications/${id}/read`)
+  const { data } = await modelApi.post<ApiResult<unknown>>(`/forum/notifications/${encodeURIComponent(id)}/read`)
+  return data
+}
+
+export async function markForumNotificationCategoryRead(category: Exclude<NotificationCategory, 'all'>) {
+  const { data } = await modelApi.post<ApiResult<unknown>>('/forum/notifications/categories/' + encodeURIComponent(category) + '/read')
   return data
 }
 
@@ -1499,6 +1585,7 @@ export async function adminDeleteBlockedWord(id: string) {
 // ── Agent Governance ──────────────────────────────────────────────────────────
 
 export interface AgentPersonaDto {
+  externallyManaged?: boolean
   id: string
   agentUserId: string
   personaId: string

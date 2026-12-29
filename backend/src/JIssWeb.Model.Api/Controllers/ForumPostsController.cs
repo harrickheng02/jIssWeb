@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using JIssWeb.Common;
 using JIssWeb.Common.Helpers;
@@ -38,6 +39,8 @@ public class ForumPostsController : ControllerBase
     private readonly IForumPostRateLimitService _postRateLimit;
     private readonly IForumBehaviorSignalService _behaviorSignals;
     private readonly IForumNotificationWriter _notificationWriter;
+    private readonly ArenaInquiryTasks _inquiries;
+    private readonly DiscussionReminderDelivery _reminders;
     private readonly IContentModerationGate _moderation;
     private readonly ILogger<ForumPostsController> _logger;
 
@@ -54,6 +57,7 @@ public class ForumPostsController : ControllerBase
         IForumPostRateLimitService postRateLimit,
         IForumBehaviorSignalService behaviorSignals,
         IForumNotificationWriter notificationWriter,
+        DiscussionReminderDelivery reminders,
         IContentModerationGate moderation,
         ILogger<ForumPostsController> logger)
     {
@@ -73,6 +77,8 @@ public class ForumPostsController : ControllerBase
         _postRateLimit = postRateLimit;
         _behaviorSignals = behaviorSignals;
         _notificationWriter = notificationWriter;
+        _inquiries = new ArenaInquiryTasks(db);
+        _reminders = reminders;
         _moderation = moderation;
         _logger = logger;
     }
@@ -184,6 +190,7 @@ public class ForumPostsController : ControllerBase
 
     [HttpGet("{postId}/replies")]
     [AllowAnonymous]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<ApiResult<List<ReplyDto>>>> GetReplies(string postId)
     {
         var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync();
@@ -214,6 +221,7 @@ public class ForumPostsController : ControllerBase
     [HttpPost("{postId}/replies")]
     [Authorize]
     [BlockForumMuted]
+    [ExternalAgentWrite]
     public async Task<ActionResult<ApiResult<ReplyDto>>> CreateReply(string postId, [FromBody] CreateReplyRequest request)
     {
         var authorId = TryGetAuthorId();
@@ -229,10 +237,7 @@ public class ForumPostsController : ControllerBase
             return BadRequest(ApiResult<ReplyDto>.Fail("内容包含不允许的词汇", "BLOCKED_CONTENT"));
 
         var post = await _posts.Find(ForumPostFilters.ByForumId(postId)).FirstOrDefaultAsync();
-        if (post is null)
-            return NotFound(ApiResult<ReplyDto>.Fail("未找到", "NOT_FOUND"));
-
-        if (ForumVisibility.IsPendingReview(post.State))
+        if (post?.State != ForumContentStates.Published)
             return NotFound(ApiResult<ReplyDto>.Fail("未找到", "NOT_FOUND"));
 
         if (post.RepliesLocked)
@@ -277,6 +282,7 @@ public class ForumPostsController : ControllerBase
         var moderation = await _moderation.EvaluateAsync(new ModerationRequest(
             "reply", reply.Id, postId, post.Board, authorId, null, reply.Body));
         reply.State = moderation.State;
+        reply.Reminder = moderation.Reminder;
         if (moderation.Verdict is not null)
         {
             reply.ModerationFlag = moderation.Verdict.Verdict;
@@ -284,6 +290,7 @@ public class ForumPostsController : ControllerBase
         }
 
         await _replies.InsertOneAsync(reply);
+        await _reminders.TryDeliverAsync(reply.Reminder, postId, reply.Id);
         await _postRateLimit.RecordSuccessfulReplyCreateAsync(authorId, clientIp, isAgent);
         await _behaviorSignals.RecordSuccessfulContentAsync(authorId, clientIp, reply.Body, isAgent);
 
@@ -291,6 +298,8 @@ public class ForumPostsController : ControllerBase
         if (reply.State == ForumContentStates.Published)
         {
             await _posts.UpdateOneAsync(x => x.Id == postId, Builders<ForumPostRecord>.Update.Inc(x => x.CommentCount, 1));
+            if (ArenaInquiryTasks.MayHaveTask(post))
+                await _inquiries.MarkRespondedAsync(post.Id, authorId, reply.CreatedAtUtc);
             await _notificationWriter.WriteReplyNotificationAsync(post, reply);
         }
 
@@ -300,6 +309,7 @@ public class ForumPostsController : ControllerBase
 
     [HttpGet("{id}")]
     [AllowAnonymous]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<ApiResult<PostDetailDto>>> GetById(string id)
     {
         var post = await _posts.Find(ForumPostFilters.ByForumId(id)).FirstOrDefaultAsync();
@@ -318,10 +328,14 @@ public class ForumPostsController : ControllerBase
 
         var detailNames = await _authorNames.ResolveAsync(new[] { post.AuthorSubId });
         var dto = ForumDtoMapping.MapDetail(post, detailNames);
-        var viewer = TryGetAuthorId();
-        if (viewer is not null)
+        if (requester is not null)
         {
-            var snap = await _engagement.GetSnapshotAsync(id, viewer);
+            if (post.State == ForumContentStates.Published && ArenaInquiryTasks.MayHaveTask(post))
+            {
+                Response.Headers.CacheControl = "private, no-store";
+                dto.MyInquiry = await _inquiries.GetStatusAsync(id, requester, HttpContext.RequestAborted);
+            }
+            var snap = await _engagement.GetSnapshotAsync(id, requester);
             if (snap is not null)
             {
                 dto.LikedByMe = snap.LikedByMe;
@@ -432,7 +446,11 @@ public class ForumPostsController : ControllerBase
         var hidden = reply.State == ForumContentStates.Published && decision.State == ForumContentStates.PendingReview;
         var edit = Builders<ForumReplyRecord>.Update
             .Set(x => x.Body, body)
-            .Set(x => x.UpdatedAtUtc, NextEditTime(reply.UpdatedAtUtc));
+            .Set(x => x.UpdatedAtUtc, ForumPostRecord.NextEditTime(reply.UpdatedAtUtc));
+        if (body != reply.Body)
+            edit = reply.State == ForumContentStates.Published && decision.Reminder is { } ticket
+                ? edit.Set(x => x.Reminder, ticket)
+                : edit.Unset(x => x.Reminder);
         if (decision.Verdict is { } verdict)
             edit = edit.Set(x => x.ModerationFlag, verdict.Verdict).Set(x => x.ModerationConfidence, verdict.Confidence);
         // An author edit cannot release an already pending reply.
@@ -451,7 +469,7 @@ public class ForumPostsController : ControllerBase
 
         var debited = hidden && (await _posts.UpdateOneAsync(x => x.Id == postId && x.CommentCount > 0,
             Builders<ForumPostRecord>.Update.Inc(x => x.CommentCount, -1))).ModifiedCount == 1;
-        var queued = await TryQueueEditAsync(prepared, "reply", replyId);
+        var queued = await prepared.TryEnqueueAsync(_logger);
         if (!queued && hidden)
         {
             // Keep the gate's fail-open policy for this edit only. Never reopen
@@ -469,6 +487,8 @@ public class ForumPostsController : ControllerBase
             && x.State == updated.State && x.UpdatedAtUtc == updated.UpdatedAtUtc).AnyAsync())
             return Conflict(ApiResult<ReplyDto>.Fail("回复已变更，请刷新后核对", "CONTENT_CHANGED"));
 
+        if (body != reply.Body)
+            await _reminders.TryDeliverAsync(updated.Reminder, postId, replyId);
         var names = await _authorNames.ResolveAsync(new[] { updated.AuthorSubId });
         return Ok(ApiResult<ReplyDto>.Ok(ForumDtoMapping.ToReplyDto(updated, names)));
     }
@@ -632,7 +652,7 @@ public class ForumPostsController : ControllerBase
                 "post", post.Id, post.Id, post.Board, authorId, effectiveTitle, effectiveBody));
         }
 
-        var updateDef = Builders<ForumPostRecord>.Update.Set(x => x.UpdatedAtUtc, NextEditTime(post.UpdatedAtUtc));
+        var updateDef = Builders<ForumPostRecord>.Update.Set(x => x.UpdatedAtUtc, ForumPostRecord.NextEditTime(post.UpdatedAtUtc));
 
         if (!string.IsNullOrWhiteSpace(request.Title))
             updateDef = updateDef.Set(x => x.Title, request.Title.Trim());
@@ -642,11 +662,18 @@ public class ForumPostsController : ControllerBase
             var newBody = request.Body.Trim();
             updateDef = updateDef
                 .Set(x => x.Body, newBody)
-                .Set(x => x.Excerpt, MakeExcerpt(newBody));
+                .Set(x => x.Excerpt, ForumPostRecord.MakeExcerpt(newBody));
         }
 
         if (newTags is not null)
             updateDef = updateDef.Set(x => x.Tags, newTags);
+
+        var textChanged = (editTitle is not null && editTitle.Trim() != post.Title)
+            || (editBody is not null && editBody.Trim() != post.Body);
+        if (textChanged)
+            updateDef = post.State == ForumContentStates.Published && prepared?.Decision.Reminder is { } ticket
+                ? updateDef.Set(x => x.Reminder, ticket)
+                : updateDef.Unset(x => x.Reminder);
 
         if (prepared?.Decision.Verdict is { } verdict)
             updateDef = updateDef.Set(x => x.ModerationFlag, verdict.Verdict)
@@ -660,7 +687,7 @@ public class ForumPostsController : ControllerBase
         if (updated is null)
             return Conflict(ApiResult<PostListItemDto>.Fail("帖子已变更，请刷新后核对", "CONTENT_CHANGED"));
 
-        var queued = prepared is null || await TryQueueEditAsync(prepared, "post", postId);
+        var queued = prepared is null || await prepared.TryEnqueueAsync(_logger);
         if (!queued && post.State == ForumContentStates.Published && updated.State == ForumContentStates.PendingReview)
         {
             updated = await _posts.FindOneAndUpdateAsync(x => x.Id == postId
@@ -675,35 +702,13 @@ public class ForumPostsController : ControllerBase
             && x.State == updated.State && x.UpdatedAtUtc == updated.UpdatedAtUtc).AnyAsync())
             return Conflict(ApiResult<PostListItemDto>.Fail("帖子已变更，请刷新后核对", "CONTENT_CHANGED"));
 
+        if (textChanged)
+            await _reminders.TryDeliverAsync(updated.Reminder, postId);
         if (newTags is not null)
             await ApplyTagsDeltaAsync(post.Tags, newTags);
 
         var names = await _authorNames.ResolveAsync(new[] { updated.AuthorSubId });
         return Ok(ApiResult<PostListItemDto>.Ok(ForumDtoMapping.ToListItem(updated, names)));
-    }
-
-    // BSON dates have millisecond precision. A second edit in the same
-    // millisecond must still invalidate an older writer's snapshot.
-    private static DateTime NextEditTime(DateTime? previous)
-    {
-        var now = DateTime.UtcNow;
-        return previous.HasValue && previous.Value.AddMilliseconds(1) > now
-            ? previous.Value.AddMilliseconds(1)
-            : now;
-    }
-
-    private async Task<bool> TryQueueEditAsync(PreparedModeration prepared, string target, string id)
-    {
-        try
-        {
-            await prepared.EnqueueAsync();
-            return true;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Moderation queue failed after editing {TargetType}/{TargetId}", target, id);
-            return false;
-        }
     }
 
     private async Task ApplyTagsDeltaAsync(List<string> oldTags, List<string> newTags)
@@ -730,6 +735,7 @@ public class ForumPostsController : ControllerBase
     [HttpPost]
     [Authorize]
     [BlockForumMuted]
+    [ExternalAgentWrite]
     public async Task<ActionResult<ApiResult<CreatePostResultDto>>> Create([FromBody] CreatePostRequest request)
     {
         var authorId = TryGetAuthorId();
@@ -766,13 +772,9 @@ public class ForumPostsController : ControllerBase
             }));
         }
 
-        var clientIp = GetClientIp();
-        var isNewAccount = await _behaviorSignals.IsNewAccountAsync(authorId, isAgent);
-        if (await _postRateLimit.IsPostCreateRateLimitedAsync(authorId, clientIp, isAgent, isNewAccount))
-            return StatusCode(StatusCodes.Status429TooManyRequests, ApiResult<CreatePostResultDto>.Fail("请求过于频繁", "RATE_LIMITED"));
-        if (!isAgent && await _behaviorSignals.IsDuplicateContentAsync(authorId, clientIp, request.Body, isAgent))
-            return StatusCode(StatusCodes.Status429TooManyRequests,
-                ApiResult<CreatePostResultDto>.Fail("请勿重复提交相同内容", "DUPLICATE_CONTENT_REJECTED"));
+        var submission = new ForumPostSubmission(HttpContext, authorId, request.Body, _postRateLimit, _behaviorSignals);
+        if (await submission.CheckAsync() is { } error)
+            return StatusCode(StatusCodes.Status429TooManyRequests, ApiResult<CreatePostResultDto>.Fail(error.Message, error.Code));
 
         var body = request.Body.Trim();
         var now = DateTime.UtcNow;
@@ -781,7 +783,7 @@ public class ForumPostsController : ControllerBase
             Id = MongoDB.Bson.ObjectId.GenerateNewId().ToString(),
             Title = request.Title.Trim(),
             Body = body,
-            Excerpt = MakeExcerpt(body),
+            Excerpt = ForumPostRecord.MakeExcerpt(body),
             AuthorSubId = authorId,
             Board = boardResolved.Title!,
             Tags = tagsResult.Tags!,
@@ -794,6 +796,7 @@ public class ForumPostsController : ControllerBase
             string.IsNullOrWhiteSpace(request.BoardId) ? boardResolved.Title! : request.BoardId.Trim(),
             authorId, doc.Title, doc.Body));
         doc.State = moderation.State;
+        doc.Reminder = moderation.Reminder;
         if (moderation.Verdict is not null)
         {
             doc.ModerationFlag = moderation.Verdict.Verdict;
@@ -801,8 +804,8 @@ public class ForumPostsController : ControllerBase
         }
 
         await _posts.InsertOneAsync(doc);
-        await _postRateLimit.RecordSuccessfulPostCreateAsync(authorId, clientIp, isAgent);
-        await _behaviorSignals.RecordSuccessfulContentAsync(authorId, clientIp, doc.Body, isAgent);
+        await _reminders.TryDeliverAsync(doc.Reminder, doc.Id);
+        await submission.RecordAsync();
 
         // 对已在注册表中的标签同步 UseCount（混合模式：非强制校验，仅跟踪已注册标签）
         if (tagsResult.Tags!.Count > 0)
@@ -891,16 +894,6 @@ public class ForumPostsController : ControllerBase
         return Builders<ForumPostRecord>.Filter.Regex(nameof(ForumPostRecord.Tags), rx);
     }
 
-    private static string MakeExcerpt(string body, int maxLen = 200)
-    {
-        if (string.IsNullOrWhiteSpace(body)) return "";
-        var t = body.Trim().Replace('\r', ' ').Replace('\n', ' ');
-        while (t.Contains("  ", StringComparison.Ordinal))
-            t = t.Replace("  ", " ", StringComparison.Ordinal);
-        if (t.Length <= maxLen) return t;
-        return t[..maxLen] + "…";
-    }
-
     private string? TryGetAuthorId()
     {
         try
@@ -941,14 +934,6 @@ public class ForumPostsController : ControllerBase
         return _boardOptions.Value.Boards.Any(x => string.Equals(x.Title, t, StringComparison.OrdinalIgnoreCase));
     }
 
-    private string DefaultBoardTitle()
-    {
-        var g = _boardOptions.Value.Boards.FirstOrDefault(x => x.Id.Equals("general", StringComparison.OrdinalIgnoreCase));
-        if (!string.IsNullOrWhiteSpace(g?.Title)) return g.Title.Trim();
-        var first = _boardOptions.Value.Boards.FirstOrDefault();
-        return string.IsNullOrWhiteSpace(first?.Title) ? "综合" : first.Title.Trim();
-    }
-
     private (string? Title, string? Error, string? Code) TryResolveBoardForCreate(CreatePostRequest request)
     {
         if (!string.IsNullOrWhiteSpace(request.BoardId))
@@ -966,7 +951,7 @@ public class ForumPostsController : ControllerBase
             return (match.Title.Trim(), null, null);
         }
 
-        return (DefaultBoardTitle(), null, null);
+        return (_boardOptions.Value.DefaultTitle(), null, null);
     }
 
     private static PostEngagementStateDto ToEngagementState(string postId, PostEngagementSnapshot snap) => new()
@@ -1001,6 +986,8 @@ public class PagedPostsDto
 
 public class PostListItemDto
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? FavoritedAtUtc { get; set; }
     public string Id { get; set; } = "";
     public string Title { get; set; } = "";
     public string Excerpt { get; set; } = "";
@@ -1040,6 +1027,9 @@ public class PostEngagementStateDto
 public class PostDetailDto : PostListItemDto
 {
     public string Body { get; set; } = "";
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MyInquiryStatus? MyInquiry { get; set; }
 }
 
 public class CreatePostRequest
@@ -1080,6 +1070,11 @@ public class UpdateReplyRequest
 
 public class ReplyDto
 {
+    // 仅在“我的回复”中提供原帖信息，公共回复接口不携带该字段。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PostAvailable { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PostTitle { get; set; }
     public string Id { get; set; } = "";
     public string PostId { get; set; } = "";
     public string AuthorId { get; set; } = "";

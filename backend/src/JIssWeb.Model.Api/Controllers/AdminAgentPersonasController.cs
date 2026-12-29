@@ -1,4 +1,5 @@
 using JIssWeb.Common;
+using JIssWeb.Common.Helpers;
 using JIssWeb.Common.Options;
 using JIssWeb.Model.Api.Authorization;
 using JIssWeb.Model.Api.Models;
@@ -110,6 +111,9 @@ public sealed class AdminAgentPersonasController : ControllerBase
             if (!AgentPersonaState.IsValid(state))
                 return BadRequest(ApiResult<AgentPersonaDto>.Fail("状态无效", "INVALID_STATE"));
             updates.Add(Builders<AgentPersonaRecord>.Update.Set(x => x.State, state));
+            if (state != AgentPersonaState.Active)
+                updates.Add(Builders<AgentPersonaRecord>.Update.Set(x => x.ExternalAccess,
+                    new ExternalAgentAccess { ChangedBy = User.GetUserId() }));
         }
 
         if (request.Prompt is not null)
@@ -199,6 +203,7 @@ public sealed class AdminAgentPersonasController : ControllerBase
         ExperienceIds = record.ExperienceIds,
         RotationRunKey = record.RotationRunKey,
         SurvivalDays = record.SurvivalDays,
+        ExternallyManaged = record.ExternalAccess?.Digest is not null,
         State = record.State,
         CreatedAtUtc = record.CreatedAtUtc,
         UpdatedAtUtc = record.UpdatedAtUtc,
@@ -254,6 +259,7 @@ public sealed class AgentPersonaDto
     public List<string> ExperienceIds { get; set; } = new();
     public string? RotationRunKey { get; set; }
     public int SurvivalDays { get; set; }
+    public bool ExternallyManaged { get; set; }
     public string State { get; set; } = "";
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? UpdatedAtUtc { get; set; }

@@ -19,10 +19,12 @@ public sealed class ArenaHallOfTuringController : ControllerBase
     public ArenaHallOfTuringController(IHallOfTuringService service) => _service = service;
 
     [HttpGet("arena/hall-of-turing")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<HallOfTuringViewModel>> Hall(CancellationToken ct)
         => Ok(await _service.HallAsync(ct));
 
     [HttpGet("arena/profile/{personaId}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<ArenaProfileViewModel>> Profile(string personaId, CancellationToken ct)
     {
         var vm = await _service.ProfileAsync(personaId, ct);

@@ -11,12 +11,14 @@ namespace JIssWeb.Model.Api.Mongo;
 internal sealed class UnreleasedForumContent
 {
     private readonly List<string> _posts;
+    private readonly List<string> _replies;
     private readonly List<string> _targets;
 
-    private UnreleasedForumContent(List<string> posts, List<string> targets)
+    private UnreleasedForumContent(List<string> posts, List<string> replies)
     {
         _posts = posts;
-        _targets = targets;
+        _replies = replies;
+        _targets = [.. posts, .. replies];
     }
 
     internal static Task<List<string>> PostIdsAsync(IMongoCollection<ForumPostRecord> posts, CancellationToken ct)
@@ -29,10 +31,9 @@ internal sealed class UnreleasedForumContent
 
         // Some old rows lack a parent post ID. Match the reply itself, too.
         var replies = posts.Database.GetCollection<ForumReplyRecord>(ForumMongoSetup.RepliesCollectionName);
-        var targets = await replies.Find(Builders<ForumReplyRecord>.Filter.In(x => x.PostId, ids))
+        var replyIds = await replies.Find(Builders<ForumReplyRecord>.Filter.In(x => x.PostId, ids))
             .Project(x => x.Id).ToListAsync(ct);
-        targets.AddRange(ids);
-        return new(ids, targets);
+        return new(ids, replyIds);
     }
 
     // A single operation should only read the referenced IDs, regardless
@@ -72,10 +73,20 @@ internal sealed class UnreleasedForumContent
         return _posts.Count == 0 ? f.Empty : f.Nin(x => x.PostId, _posts) & f.Nin(x => x.TargetId, _targets);
     }
 
+    internal FilterDefinition<InAppNotificationRecord> Reminders()
+    {
+        var f = Builders<InAppNotificationRecord>.Filter;
+        return _posts.Count == 0 ? f.Empty : f.Nin(x => x.PostId, _posts) & f.Nin(x => x.Reminder!.ReplyId, _replies);
+    }
+
     internal FilterDefinition<ForumReportRecord> Reports()
     {
         var f = Builders<ForumReportRecord>.Filter;
-        return _posts.Count == 0 ? f.Empty : f.Nin(x => x.PostId, _posts) & f.Nin(x => x.TargetId, _targets);
+        if (_posts.Count == 0) return f.Empty;
+        // Post and reply IDs are unique within their own collections. Unknown types must pass both checks.
+        return f.Nin(x => x.PostId, _posts)
+            & (f.Eq(x => x.TargetType, "reply") | f.Nin(x => x.TargetId, _posts))
+            & (f.Eq(x => x.TargetType, "post") | f.Nin(x => x.TargetId, _replies));
     }
 
     internal FilterDefinition<ForumModerationAuditRecord> Audit()

@@ -67,6 +67,7 @@ internal sealed class DashboardNetflowResult
 [BsonIgnoreExtraElements]
 internal sealed class DashboardAiqiResult
 {
+    public string[]? SourceWeeks { get; set; }
     [BsonId, BsonRepresentation(BsonType.ObjectId)] public string Id { get; set; } = "";
     public string WeekKey { get; set; } = "";
     public double Aiqi { get; set; }
@@ -95,19 +96,13 @@ internal sealed class DashboardPointsTransaction
 [BsonIgnoreExtraElements]
 internal sealed class DashboardAccusation
 {
-    [BsonId] public string Id { get; set; } = "";
     public string WeekKey { get; set; } = "";
-    public string AccuserId { get; set; } = "";
 }
 
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1812", Justification = "反序列化目标")]
 [BsonIgnoreExtraElements]
 internal sealed class DashboardBountyState
 {
-    [BsonId] public string Id { get; set; } = "";
-    public string AgentUserId { get; set; } = "";
-    public int SurvivedWeeks { get; set; }
-    public int CurrentBounty { get; set; }
     public bool IsLegendaryPrey { get; set; }
 }
 

@@ -21,7 +21,11 @@ builder.Services.AddSingleton<IMongoDatabase>(sp =>
     var mongo = sp.GetRequiredService<IOptions<MongoSettings>>().Value;
     return sp.GetRequiredService<IMongoClient>().GetDatabase(mongo.DatabaseName);
 });
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<ArenaSeasonService>();
+builder.Services.AddHostedService<ArenaSeasonArchiveService>();
 builder.Services.AddSingleton<ArenaSkillService>();
+builder.Services.AddHostedService<SkillOrderRecoveryService>();
 builder.Services.AddSingleton<ArenaPointsConsumerService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ArenaPointsConsumerService>());
 builder.Services.AddSingleton<ArenaPointsDecayService>();

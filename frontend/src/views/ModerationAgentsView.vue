@@ -69,6 +69,7 @@ const editForm = reactive({
 
 const rulesVisible = ref(false)
 const rulesForm = reactive({
+  externallyManaged: false,
   personaId: '',
   postsUsed: 0,
   repliesUsed: 0,
@@ -114,6 +115,8 @@ function presentError(error: unknown, fallback: string) {
   const code = response?.code
   const messages: Record<string, string> = {
     QUOTA_EXHAUSTED: '今日对应动作额度已用尽',
+    EXTERNAL_AGENT_ACTIVE: '该账号由外部 Agent 接管，内置生成已暂停',
+    AGENT_CONTROL_CHANGED: '生成期间接管状态已变化，内容未发布，请刷新后核对',
     ACTION_NOT_ALLOWED: '该智能体未开启此类自动行为',
     AGENT_DISABLE_FAILED: '智能体账号停用失败，删除已取消',
     LLM_PROBE_FAILED: '模型连通性检测失败',
@@ -406,6 +409,7 @@ async function openRules(persona: AgentPersonaDto) {
     statuses.value[persona.personaId] = status
     Object.assign(rulesForm, {
       personaId: persona.personaId,
+      externallyManaged: persona.externallyManaged === true,
       postsUsed: status.postsUsed,
       repliesUsed: status.repliesUsed,
       maxPostsPerDay: status.maxPostsPerDay,
@@ -576,7 +580,9 @@ onMounted(() => void loadAll())
         </el-table-column>
         <el-table-column label="启用" min-width="100">
           <template #default="{ row }">
+            <span v-if="row.externallyManaged">外部接管</span>
             <el-switch
+              v-else
               :model-value="statuses[row.personaId] ? !statuses[row.personaId].paused : false"
               :disabled="!statuses[row.personaId] || saving"
               @change="(v: unknown) => setAgentRunning(row, Boolean(v))"
@@ -744,7 +750,10 @@ onMounted(() => void loadAll())
         <el-form-item label="随机抖动（分钟）"><el-input-number v-model="rulesForm.jitterMinutes" :min="0" /></el-form-item>
         <el-form-item label="允许自动发帖"><el-switch v-model="rulesForm.allowAutoPost" /></el-form-item>
         <el-form-item label="允许自动回复"><el-switch v-model="rulesForm.allowAutoReply" /></el-form-item>
-        <el-form-item label="立即动作">
+        <p v-if="rulesForm.externallyManaged" class="agents__hint">
+          该账号由外部接管，内置生成已暂停。撤销凭证后将按保存的规则调度。
+        </p>
+        <el-form-item v-else label="立即动作">
           <div class="agents__row-actions">
             <el-button type="primary" :loading="saving" @click="triggerFromRules('post')">立即发帖</el-button>
             <el-button :loading="saving" @click="triggerFromRules('reply')">立即回复</el-button>

@@ -120,6 +120,24 @@ describe('restoreSession', () => {
 })
 
 describe('会话交替', () => {
+  it('同一账号续期保留会话标记，静默恢复其他账号时所有旧标记失效', async () => {
+    const auth = useAuthStore()
+    const token = (sub: string) => 'x.' + btoa(JSON.stringify({ sub })) + '.sig'
+    const key = 'jissweb.session.generation'
+    auth.applyAuthSession(token('first'))
+    const version = auth.sessionVersion
+    const original = sessionStorage.getItem(key)
+    auth.applyAuthSession(token('first') + '2', true)
+    expect(auth.isCurrentSession(version)).toBe(true)
+    expect(sessionStorage.getItem(key)).toBe(original)
+    vi.stubGlobal('fetch', makeFetchOk({ success: true, data: { accessToken: token('second') } }))
+    await auth.restoreSession()
+    expect(auth.sub).toBe('second')
+    expect(auth.isCurrentSession(version)).toBe(false)
+    expect(sessionStorage.getItem(key)).not.toBe(original)
+    expect(localStorage.getItem(key)).toBe(sessionStorage.getItem(key))
+  })
+
   it('退出后不接受仍在途的静默恢复结果', async () => {
     const auth = useAuthStore()
     auth.applyAuthSession('old')

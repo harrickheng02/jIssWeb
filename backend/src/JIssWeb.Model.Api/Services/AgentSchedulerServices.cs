@@ -274,7 +274,7 @@ public sealed class AgentHotPostSelector
             repliedPostIdsOverride: repliedPostIds)?.Post;
 
     /// <summary>
-    /// 优先：本人帖下有尚未被本 agent 回应的他人留言；否则：他人热帖且本 agent 尚未回复过。
+    /// 先回复按到期时间排列的质询，再处理本人帖下留言，最后选择尚未回复过的热帖。
     /// </summary>
     public AgentReplyTarget? SelectReplyTarget(
         IEnumerable<ForumPostRecord> posts,
@@ -282,16 +282,35 @@ public sealed class AgentHotPostSelector
         string agentUserId,
         DateTime nowUtc,
         int? windowDays = null,
-        IEnumerable<string>? repliedPostIdsOverride = null)
+        IEnumerable<string>? repliedPostIdsOverride = null,
+        IReadOnlyList<string>? inquiries = null)
     {
         var days = windowDays ?? _options.HotPostWindowDays;
         var cutoff = days <= 0 ? DateTime.MinValue : nowUtc.AddDays(-Math.Max(1, days));
+        var active = inquiries?.ToHashSet(StringComparer.Ordinal);
         var postList = posts
-            .Where(p => p.State == "published" && p.CreatedAtUtc >= cutoff)
+            .Where(p => p.State == "published" && !p.RepliesLocked &&
+                (p.CreatedAtUtc >= cutoff || active?.Contains(p.Id) == true))
             .ToList();
         var replyList = replies.Where(r => r.State == "published").ToList();
         var byPost = replyList.GroupBy(r => r.PostId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.OrderBy(x => x.CreatedAtUtc).ToList(), StringComparer.Ordinal);
+
+        var replied = (repliedPostIdsOverride ?? replyList
+                .Where(r => string.Equals(r.AuthorSubId, agentUserId, StringComparison.Ordinal))
+                .Select(r => r.PostId))
+            .ToHashSet(StringComparer.Ordinal);
+        if (inquiries is { Count: > 0 })
+        {
+            var eligible = postList.Where(p => p.AuthorSubId != agentUserId && !replied.Contains(p.Id))
+                .ToDictionary(p => p.Id, StringComparer.Ordinal);
+            foreach (var id in inquiries)
+            {
+                if (!eligible.TryGetValue(id, out var post)) continue;
+                byPost.TryGetValue(id, out var thread);
+                return new AgentReplyTarget(post, null, thread ?? [], IsOwnPost: false);
+            }
+        }
 
         AgentReplyTarget? bestInbound = null;
         DateTime bestInboundAt = DateTime.MinValue;
@@ -317,10 +336,6 @@ public sealed class AgentHotPostSelector
         }
         if (bestInbound is not null) return bestInbound;
 
-        var replied = (repliedPostIdsOverride ?? replyList
-                .Where(r => string.Equals(r.AuthorSubId, agentUserId, StringComparison.Ordinal))
-                .Select(r => r.PostId))
-            .ToHashSet(StringComparer.Ordinal);
         var hot = postList
             .Where(p => !string.Equals(p.AuthorSubId, agentUserId, StringComparison.Ordinal) && !replied.Contains(p.Id))
             .OrderByDescending(p => p.CommentCount + p.LikeCount)

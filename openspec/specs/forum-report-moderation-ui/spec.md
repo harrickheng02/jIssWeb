@@ -6,7 +6,7 @@
 ## Requirements
 ### Requirement: Authenticated member can open a report flow from post and reply surfaces
 
-The frontend SHALL expose a report entry point on the forum post detail view and on each reply row (or equivalent reply list item) when the viewer is authenticated. The entry SHALL open a modal, drawer, or dedicated inline form where the user can submit optional `reason` text and SHALL call `POST /api/forum/reports` with the correct `targetType` and `targetId`. Anonymous viewers SHALL navigate through sign-in before submitting a report when the UX requires authentication.
+The frontend SHALL expose a report entry point on the forum post detail view and on each reply row (or equivalent reply list item) when the viewer is authenticated and both the target and the thread are readable and not deleted. The entry SHALL open a modal, drawer, or dedicated inline form where the user can submit optional `reason` text and, for persisted forum content, SHALL call `POST /api/forum/reports` with the correct `targetType` and `targetId`. Anonymous viewers SHALL navigate through sign-in before submitting a report when the UX requires authentication.
 
 #### Scenario: Authenticated user reports a post from detail page
 
@@ -22,6 +22,18 @@ The frontend SHALL expose a report entry point on the forum post detail view and
 
 - **WHEN** the report POST completes
 - **THEN** the UI SHALL show explicit success messaging on success and user-visible error messaging on 4xx/5xx responses, including duplicate pending (409) when returned by the API
+
+#### Scenario: An unavailable target
+
+- **WHEN** the post is deleted or a reply is deleted
+- **THEN** the client SHALL omit the report control for the deleted target and for replies under a deleted post
+
+#### Scenario: A submission completes after the user leaves
+
+- **WHEN** the user submits a report
+- **THEN** repeated clicks while the request is pending SHALL NOT duplicate submission
+- **AND** a response from a previous session, page or dismissed dialog SHALL NOT close a new dialog or clear its reason
+- **AND** a failed request in the current dialog SHALL retain its reason and show feedback
 
 ### Requirement: Moderation shell exposes a report queue reachable from governance
 
@@ -125,3 +137,48 @@ The report queue view on **`/moderation/reports`** SHALL expose an **导出证�
 - **WHEN** export returns HTTP 400 with code `REPORT_NOT_CLOSED` or HTTP 404 with code `EVIDENCE_EXPIRED` or `REPORT_NOT_FOUND`
 - **THEN** the UI SHALL show an explicit error message
 
+### Requirement: Report queue reflects the current query and confirmed post state
+
+The report queue SHALL show only the result of the latest requested status and page. An obsolete response MUST NOT replace its rows or total, show a stale error or end loading for the current request. Governance controls SHALL reflect confirmed changes for the same post without changing other posts.
+
+#### Scenario: A moderator changes status while another page is loading
+
+- **WHEN** a moderator changes the status filter from a later page
+- **THEN** the queue SHALL request page one once with the selected filter
+- **AND** an earlier response SHALL NOT change the latest result, including an empty result
+
+#### Scenario: A report is refreshed
+
+- **WHEN** a moderator refreshes the list by acknowledging or updating a report
+- **THEN** the queue SHALL refresh the expanded preview if the report remains visible and clear the selection otherwise
+- **AND** late preview responses from the previous list SHALL NOT replace the current preview
+
+#### Scenario: Multiple reports target the same post
+
+- **WHEN** a moderator successfully toggles sticky, featured or reply lock from a report
+- **THEN** reopening that report or another report about the same post SHALL reflect the confirmed state
+- **AND** a failed action SHALL NOT apply its requested state, and unrelated posts SHALL remain unchanged
+
+### Requirement: Report queue keeps a valid page after moderation
+
+举报队列 SHALL 在结果集收缩后保留有效页码和筛选条件。队列中处理内容删除时 SHALL 留在队列并刷新。
+
+#### Scenario: Last item leaves the last page
+
+- **WHEN** 当前页超过仍有数据的最后一页，服务端未自动修正页码
+- **THEN** 客户端 SHALL 查询最后一个有效页一次，不得用越界空页替换仍有结果的列表
+
+#### Scenario: Empty queue or corrected response
+
+- **WHEN** 服务端确认总数为零，或已经返回修正后的有效页
+- **THEN** 客户端 SHALL 复位到第一页或接收已修正的页码，不得重复查询
+
+#### Scenario: New filter supersedes page correction
+
+- **WHEN** 补查仍在进行，用户切换筛选
+- **THEN** 旧结果 MUST NOT 改变新筛选的当前页、列表、总数、错误或加载状态
+
+#### Scenario: A moderator deletes the post from an expanded report
+
+- **WHEN** 版主在当前展开举报中删除帖子成功
+- **THEN** 队列 SHALL 刷新列表并保留治理工作区，MUST NOT 将版主送回首页

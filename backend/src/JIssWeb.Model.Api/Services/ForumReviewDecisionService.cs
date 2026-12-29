@@ -22,11 +22,16 @@ public sealed class ForumReviewDecisionService
     private readonly IMongoCollection<ForumReplyRecord> _replies;
     private readonly IMongoCollection<ForumModerationAuditRecord> _audit;
     private readonly ForumBoardsOptions _boards;
+    private readonly IForumNotificationWriter _notificationWriter;
+    private readonly ArenaInquiryTasks _inquiries;
 
-    public ForumReviewDecisionService(IMongoClient client, IOptions<MongoSettings> settings, IOptions<ForumBoardsOptions> boards)
+    public ForumReviewDecisionService(IMongoClient client, IOptions<MongoSettings> settings, IOptions<ForumBoardsOptions> boards,
+        ILogger<ForumReviewDecisionService> logger, IForumNotificationWriter notificationWriter)
     {
+        _notificationWriter = notificationWriter;
         _boards = boards.Value;
         var db = client.GetDatabase(settings.Value.DatabaseName);
+        _inquiries = new ArenaInquiryTasks(db, logger);
         _queue = db.GetCollection<ForumModerationQueueRecord>(ForumMongoSetup.ModerationQueueCollectionName);
         _posts = db.GetCollection<ForumPostRecord>(ForumMongoSetup.PostsCollectionName);
         _replies = db.GetCollection<ForumReplyRecord>(ForumMongoSetup.RepliesCollectionName);
@@ -110,18 +115,31 @@ public sealed class ForumReviewDecisionService
         var repeatDelete = resuming && !approve;
         if (string.Equals(row.TargetType, "post", StringComparison.OrdinalIgnoreCase))
         {
-            var change = approve
-                ? Builders<ForumPostRecord>.Update.Set(x => x.State, ForumContentStates.Published)
-                : Builders<ForumPostRecord>.Update.Set(x => x.State, ForumContentStates.Deleted)
-                    .Set(x => x.DeletedAtUtc, decided).Set(x => x.DeletedBySub, SystemActor);
             // A retry may only act on the version that was reviewed. The author
             // may have edited the content and triggered a new moderation verdict.
-            var result = await _posts.UpdateOneAsync(x => x.Id == row.TargetId &&
+            var postFilter = Builders<ForumPostRecord>.Filter.Where(x => x.Id == row.TargetId &&
                 (x.UpdatedAtUtc == null || x.UpdatedAtUtc <= decided) &&
                 (x.State == ForumContentStates.Published || x.State == ForumContentStates.PendingReview ||
-                 repeatDelete && x.State == ForumContentStates.Deleted && x.DeletedAtUtc == decided && x.DeletedBySub == SystemActor),
-                change, cancellationToken: ct);
-            return result.MatchedCount != 0;
+                 repeatDelete && x.State == ForumContentStates.Deleted && x.DeletedAtUtc == decided && x.DeletedBySub == SystemActor));
+            if (!approve)
+            {
+                var hide = Builders<ForumPostRecord>.Update.Set(x => x.State, ForumContentStates.Deleted)
+                    .Set(x => x.DeletedAtUtc, decided).Set(x => x.DeletedBySub, SystemActor);
+                var result = await _posts.UpdateOneAsync(postFilter, hide, cancellationToken: ct);
+                return result.MatchedCount != 0;
+            }
+
+            var published = await _posts.FindOneAndUpdateAsync(postFilter, PublishPost(),
+                new FindOneAndUpdateOptions<ForumPostRecord>
+                {
+                    ReturnDocument = ReturnDocument.After,
+                    Projection = Builders<ForumPostRecord>.Projection.Include(x => x.Title).Include(x => x.IsInquiry)
+                        .Include(x => x.InquiryPublishedAtUtc),
+                }, ct);
+            if (published is null) return false;
+            if (ArenaInquiryTasks.MayHaveTask(published))
+                await _inquiries.OnPostApprovedAsync(row.TargetId, published.InquiryPublishedAtUtc, ct);
+            return true;
         }
         if (!string.Equals(row.TargetType, "reply", StringComparison.OrdinalIgnoreCase)) return false;
 
@@ -163,7 +181,42 @@ public sealed class ForumReviewDecisionService
 
         row.PostId = changed.PostId;
         await ApplyCountOnceAsync(row.PostId, decision, ct);
+        if (approve)
+        {
+            await _inquiries.MarkRespondedAsync(row.PostId, changed.AuthorSubId, changed.CreatedAtUtc, ct);
+            // 使用回复实际所属的公开原帖。先投递再写审计，中断后按同一回复编号重试。
+            var parent = await _posts.Find(p => p.Id == changed.PostId && p.State == ForumContentStates.Published)
+                .Project<ForumPostRecord>(Builders<ForumPostRecord>.Projection
+                    .Include(p => p.AuthorSubId).Include(p => p.Title).Include(p => p.State))
+                .FirstOrDefaultAsync(ct);
+            if (parent is not null) await _notificationWriter.WriteReplyNotificationAsync(parent, changed, ct);
+        }
         return true;
+    }
+
+    private static UpdateDefinition<ForumPostRecord> PublishPost()
+    {
+        // An interrupted decision can resume days later. Record first publication in the
+        // same write as visibility, without changing the original decision or post date.
+        const string state = nameof(ForumPostRecord.State);
+        const string first = nameof(ForumPostRecord.InquiryPublishedAtUtc);
+        var pendingInquiry = new BsonDocument("$and", new BsonArray
+        {
+            new BsonDocument("$eq", new BsonArray { "$" + state, ForumContentStates.PendingReview }),
+            new BsonDocument("$eq", new BsonArray { "$" + nameof(ForumPostRecord.IsInquiry), true }),
+        });
+        PipelineDefinition<ForumPostRecord, ForumPostRecord> pipeline = new[]
+        {
+            new BsonDocument("$set", new BsonDocument
+            {
+                { state, ForumContentStates.Published },
+                { first, new BsonDocument("$cond", new BsonArray
+                    {
+                        pendingInquiry, new BsonDocument("$ifNull", new BsonArray { "$" + first, "$$NOW" }), "$" + first,
+                    }) },
+            }),
+        };
+        return Builders<ForumPostRecord>.Update.Pipeline(pipeline);
     }
 
     private async Task ApplyCountOnceAsync(string postId, ForumReviewDecision decision, CancellationToken ct)

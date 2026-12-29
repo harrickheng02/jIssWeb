@@ -1,5 +1,6 @@
 using JIssWeb.Report.Api.Models;
 using JIssWeb.Report.Api.Services;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Xunit;
 
@@ -13,7 +14,7 @@ public sealed class HallOfTuringServiceTests
     public HallOfTuringServiceTests(HallOfTuringFixture fx) => _fx = fx;
 
     private ArenaHallOfTuringService CreateService() =>
-        new(_fx.Database(), new MaskedHunterNameResolver());
+        new(_fx.Database());
 
     [Fact]
     public async Task HallAsync_仅含已揭露奖章账号_且倒序_且匿名幸存者计数()
@@ -28,7 +29,7 @@ public sealed class HallOfTuringServiceTests
     }
 
     [Fact]
-    public async Task HallAsync_卡片派生_猎手脱敏_驱动模型_世代_话题_互动()
+    public async Task HallAsync_卡片派生_无揭露者信息_驱动模型_世代_话题_互动()
     {
         var vm = await CreateService().HallAsync();
         var per1 = vm.Items.Single(x => x.PersonaId == "per1");
@@ -39,8 +40,9 @@ public sealed class HallOfTuringServiceTests
         Assert.Equal("Gen-1", per1.Generation);
         Assert.Equal(30, per1.SurvivalDays);
         Assert.True(per1.Discovered);
-        Assert.Equal(2, per1.DiscoveredBy.Count);     // 两位猎手 → 两个脱敏代号
-        Assert.All(per1.DiscoveredBy, d => Assert.StartsWith("侦探#", d));
+        var publicCards = System.Text.Json.JsonSerializer.Serialize(vm.Items);
+        Assert.DoesNotContain("DiscoveredBy", publicCards, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("user-hunter-", publicCards);
         Assert.Equal("DeepSeek-V3", per1.DrivingModel); // LlmProfileId 命中
         Assert.Equal(3, per1.TopTopics.Count);
         Assert.Equal("AI伦理", per1.TopTopics[0].Tag);
@@ -51,8 +53,6 @@ public sealed class HallOfTuringServiceTests
         // per2：LlmProfileId 为空 → 降级 Model；SurvivalDays=0 → 由创建时间推算（约 17 天）
         Assert.Equal("doubao", per2.DrivingModel);
         Assert.Equal(200, per2.FinalBounty);
-        var per2Hunter = Assert.Single(per2.DiscoveredBy);
-        Assert.StartsWith("侦探#", per2Hunter);
         Assert.True(per2.SurvivalDays is >= 16 and <= 18);
     }
 
@@ -101,6 +101,39 @@ public sealed class HallOfTuringServiceTests
         Assert.Equal(0.75, trend[0].Aiqi);
         Assert.Equal("2026-11-10", trend[3].WeekKey);
         Assert.Equal(150, trend[3].ActiveUsers);
+    }
+
+    [Fact]
+    public async Task Trend_omits_unverified_legacy_counts_and_unfinished_source_weeks_before_limiting()
+    {
+        var db = _fx.Database();
+        var metrics = db.GetCollection<BsonDocument>("arena_aiqi_results");
+        var jobs = db.GetCollection<BsonDocument>("arena_reveal_jobs");
+        var job = new BsonDocument
+        {
+            { "_id", "partial" }, { "WeekKey", "2024-10-21" }, { "State", "completed" },
+            { "PublishedAtUtc", DateTime.UtcNow.AddDays(-1) }, { "Deliveries", new BsonArray() },
+        };
+        var legacy = new BsonDocument { { "WeekKey", "2026-12-28" }, { "ActiveUsers", 7 } };
+        var incomplete = new BsonDocument
+        {
+            { "WeekKey", "2026-12-21" }, { "ActiveUsers", 8 }, { "SourceWeeks", new BsonArray { "2024-10-21" } },
+        };
+        await jobs.InsertOneAsync(job);
+        await metrics.InsertManyAsync([legacy, incomplete]);
+        try
+        {
+            var trend = await CreateService().AiqiTrendAsync(1);
+            Assert.Equal("2026-11-10", Assert.Single(trend).WeekKey);
+            await jobs.UpdateOneAsync(new BsonDocument("_id", "partial"), Builders<BsonDocument>.Update.Unset("Deliveries"));
+            Assert.Equal("2026-12-21", Assert.Single(await CreateService().AiqiTrendAsync(1)).WeekKey);
+        }
+        finally
+        {
+            await jobs.DeleteOneAsync(new BsonDocument("_id", "partial"));
+            await metrics.DeleteOneAsync(new BsonDocument("_id", legacy["_id"]));
+            await metrics.DeleteOneAsync(new BsonDocument("_id", incomplete["_id"]));
+        }
     }
 
     [Fact]

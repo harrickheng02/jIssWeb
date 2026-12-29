@@ -97,3 +97,31 @@
 - **WHEN** `docs/development` 或 `docs/modules` 中某个本地 Markdown 链接指向不存在的文件
 - **THEN** 校验器 SHALL 报告源文件与无法解析的目标
 - **AND** 校验器自身测试 SHALL 包含该失败样例和合规样例
+
+### Requirement: Complete backend regression gate
+
+后端 CI SHALL 保留现有检查名并与本地共用测试入口，无筛选执行 Model.Api、User.Api、Report.Api、Accounting.Api 和 Frontend.Bff 的完整测试项目。门禁 MUST 包括 Redis 集成测试，依赖下载 MUST 使用受验证的传输与来源校验。
+
+#### Scenario: Healthy backend runner
+
+- **WHEN** runner 可用且依赖校验通过
+- **THEN** 五个项目均 SHALL 实际运行测试并输出各自结果，包括依赖 Docker 的 Redis 集成用例
+
+#### Scenario: Missing infrastructure or invalid result
+
+- **WHEN** Docker 不可用、依赖校验失败、任一项目未发现测试或测试失败
+- **THEN** 后端检查 MUST 失败，不得以部分项目通过作为整体成功的证据
+
+### Requirement: CI handles transient container image pull failures before test execution
+
+后端和浏览器 CI SHALL 在测试之前准备本任务所需的容器镜像。临时拉取失败可有限重试，测试本身 MUST NOT 因此被重试、筛选或跳过。
+
+#### Scenario: Image is cached or temporarily unavailable
+
+- **WHEN** 镜像已存在或下载遇到暂时性网络或上游故障
+- **THEN** 已存在的镜像 SHALL 直接使用，缺失镜像的临时拉取错误 SHALL 在准备步骤超时内最多尝试三次
+
+#### Scenario: Permanent error or retry limit reached
+
+- **WHEN** 镜像下载被拒绝、镜像不存在或临时故障持续到重试上限
+- **THEN** 准备步骤 SHALL 失败并阻止该 job 继续执行，日志 MUST NOT 输出含签名或凭据的原始诊断

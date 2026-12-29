@@ -42,11 +42,21 @@ public sealed class ArenaRevealBackgroundService : BackgroundService
             return;
         }
 
-        if (opts.CatchUpEnabled)
+        await Task.WhenAll(RecoverAsync(stoppingToken), ScheduleAsync(stoppingToken)).ConfigureAwait(false);
+    }
+
+    // 恢复已开始的批次不创建新的漏跑周，独立于启动时补跑。总开关停用时不会启动。
+    private async Task RecoverAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        do
         {
             try
             {
-                await CatchUpAsync(stoppingToken).ConfigureAwait(false);
+                using var scope = _scopeFactory.CreateScope();
+                var service = scope.ServiceProvider.GetRequiredService<IArenaRevealService>();
+                foreach (var week in await service.PendingWeeksAsync(stoppingToken))
+                    await RunRevealAsync(week, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -54,7 +64,29 @@ public sealed class ArenaRevealBackgroundService : BackgroundService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Arena reveal catch-up failed.");
+                _logger.LogWarning("Arena reveal recovery deferred ({ErrorType}).", ex.GetType().Name);
+            }
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    private async Task ScheduleAsync(CancellationToken stoppingToken)
+    {
+        var opts = _options.Value;
+        var started = DateTimeOffset.UtcNow;
+        var nextRun = ArenaRevealSchedule.ComputeNextRunUtc(started, opts.RevealHourLocal, opts.TimeZoneId);
+        if (opts.CatchUpEnabled)
+        {
+            try
+            {
+                await CatchUpAsync(started, stoppingToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError("Arena reveal catch-up failed ({ErrorType}).", ex.GetType().Name);
             }
         }
 
@@ -62,15 +94,14 @@ public sealed class ArenaRevealBackgroundService : BackgroundService
         {
             try
             {
-                var nextRun = ArenaRevealSchedule.ComputeNextRunUtc(
-                    DateTimeOffset.UtcNow, opts.RevealHourLocal, opts.TimeZoneId);
                 var delay = nextRun - DateTimeOffset.UtcNow;
                 if (delay < TimeSpan.Zero) delay = TimeSpan.Zero;
 
                 await Task.Delay(delay, stoppingToken).ConfigureAwait(false);
                 if (stoppingToken.IsCancellationRequested) break;
 
-                var weekKey = ArenaRevealSchedule.ComputeRevealWeekKey(DateTimeOffset.UtcNow, opts.TimeZoneId);
+                var weekKey = ArenaRevealSchedule.ComputeRevealWeekKey(nextRun, opts.TimeZoneId);
+                nextRun = ArenaRevealSchedule.ComputeNextRunUtc(nextRun, opts.RevealHourLocal, opts.TimeZoneId);
                 await RunRevealAsync(weekKey, stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -79,19 +110,17 @@ public sealed class ArenaRevealBackgroundService : BackgroundService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Arena reveal scheduled pass failed.");
+                _logger.LogError("Arena reveal scheduled pass failed ({ErrorType}).", ex.GetType().Name);
             }
         }
     }
 
-    private async Task CatchUpAsync(CancellationToken cancellationToken)
+    private async Task CatchUpAsync(DateTimeOffset started, CancellationToken cancellationToken)
     {
         var opts = _options.Value;
-        for (var i = 1; i <= MaxCatchUpWeeks; i++)
+        foreach (var weekKey in ArenaRevealSchedule.DueWeeks(started, opts.RevealHourLocal, opts.TimeZoneId, MaxCatchUpWeeks))
         {
             if (cancellationToken.IsCancellationRequested) break;
-            var weekKey = ArenaRevealSchedule.WeekKeyForLocalDate(
-                DateTimeOffset.UtcNow, -7 * i, opts.TimeZoneId);
             await RunRevealAsync(weekKey, cancellationToken).ConfigureAwait(false);
         }
     }

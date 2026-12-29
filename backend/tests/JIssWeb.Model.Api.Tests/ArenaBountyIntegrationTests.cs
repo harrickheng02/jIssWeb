@@ -180,7 +180,7 @@ public class ArenaBountyIntegrationTests
         Assert.Equal(0, await bounty.ComputeWeekAsync(WeekKey));
         Assert.Equal(0, await States().CountDocumentsAsync(FilterDefinition<ArenaBountyStateRecord>.Empty));
         Assert.Equal(0, await AnnouncementsRaw().CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
-        Assert.Equal(50, await bounty.GetBountyAsync("prey", WeekKey));
+        Assert.Equal(new ArenaBountyReward(50, false), await bounty.GetBountyAsync("prey", WeekKey));
     }
 
     [Fact]
@@ -220,6 +220,31 @@ public class ArenaBountyIntegrationTests
         // 下一周再跑不重复发放（下界条件 + MedalAwardedAtUtc 已置位）。
         await bounty.ComputeWeekAsync(WeekAt(3));
         Assert.Equal(1, await AnnouncementsRaw().CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+    }
+
+    [Fact]
+    public async Task Recovery_after_a_later_medal_does_not_award_a_hunter_badge_for_an_ordinary_target()
+    {
+        await _fx.ClearAsync();
+        const string target = "third-week";
+        SeedPersona(target, WeekEndUtc.AddDays(-21));
+        SeedTally(WeekKey, target);
+        SeedAccusations(WeekKey, target, "h1", "h2", "h3");
+        var (bounty, reveal) = CreateServices(Enabled());
+        Task Validate(BsonDocument rule) => Db().RunCommandAsync<BsonDocument>(new BsonDocument
+        {
+            { "collMod", ArenaMongoSetup.RevealJobsCollectionName }, { "validator", rule },
+        });
+        await Validate(new BsonDocument("State", new BsonDocument("$ne", "revealing")));
+        try { Assert.Equal(RevealOutcome.Skipped, await reveal.RevealWeekAsync(WeekKey)); }
+        finally { await Validate(new BsonDocument()); }
+
+        Assert.False((await States().Find(s => s.AgentUserId == target).SingleAsync()).IsLegendaryPrey);
+        await bounty.ComputeWeekAsync(WeekAt(1));
+        Assert.True((await States().Find(s => s.AgentUserId == target).SingleAsync()).IsLegendaryPrey);
+        Assert.Equal(RevealOutcome.Processed, await reveal.RevealWeekAsync(WeekKey));
+        Assert.False(await Db().GetCollection<ArenaHunterBadgeRecord>(ArenaMongoSetup.HunterBadgesCollectionName)
+            .Find(_ => true).AnyAsync());
     }
 
     [Fact]
@@ -453,11 +478,11 @@ internal sealed class ThrowingBountyService : IArenaBountyService
     public Task<int> ComputeWeekAsync(string weekKey, CancellationToken cancellationToken = default)
         => throw new InvalidOperationException("simulated bounty computation failure");
 
-    public Task<int> GetBountyAsync(string targetUserId, string weekKey, CancellationToken cancellationToken = default)
-        => Task.FromResult(50);
+    public Task<ArenaBountyReward> GetBountyAsync(string targetUserId, string weekKey, CancellationToken cancellationToken = default)
+        => Task.FromResult(new ArenaBountyReward(50, false));
 
     public Task RecordHunterBadgeAsync(
-        string userId, string targetUserId, string weekKey, int bountyPoints,
+        string userId, string weekKey, int bountyPoints,
         CancellationToken cancellationToken = default)
         => Task.CompletedTask;
 }

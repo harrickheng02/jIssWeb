@@ -87,21 +87,7 @@ public sealed class GameplayPanel
 {
     public int WeeklyAccusations { get; set; }
     public DateTime NextRevealAtUtc { get; set; }
-    public List<LegendaryPreyItem> LegendaryPrey { get; set; } = new();
-    public List<TopDetectiveItem> TopDetectives { get; set; } = new();
-}
-
-public sealed class LegendaryPreyItem
-{
-    public string PersonaId { get; set; } = "";
-    public int SurvivedWeeks { get; set; }
-    public int CurrentBounty { get; set; }
-}
-
-public sealed class TopDetectiveItem
-{
-    public string UserId { get; set; } = "";
-    public int Count { get; set; }
+    public int LegendaryPreyCount { get; set; }
 }
 
 public sealed class QueuePanel
