@@ -15,7 +15,7 @@ export function seedPoints({ query }, postId, hit = true) {
     ${model}
     const user = model.forum_posts.findOne({_id:${JSON.stringify(postId)}}).AuthorSubId
     const type = ${JSON.stringify(hit ? 'accusation_hit' : 'accusation_miss')}
-    model.arena_reveal_jobs.updateOne({WeekKey:'fixture'}, {$setOnInsert:{_id:ObjectId().toHexString(),State:'completed',PublishedAtUtc:new Date()}}, {upsert:true})
+    model.arena_reveal_jobs.updateOne({WeekKey:'fixture'}, {$setOnInsert:{_id:ObjectId().toHexString(),State:'completed',PublishedAtUtc:new Date(),DeliveredAtUtc:new Date()}}, {upsert:true})
     const events = Array.from({length:${n}}, (_, index) => ({
       _id: ObjectId().toHexString(), EventId:type + '-' + index, UserId:user,
       Type:type, Delta:${hit ? 50 : -5}, TargetUserId:'fixture-' + index,

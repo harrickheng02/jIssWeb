@@ -16,10 +16,10 @@ internal static class SettlementPublication
         var projection = Builders<BsonDocument>.Projection.Include("WeekKey").Include("State")
             .Include("PublishedAtUtc").Include("DeliveredAtUtc").Exclude("_id");
         var rows = await jobs.Find(f.In("WeekKey", weeks) & f.Eq("State", "completed")
-                & f.Lte("PublishedAtUtc", now) & f.Exists("Deliveries", false))
+                & f.Lte("PublishedAtUtc", now) & f.Lte("DeliveredAtUtc", now) & f.Exists("Deliveries", false))
             .Project(projection).ToListAsync(ct);
         return rows.Where(r => r["WeekKey"].IsString && r["State"] == "completed" && r["PublishedAtUtc"].IsBsonDateTime
-                && (!r.TryGetValue("DeliveredAtUtc", out var released) || released.IsBsonDateTime && released.ToUniversalTime() <= now))
+                && r["DeliveredAtUtc"].IsBsonDateTime)
             .Select(r => r["WeekKey"].AsString).ToHashSet(StringComparer.Ordinal);
     }
 }

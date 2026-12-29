@@ -5,7 +5,7 @@ namespace JIssWeb.Model.Api.Models;
 
 /// <summary>
 /// 周揭露批次。weekKey 唯一，状态 settling → settled → revealing → completed（D5 分阶段幂等）。
-/// state=completed 配合 publishedAtUtc 是唯一的对外可见性门禁。
+/// completed 和 PublishedAtUtc 确认结算。投递完成后才写入 DeliveredAtUtc 供账务使用。
 /// </summary>
 public class ArenaRevealJobRecord
 {

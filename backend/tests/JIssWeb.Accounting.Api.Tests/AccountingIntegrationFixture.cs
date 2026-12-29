@@ -31,7 +31,8 @@ public sealed class AccountingIntegrationFixture : IAsyncLifetime
     public Task PublishWeekAsync(string week) =>
         GetDatabase().GetCollection<BsonDocument>("arena_reveal_jobs")
             .UpdateOneAsync(Builders<BsonDocument>.Filter.Eq("WeekKey", week),
-                Builders<BsonDocument>.Update.Set("State", "completed").Set("PublishedAtUtc", DateTime.UtcNow),
+                Builders<BsonDocument>.Update.Set("State", "completed").Set("PublishedAtUtc", DateTime.UtcNow)
+                    .Set("DeliveredAtUtc", DateTime.UtcNow),
                 new UpdateOptions { IsUpsert = true });
 
     public async Task ClearAsync()

@@ -305,6 +305,43 @@ public partial class ArenaRevealPipelineTests
         Assert.Equal(RevealOutcome.Skipped, await CreateService().RevealWeekAsync(RecoveryWeek));
     }
 
+    [Theory]
+    [InlineData("delivered")]
+    [InlineData("private")]
+    [InlineData("pending")]
+    [InlineData("empty")]
+    public async Task Recovery_only_certifies_completed_legacy_weeks_without_private_work(string scenario)
+    {
+        await SetUpRecoveryAsync();
+        var service = CreateService();
+        Assert.Equal(RevealOutcome.Processed, await service.RevealWeekAsync(RecoveryWeek));
+        var job = await Jobs.Find(j => j.WeekKey == RecoveryWeek).SingleAsync();
+        var published = job.PublishedAtUtc;
+        var update = Builders<ArenaRevealJobRecord>.Update.Unset(j => j.DeliveredAtUtc)
+            .Set(j => j.UpdatedAtUtc, DateTime.UtcNow.AddDays(-2));
+        if (scenario == "private")
+            await Posts.UpdateOneAsync(p => p.AuthorSubId == RecoveryTarget,
+                Builders<ForumPostRecord>.Update.Set(p => p.State, "arena_pending"));
+        if (scenario == "pending")
+            await Notices.UpdateOneAsync(n => n.BatchId == job.Id,
+                Builders<InAppNotificationRecord>.Update.Unset(n => n.ReleasedAtUtc));
+        if (scenario == "empty")
+            update = update.Set(j => j.ConfessionPostIds, new List<string>());
+        await Jobs.UpdateOneAsync(j => j.Id == job.Id, update);
+        var pending = await service.PendingWeeksAsync();
+        var after = await Jobs.Find(j => j.Id == job.Id).SingleAsync();
+        Assert.Equal(scenario is "delivered" or "empty", after.DeliveredAtUtc.HasValue);
+        Assert.Equal(published, after.PublishedAtUtc);
+        Assert.Equal(scenario == "pending", pending.Contains(RecoveryWeek));
+        if (scenario == "pending")
+        {
+            Assert.Equal(RevealOutcome.Processed, await service.RevealWeekAsync(RecoveryWeek));
+            Assert.NotNull((await Jobs.Find(j => j.Id == job.Id).SingleAsync()).DeliveredAtUtc);
+        }
+        if (scenario == "private") Assert.Equal("arena_pending",
+            (await Posts.Find(p => p.AuthorSubId == RecoveryTarget).SingleAsync()).State);
+    }
+
     [Fact]
     public async Task Unlinked_private_post_and_a_missing_original_plan_are_not_authority_to_publish()
     {

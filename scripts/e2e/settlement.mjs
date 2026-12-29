@@ -35,7 +35,7 @@ export async function checkSeasonRecovery(register) {
     const verified = read(`
       const job = model.arena_reveal_jobs.findOne({WeekKey:'2024-12-16'})
       const posted = model.user_points_transactions.find({Type:'accusation_hit'}).toArray()
-      job.State === 'completed' && job.PublishedAtUtc instanceof Date && !job.RunId && !job.Deliveries &&
+      job.State === 'completed' && job.PublishedAtUtc instanceof Date && job.DeliveredAtUtc instanceof Date && !job.RunId && !job.Deliveries &&
         job.ConfessionPostIds.length === 1 &&
         model.forum_posts.countDocuments({_id:job.ConfessionPostIds[0], State:'published'}) === 1 &&
         model.agent_personas.countDocuments({State:'eliminated'}) === 1 &&

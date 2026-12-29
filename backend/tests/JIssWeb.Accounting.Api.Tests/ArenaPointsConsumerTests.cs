@@ -200,6 +200,54 @@ public class ArenaPointsConsumerTests(AccountingIntegrationFixture fx)
         Assert.True(await inventory.Find(x => x.Consumed).AnyAsync());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Unpublished_late_miss_must_block_later_credits_across_restarts(bool hasReadyPrefix)
+    {
+        await fx.ClearAsync();
+        var prefix = hasReadyPrefix ? Delayed(ArenaSourceEventType.Hit, 70) : null;
+        if (prefix is not null)
+        {
+            prefix.UserId = "other";
+            prefix.WeekId = "ready";
+            await fx.PublishWeekAsync("ready");
+        }
+        var miss = Delayed(ArenaSourceEventType.Miss, -5);
+        await SeedEventAsync("first", ArenaSourceEventType.Hit, 50, "checkpoint");
+        await Create().RunOnceAsync();
+        if (prefix is not null) await EventsCol().InsertOneAsync(prefix);
+        await EventsCol().InsertOneAsync(miss);
+        await SeedEventAsync("late", ArenaSourceEventType.Hit, 50, "new");
+        await Task.WhenAll(Create().RunOnceAsync(), Create().RunOnceAsync());
+        await Create().RunOnceAsync();
+        if (hasReadyPrefix) Assert.Equal(70, await BalanceOfAsync("other"));
+        Assert.Equal(0, await BalanceOfAsync("late"));
+        await fx.PublishWeekAsync("old");
+        await Task.WhenAll(Create().RunOnceAsync(), Create().RunOnceAsync());
+        await Create().RunOnceAsync();
+        Assert.Equal(50, await BalanceOfAsync("late"));
+        var tx = fx.GetDatabase().GetCollection<UserPointsTransactionRecord>(AccountingMongoSetup.TransactionsCollectionName);
+        Assert.Equal(50, (await tx.Find(t => t.UserId == "late").SingleAsync()).BalanceAfter);
+        var receipts = fx.GetDatabase().GetCollection<ArenaPointsConsumedEventRecord>(AccountingMongoSetup.ConsumedEventsCollectionName);
+        Assert.True(await receipts.Find(r => r.EventId == miss.EventId && !r.Pending).AnyAsync());
+    }
+
+    [Fact]
+    public async Task Legacy_completion_without_verified_delivery_cannot_change_balances()
+    {
+        await fx.ClearAsync();
+        var db = fx.GetDatabase();
+        await SeedEventAsync("late", ArenaSourceEventType.Hit, 50, "legacy");
+        var jobs = db.GetCollection<BsonDocument>("arena_reveal_jobs");
+        await jobs.UpdateOneAsync(new BsonDocument("WeekKey", "legacy"), Builders<BsonDocument>.Update.Unset("DeliveredAtUtc"));
+        await Create().RunOnceAsync();
+        Assert.Equal(0, await BalanceOfAsync("late"));
+        await jobs.UpdateOneAsync(new BsonDocument("WeekKey", "legacy"), Builders<BsonDocument>.Update.CurrentDate("DeliveredAtUtc"));
+        await Create().RunOnceAsync();
+        Assert.Equal(50, await BalanceOfAsync("late"));
+    }
+
     [Fact]
     public async Task Legacy_cursor_revisits_late_events_beyond_the_first_review_page()
     {

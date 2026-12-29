@@ -56,6 +56,23 @@ public sealed class ArenaPointsConsumerService : BackgroundService
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
+    // 两个实例同时首次写入同一唯一键时，findAndModify 可能报重复键。
+    // 只对相同条件重试一次且禁止插入，沿用已写入的页、回执或余额。
+    private static async Task<T> UpsertAsync<T>(IMongoCollection<T> collection,
+        System.Linq.Expressions.Expression<Func<T, bool>> key, UpdateDefinition<T> update, CancellationToken ct)
+    {
+        Task<T> Write(bool insert) => collection.FindOneAndUpdateAsync(key, update,
+            new FindOneAndUpdateOptions<T> { IsUpsert = insert, ReturnDocument = ReturnDocument.After }, ct);
+        try { return await Write(true); }
+        catch (MongoException ex) when (ex is MongoCommandException { Code: 11000 }
+            or MongoWriteException { WriteError.Category: ServerErrorCategory.DuplicateKey })
+        {
+            var current = await Write(false);
+            if (current is null) throw;
+            return current;
+        }
+    }
+
     private const int PageSize = 200;
 
     /// <summary>先完成已领取的整页。ObjectId 只用来分页，不代表写入顺序。</summary>
@@ -67,10 +84,8 @@ public sealed class ArenaPointsConsumerService : BackgroundService
             var state = await _state.Find(s => s.Id == "singleton").FirstOrDefaultAsync(ct);
             if (state is null)
             {
-                state = await _state.FindOneAndUpdateAsync(s => s.Id == "singleton",
-                    Builders<ArenaPointsConsumerStateRecord>.Update.SetOnInsert(s => s.LastProcessedId, ""),
-                    new FindOneAndUpdateOptions<ArenaPointsConsumerStateRecord>
-                        { IsUpsert = true, ReturnDocument = ReturnDocument.After }, ct);
+                state = await UpsertAsync(_state, s => s.Id == "singleton",
+                    Builders<ArenaPointsConsumerStateRecord>.Update.SetOnInsert(s => s.LastProcessedId, ""), ct);
             }
 
             List<ArenaSourceEventRecord> batch;
@@ -94,7 +109,6 @@ public sealed class ArenaPointsConsumerService : BackgroundService
                 {
                     batch = await _events.Find(Builders<ArenaSourceEventRecord>.Filter.Gt(e => e.Id, state.LastProcessedId))
                         .SortBy(e => e.Id).Limit(PageSize).ToListAsync(ct);
-                    await KeepPublishedPrefixAsync(batch, ct);
                 }
                 if (batch.Count == 0 && before == state.ReviewBeforeId) return;
 
@@ -110,7 +124,11 @@ public sealed class ArenaPointsConsumerService : BackgroundService
                 state.Version = version;
             }
 
-            foreach (var ev in batch)
+            // 正向和回扫都先固定整页，再按发布状态处理连续前缀。未放行的余项留在单例中，
+            // 重启或并发消费者都不能越过它们领取新页。
+            var ready = await PublishedPrefixLengthAsync(batch, ct);
+            if (ready == 0) return;
+            foreach (var ev in batch.Take(ready))
             {
                 // 必须先读快照，再查是否仍待处理。暂停的实例不能覆盖后续已完成的结算。
                 var prior = await _ledger.Find(l => l.UserId == ev.UserId).Project(l => l.LastSettlement)
@@ -126,9 +144,15 @@ public sealed class ArenaPointsConsumerService : BackgroundService
                     cancellationToken: ct);
             }
 
+            var advance = Builders<ArenaPointsConsumerStateRecord>.Update
+                .Max(s => s.LastProcessedId, batch[ready - 1].Id).CurrentDate(s => s.UpdatedAtUtc)
+                .Set(s => s.Version, Guid.NewGuid().ToString("N"));
+            advance = ready == batch.Count
+                ? advance.Unset(s => s.ActiveIds)
+                : advance.Set(s => s.ActiveIds, batch.Skip(ready).Select(e => e.Id).ToArray());
             await _state.UpdateOneAsync(s => s.Id == "singleton" && s.Version == state.Version,
-                Builders<ArenaPointsConsumerStateRecord>.Update.Max(s => s.LastProcessedId, batch[^1].Id)
-                    .Unset(s => s.ActiveIds).CurrentDate(s => s.UpdatedAtUtc), cancellationToken: ct);
+                advance, cancellationToken: ct);
+            if (ready < batch.Count) return;
         }
     }
 
@@ -149,16 +173,14 @@ public sealed class ArenaPointsConsumerService : BackgroundService
         string? next = page.Count < PageSize ? null : page[^1].Id;
         if (missing.Length == 0) return ([], next);
         var batch = await _events.Find(e => missing.Contains(e.Id)).SortBy(e => e.Id).ToListAsync(ct);
-        await KeepPublishedPrefixAsync(batch, ct);
         return (batch, next);
     }
 
-    private async Task KeepPublishedPrefixAsync(List<ArenaSourceEventRecord> batch, CancellationToken ct)
+    private async Task<int> PublishedPrefixLengthAsync(List<ArenaSourceEventRecord> batch, CancellationToken ct)
     {
-        if (batch.Count == 0) return;
         var published = await SettlementPublication.ReadAsync(_revealJobs, batch.Select(e => e.WeekId), ct);
         var blocked = batch.FindIndex(e => !published.Contains(e.WeekId));
-        if (blocked >= 0) batch.RemoveRange(blocked, batch.Count - blocked);
+        return blocked < 0 ? batch.Count : blocked;
     }
 
     private async Task<ArenaPointsConsumedEventRecord> ClaimAsync(ArenaSourceEventRecord ev, CancellationToken ct)
@@ -173,11 +195,7 @@ public sealed class ArenaPointsConsumerService : BackgroundService
             if (shield is not null) insert = insert.SetOnInsert(x => x.ShieldId, shield);
         }
 
-        return await _consumed.FindOneAndUpdateAsync(x => x.EventId == ev.EventId, insert,
-            new FindOneAndUpdateOptions<ArenaPointsConsumedEventRecord>
-            {
-                IsUpsert = true, ReturnDocument = ReturnDocument.After,
-            }, ct);
+        return await UpsertAsync(_consumed, x => x.EventId == ev.EventId, insert, ct);
     }
 
     private async Task<bool> WaiveWithShieldAsync(
@@ -216,8 +234,7 @@ public sealed class ArenaPointsConsumerService : BackgroundService
                 { "UpdatedAtUtc", IfNew("$$NOW", "$UpdatedAtUtc") },
             }),
         });
-        var ledger = await _ledger.FindOneAndUpdateAsync(x => x.UserId == ev.UserId, update,
-            new FindOneAndUpdateOptions<UserPointsLedgerRecord> { IsUpsert = true, ReturnDocument = ReturnDocument.After }, ct);
+        var ledger = await UpsertAsync(_ledger, x => x.UserId == ev.UserId, update, ct);
         var applied = ledger.LastSettlement!;
         // 不同快照只可能来自已完成本笔并继续处理的其他实例。零变动也不追加明细。
         if (applied.SourceId != ev.Id || applied.After == applied.Before) return;

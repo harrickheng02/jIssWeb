@@ -55,6 +55,7 @@ public class ArenaAiqiBatchTests(AccountingIntegrationFixture fx)
     [InlineData("missing")]
     [InlineData("revealing")]
     [InlineData("delivering")]
+    [InlineData("legacy")]
     [InlineData("future")]
     public async Task A_partial_week_cannot_claim_metrics_or_disclose_intermediate_counts(string status)
     {
@@ -72,6 +73,7 @@ public class ArenaAiqiBatchTests(AccountingIntegrationFixture fx)
                 { "WeekKey", "wk" }, { "State", status == "revealing" ? status : "completed" },
                 { "PublishedAtUtc", DateTime.UtcNow.AddDays(status == "future" ? 1 : -1) },
             };
+            if (status != "legacy") job["DeliveredAtUtc"] = DateTime.UtcNow;
             if (status == "delivering") job["Deliveries"] = new BsonArray();
             await jobs.InsertOneAsync(job);
         }

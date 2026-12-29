@@ -125,7 +125,7 @@ export async function checkReaderSeason(page, { base, query }) {
   expect(query(`
     ${model}
     model.arena_reveal_jobs.updateOne({WeekKey:'late',State:'revealing'},
-      {$set:{State:'completed',PublishedAtUtc:new Date()}}).modifiedCount
+      {$set:{State:'completed',PublishedAtUtc:new Date(),DeliveredAtUtc:new Date()}}).modifiedCount
   `)).toBe('1')
   const postings = `${model}; model.user_points_transactions.countDocuments({Type:'accusation_hit',Delta:65})`
   await expect.poll(() => query(postings), { timeout: 45_000, intervals: [1000, 3000, 5000] }).toBe('1')

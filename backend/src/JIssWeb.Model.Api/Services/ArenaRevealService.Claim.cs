@@ -27,8 +27,48 @@ public sealed partial class ArenaRevealService
         var now = DateTimeOffset.UtcNow;
         var last = ArenaRevealSchedule.DueWeeks(now, _options.RevealHourLocal, _options.TimeZoneId, 1)[0];
         var due = Builders<ArenaRevealJobRecord>.Filter.Lte(x => x.WeekKey, last);
-        return await _jobs.Find(Recoverable(now.UtcDateTime) & due).SortBy(x => x.UpdatedAtUtc).Limit(12)
+        var pending = await _jobs.Find(Recoverable(now.UtcDateTime) & due).SortBy(x => x.UpdatedAtUtc).Limit(12)
             .Project(x => x.WeekKey).ToListAsync(ct);
+        await VerifyLegacyDeliveriesAsync(due, now.UtcDateTime, pending, ct);
+        return pending;
+    }
+
+    // 旧版先写 completed 再放行通知和自白。仅由 Model 核对旧批次，账务不读取论坛隐私数据。
+    private async Task VerifyLegacyDeliveriesAsync(FilterDefinition<ArenaRevealJobRecord> due, DateTime now,
+        List<string> pending, CancellationToken ct)
+    {
+        var f = Builders<ArenaRevealJobRecord>.Filter;
+        var legacy = due & f.Eq(j => j.State, ArenaRevealJobState.Completed) & f.Lte(j => j.PublishedAtUtc, now)
+            & f.Lte(j => j.UpdatedAtUtc, now - LeaseDuration) & f.Eq(j => j.RunId, null)
+            & f.Exists(j => j.Deliveries, false) & f.Exists(j => j.DeliveredAtUtc, false);
+        using var cursor = await _jobs.Find(legacy, new FindOptions { BatchSize = 64 })
+            .SortBy(j => j.UpdatedAtUtc)
+            .Project(j => new { j.Id, j.WeekKey, j.ConfessionPostIds, j.UpdatedAtUtc }).ToCursorAsync(ct);
+        while (await cursor.MoveNextAsync(ct))
+        {
+            var rows = cursor.Current.ToList();
+            if (rows.Count == 0) continue;
+            var ids = rows.Select(j => j.Id).ToArray();
+            var postIds = rows.SelectMany(j => j.ConfessionPostIds).ToArray();
+            var waiting = (await _notifications.Find(n => ids.Contains(n.BatchId) && n.ReleasedAtUtc == null)
+                .Project(n => n.BatchId).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+            var hidden = (await _posts.Find(p => postIds.Contains(p.Id) && p.State == ForumContentStates.ArenaPending)
+                .Project(p => p.Id).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+            var confirmed = new List<WriteModel<ArenaRevealJobRecord>>();
+            foreach (var row in rows)
+            {
+                if (waiting.Contains(row.Id))
+                {
+                    if (pending.Count < 12) pending.Add(row.WeekKey);
+                    continue;
+                }
+                if (row.ConfessionPostIds.Any(hidden.Contains)) continue;
+                confirmed.Add(new UpdateOneModel<ArenaRevealJobRecord>(
+                    legacy & f.Eq(j => j.Id, row.Id) & f.Eq(j => j.UpdatedAtUtc, row.UpdatedAtUtc),
+                    Builders<ArenaRevealJobRecord>.Update.Set(j => j.DeliveredAtUtc, now)));
+            }
+            if (confirmed.Count > 0) await _jobs.BulkWriteAsync(confirmed, cancellationToken: ct);
+        }
     }
 
     public async Task<ClaimOutcome> TryClaimWeekAsync(string weekKey, CancellationToken cancellationToken = default) =>
@@ -64,7 +104,7 @@ public sealed partial class ArenaRevealService
     {
         var cutoff = now - LeaseDuration;
         var original = await _jobs.Find(j => j.WeekKey == owner.WeekKey && j.State == ArenaRevealJobState.Completed
-                && j.PublishedAtUtc <= now && j.UpdatedAtUtc <= cutoff && j.Deliveries == null && j.RunId == null)
+                && j.PublishedAtUtc <= now && j.UpdatedAtUtc <= cutoff && j.Deliveries == null && j.DeliveredAtUtc == null && j.RunId == null)
             .FirstOrDefaultAsync(ct);
         if (original is null || original.ConfessionPostIds.Count == 0) return null;
 
@@ -73,7 +113,10 @@ public sealed partial class ArenaRevealService
         if (pending.Count == 0) return null;
         var authors = await _posts.Find(p => original.ConfessionPostIds.Contains(p.Id) &&
                 (p.State == ForumContentStates.ArenaPending || p.State == ForumContentStates.Published))
-            .Project(p => new { p.Id, p.AuthorSubId }).ToListAsync(ct);
+            .Project(p => new { p.Id, p.AuthorSubId, p.State }).ToListAsync(ct);
+        // 未关联任何原始回执的私有自白不能随同其余回执一起标记完成。
+        var linked = pending.Select(n => n.PostId).ToHashSet(StringComparer.Ordinal);
+        if (authors.Any(p => p.State == ForumContentStates.ArenaPending && !linked.Contains(p.Id))) return null;
         var targets = authors.ToDictionary(p => p.Id, p => p.AuthorSubId);
         var hits = await _events.Find(e => e.WeekId == owner.WeekKey && e.Type == ArenaPointsEventType.Hit)
             .Project(e => new { e.EventId, e.UserId, e.TargetUserId }).ToListAsync(ct);
@@ -93,7 +136,7 @@ public sealed partial class ArenaRevealService
             LegacyRecipients = group.Select(n => n.RecipientSubId).ToList(),
         }).ToList();
         return await _jobs.FindOneAndUpdateAsync(j => j.Id == original.Id && j.State == ArenaRevealJobState.Completed
-                && j.UpdatedAtUtc == original.UpdatedAtUtc && j.Deliveries == null && j.RunId == null,
+                && j.UpdatedAtUtc == original.UpdatedAtUtc && j.Deliveries == null && j.DeliveredAtUtc == null && j.RunId == null,
             Builders<ArenaRevealJobRecord>.Update.Set(j => j.RunId, owner.RunId).Set(j => j.LeaseUntilUtc, owner.LeaseUntilUtc)
                 .Set(j => j.UpdatedAtUtc, now).Set(j => j.Deliveries, work),
             new FindOneAndUpdateOptions<ArenaRevealJobRecord> { ReturnDocument = ReturnDocument.After }, ct);
