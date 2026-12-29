@@ -127,6 +127,44 @@ async function visit(moderator = false, fromInbox = false) {
   return { root, auth, router, go, write, check }
 }
 
+describe('帖子详情随治理权限变化重新读取', () => {
+  const scoped = (ids: string[]) => 'header.' + btoa(JSON.stringify({
+    sub: 'mod', forumRole: 'moderator', forumBoardIds: JSON.stringify(ids),
+  })) + '.sig'
+
+  it.each(['post', 'reply', 'rendered'] as const)('续期后无法看到原授权下的 %s 待审内容', async stage => {
+    const pending = deferred()
+    const privatePost = { ...post('A').data, title: '待审的旧工单', state: 'pending_review', pendingReview: true }
+    const privateReply = { ...replies('old').data[0], body: '待审的旧回复', state: 'pending_review', pendingReview: true }
+    if (stage === 'post') getForumPost.mockReturnValueOnce(pending.promise)
+    else if (stage === 'reply') listForumReplies.mockReturnValueOnce(pending.promise)
+    else getForumPost.mockReturnValueOnce({ success: true, data: privatePost })
+    const { root, auth } = await visit(true)
+    if (stage === 'rendered') expect(root.textContent).toContain(privatePost.title)
+    const version = auth.sessionVersion
+    auth.applyAuthSession(stage === 'reply' ? token('mod') : scoped(['other']), true)
+    await flush()
+    expect(auth.sessionVersion).toBe(version)
+    pending.resolve({ success: true, data: stage === 'reply' ? [privateReply] : privatePost })
+    await flush()
+    expect(root.textContent).not.toContain('待审的旧')
+    expect(getForumPost).toHaveBeenCalledTimes(2)
+    expect(root.querySelector('h1')?.textContent).toBe('帖子A')
+  })
+
+  it('同一授权仅交换板块顺序时保留编辑输入', async () => {
+    const { auth, root, write } = await visit(true)
+    auth.applyAuthSession(scoped(['general', 'other']), true)
+    await flush()
+    await write()
+    const loads = getForumPost.mock.calls.length
+    auth.applyAuthSession(scoped(['other', 'general']), true)
+    await flush()
+    expect(getForumPost).toHaveBeenCalledTimes(loads)
+    expect(root.querySelector('input')?.value).toBe('原帖草稿')
+  })
+})
+
 describe('从周报阅读帖子', () => {
   it('保留原期页码，已公开的 AI 标记来自服务端', async () => {
     getForumPost.mockReturnValueOnce({ success: true, data: { ...post('A').data, state: 'published' } })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { forumScopeKey } from '@/utils/forumScope'
 import { useAuthStore } from '@/stores/auth'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import AppFooter from '@/components/layout/AppFooter.vue'
@@ -14,9 +15,9 @@ const auth = useAuthStore()
 watch(() => auth.sub, (current, previous) => {
   if (previous && current !== previous && route.meta.requiresAuth) void router.replace({ name: 'home' })
 })
-// Keep the editor for reply anchors and token renewal. A new session owns a fresh view.
+// 仅同账号、同权限的续期保留编辑输入。板块或角色变化时重取帖子和回复。
 const detailKey = computed(() => route.name === 'post-detail'
-  ? JSON.stringify([route.params.id, auth.sub, auth.sessionVersion])
+  ? JSON.stringify([route.params.id, auth.sub, auth.sessionVersion, forumScopeKey(auth)])
   : undefined)
 const showAppShell = computed(() => !route.meta.hideAppShell)
 </script>

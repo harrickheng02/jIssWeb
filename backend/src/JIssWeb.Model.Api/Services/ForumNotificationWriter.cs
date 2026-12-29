@@ -83,8 +83,10 @@ public class ForumNotificationWriter : IForumNotificationWriter
         IReadOnlyCollection<string> postIds, CancellationToken ct)
     {
         var linked = Builders<InAppNotificationRecord>.Filter.In(n => n.PostId, postIds);
+        // 补投和复核可能与清理交错。批量删除绝不能命中作者的提醒及复核记录。
+        var ordinary = Builders<InAppNotificationRecord>.Filter.Ne(n => n.Type, InAppNotificationTypes.DiscussionReminder);
+        await notifications.DeleteManyAsync(linked & ordinary, ct);
         await DetachRemindersAsync(notifications, linked, ct);
-        await notifications.DeleteManyAsync(linked, ct);
     }
 
     internal static Task DetachRemindersAsync(IMongoCollection<InAppNotificationRecord> notifications,

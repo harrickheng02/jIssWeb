@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { forumScopeKey } from '@/utils/forumScope'
 import { useAuthStore } from '@/stores/auth'
 import {
   decideReminder, listDiscussionReminders,
@@ -22,7 +23,7 @@ export function useReminderQueue() {
   const router = useRouter()
   const auth = useAuthStore()
   // Renewals can change board grants or demote an administrator without switching accounts.
-  const scope = computed(() => JSON.stringify([auth.forumRole, [...auth.forumBoardIds].sort()]))
+  const scope = computed(() => forumScopeKey(auth))
   const filter = computed(() => route.query.status === undefined ? 'requested'
     : filters.find(value => value === route.query.status))
   const page = computed(() => {

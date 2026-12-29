@@ -388,6 +388,39 @@ public sealed class PersonalForumListTests(ForumMeIntegrationFixture fx)
         Assert.Equal(before.Count, stored.FavoriteCount);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Disappearance_after_count_commit_keeps_relations_and_totals_consistent(bool adding, bool like)
+    {
+        var post = Post();
+        post.LikeCount = like && !adding ? 1 : 0;
+        post.FavoriteCount = !like && !adding ? 1 : 0;
+        await Posts.InsertOneAsync(post);
+        if (!adding && like) await Likes.InsertOneAsync(new ForumPostLikeRecord
+        {
+            Id = ObjectId.GenerateNewId().ToString(), PostId = post.Id, UserSubId = _me, CreatedAtUtc = _now,
+        });
+        if (!adding && !like) await Favorites.InsertOneAsync(Favorite(post.Id, 3));
+        Task<PostEngagementSnapshot?> Change(ForumEngagementService service) => like
+            ? adding ? service.LikeAsync(post.Id, _me) : service.UnlikeAsync(post.Id, _me)
+            : adding ? service.FavoriteAsync(post.Id, _me) : service.UnfavoriteAsync(post.Id, _me);
+
+        var result = await Interleave(e => e.CommandName == "find" && e.Command["find"] == ForumMongoSetup.PostsCollectionName &&
+                e.Command.TryGetValue("projection", out var projection) && projection.AsBsonDocument.Contains("LikeCount"),
+            Change, () => Posts.UpdateOneAsync(p => p.Id == post.Id, Builders<ForumPostRecord>.Update.Set(p => p.State, "deleted")));
+        Assert.Null(result);
+        var stored = await Posts.Find(p => p.Id == post.Id).SingleAsync();
+        Assert.Equal(post.LikeCount, await Likes.CountDocumentsAsync(x => x.PostId == post.Id));
+        Assert.Equal(post.FavoriteCount, await Favorites.CountDocumentsAsync(x => x.PostId == post.Id));
+        Assert.Equal(post.LikeCount, stored.LikeCount);
+        Assert.Equal(post.FavoriteCount, stored.FavoriteCount);
+        Assert.Null(stored.PendingLikeCount);
+        Assert.Null(stored.PendingFavoriteCount);
+    }
+
     [Fact]
     public async Task Visibility_is_rechecked_before_publishing_the_total()
     {

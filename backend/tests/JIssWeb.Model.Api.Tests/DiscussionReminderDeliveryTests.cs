@@ -139,6 +139,46 @@ public class DiscussionReminderDeliveryTests(DiscussionReminderFixture fx)
     }
 
     [Fact]
+    public async Task Erasure_cannot_delete_a_review_accepted_during_notification_cleanup()
+    {
+        var author = NewId();
+        var postId = await fx.Post(author, "语气测试");
+        var notice = await fx.Notice(author);
+        await fx.Notices.DeleteOneAsync(n => n.Id == notice.Id);
+        await fx.Posts.DeleteOneAsync(p => p.Id == postId);
+
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        var settings = fx.Db.Client.Settings.Clone();
+        settings.ClusterConfigurator = cluster => cluster.Subscribe<CommandStartedEvent>(e =>
+        {
+            if (e.CommandName == "delete" && e.Command["delete"] == ForumMongoSetup.NotificationsCollectionName &&
+                reached.TrySetResult()) resume.Wait(TimeSpan.FromSeconds(15));
+        });
+        using var client = new MongoClient(settings);
+        var cleaner = ActivatorUtilities.CreateInstance<ForumNotificationWriter>(fx.Factory.Services, client);
+        var cleanup = Task.Run(() => cleaner.DeleteByPostAsync(postId));
+        try
+        {
+            await reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await fx.Notices.InsertOneAsync(notice);
+            var accepted = await fx.Send(author, $"/api/forum/reminders/{notice.Id}/request-review", new { reason = "quotation" });
+            Assert.Equal("requested", accepted.GetProperty("status").GetString());
+        }
+        finally
+        {
+            resume.Set();
+            await cleanup;
+        }
+        var kept = await fx.Notice(author);
+        Assert.Equal(notice.Id, kept.Id);
+        Assert.Equal("requested", kept.Reminder!.Status);
+        Assert.NotNull(kept.Reminder.RequestedAtUtc);
+        Assert.Equal("post", kept.Reminder.RemovedTargetType);
+        Assert.Empty(kept.PostId);
+    }
+
+    [Fact]
     public async Task Delivery_never_replays_a_superseded_version_or_a_reply_under_a_hidden_parent()
     {
         var op = NewId();

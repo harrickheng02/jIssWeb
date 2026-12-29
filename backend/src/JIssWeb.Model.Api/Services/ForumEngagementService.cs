@@ -119,6 +119,33 @@ public sealed class ForumEngagementService
         var updates = Builders<ForumPostRecord>.Update;
         var mine = Builders<ForumPostRecord>.Filter.Eq(x => x.Id, postId)
             & Builders<ForumPostRecord>.Filter.Eq(field, ticket);
+        async Task<bool> SaveTotalAsync(FilterDefinition<ForumPostRecord> condition)
+        {
+            var count = checked((int)await relations.CountDocumentsAsync(x => x.PostId == postId,
+                new CountOptions { MaxTime = TimeSpan.FromSeconds(10) }));
+            var saved = await _posts.UpdateOneAsync(mine & condition, updates.Set(counter, count).Unset(field));
+            return saved.MatchedCount > 0;
+        }
+
+        async Task CompensateAsync(T entry)
+        {
+            await UndoAsync(relations, entry, adding);
+            // 计数落库和读取响应之间可能发生下架。按补偿后的真实关系重新计数，
+            // 仍用同一类标记保护并发写入。此处不读取或返回非公开内容。
+            var exists = Builders<ForumPostRecord>.Filter.Eq(p => p.Id, postId);
+            if ((await _posts.UpdateOneAsync(exists, updates.Set(field, ticket))).MatchedCount == 0) return;
+            try
+            {
+                await SaveTotalAsync(exists);
+            }
+            catch
+            {
+                await _posts.UpdateOneAsync(mine, updates.Unset(field));
+                throw;
+            }
+            await _likeCountCache.RemoveLikeCountAsync(postId);
+        }
+
         var claimed = false;
         var accepted = false;
         try
@@ -126,10 +153,7 @@ public sealed class ForumEngagementService
             claimed = (await _posts.UpdateOneAsync(visible, updates.Set(field, ticket))).MatchedCount > 0;
             if (claimed)
             {
-                var count = checked((int)await relations.CountDocumentsAsync(x => x.PostId == postId,
-                    new CountOptions { MaxTime = TimeSpan.FromSeconds(10) }));
-                var saved = await _posts.UpdateOneAsync(mine & visible, updates.Set(counter, count).Unset(field));
-                accepted = saved.MatchedCount > 0;
+                accepted = await SaveTotalAsync(visible);
                 if (!accepted)
                 {
                     // 同帖的另一请求可能也因下架而未提交。失去标记本身不能证明已成功。
@@ -146,7 +170,7 @@ public sealed class ForumEngagementService
             {
                 var owned = (await _posts.UpdateOneAsync(mine, updates.Unset(field))).MatchedCount > 0;
                 if (changed is not null && (!claimed || owned || !await _posts.Find(visible).AnyAsync()))
-                    await UndoAsync(relations, changed, adding);
+                    await CompensateAsync(changed);
             }
             catch (Exception undoError)
             {
@@ -157,7 +181,7 @@ public sealed class ForumEngagementService
         }
 
         if (accepted && await GetSnapshotAsync(postId, userSubId) is { } snapshot) return snapshot;
-        if (changed is not null) await UndoAsync(relations, changed, adding);
+        if (changed is not null) await CompensateAsync(changed);
         return null;
     }
 

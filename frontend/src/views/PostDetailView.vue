@@ -23,6 +23,7 @@ import {
   type ForumPostDetail,
   type ForumReply,
 } from '@/api/clients'
+import { forumScopeKey } from '@/utils/forumScope'
 import { useAuthStore } from '@/stores/auth'
 import { useForumBoards } from '@/composables/useForumBoards'
 import { useForumComposeForm } from '@/composables/useForumComposeForm'
@@ -137,6 +138,7 @@ const {
 const postId = String(route.params.id ?? '')
 const visitor = auth.sub
 const visitorVersion = auth.sessionVersion
+const visitorScope = forumScopeKey(auth)
 let disposed = false
 let highlightTimer: number | undefined
 onScopeDispose(() => {
@@ -144,7 +146,7 @@ onScopeDispose(() => {
   window.clearTimeout(highlightTimer)
 })
 const isCurrent = () => !disposed && route.params.id === postId && auth.sub === visitor &&
-  auth.isCurrentSession(visitorVersion)
+  auth.isCurrentSession(visitorVersion) && forumScopeKey(auth) === visitorScope
 const isAuthed = computed(() => Boolean(auth.token))
 const canReport = computed(() => isAuthed.value && !isLocalPost && post.value &&
   post.value.state !== 'local' && post.value.state !== 'deleted')

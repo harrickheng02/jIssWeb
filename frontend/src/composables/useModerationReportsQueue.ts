@@ -11,6 +11,7 @@ import {
   type ForumReportModStatus,
   type ModSanctionDurationPreset,
 } from '@/api/clients'
+import { forumScopeKey } from '@/utils/forumScope'
 import { useAuthStore } from '@/stores/auth'
 import { forumAuthorLabel } from '@/utils/forumPostDisplay'
 import { ElMessage } from 'element-plus'
@@ -74,7 +75,7 @@ export function useModerationReportsQueue() {
   const canModerate = computed(() => auth.canModerate)
   const owner = auth.sub
   let disposed = false
-  const scope = computed(() => JSON.stringify([auth.forumRole, [...auth.forumBoardIds].sort()]))
+  const scope = computed(() => forumScopeKey(auth))
   let scopeVersion = 0
 
   function captureScope() {
