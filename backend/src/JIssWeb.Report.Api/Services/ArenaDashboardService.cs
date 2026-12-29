@@ -238,27 +238,9 @@ public sealed class ArenaDashboardService : IArenaDashboardService
         var wkFilter = Builders<DashboardAccusation>.Filter.Eq(x => x.WeekKey, currentWeekKey);
         p.WeeklyAccusations = (int)await acc.CountDocumentsAsync(wkFilter, cancellationToken: ct);
 
-        var top = await acc.Aggregate()
-            .Match(wkFilter)
-            .Group(x => x.AccuserId, g => new { AccuserId = g.Key, Count = g.Count() })
-            .SortByDescending(g => g.Count)
-            .Limit(3)
-            .ToListAsync(ct);
-        p.TopDetectives = top
-            .Select(x => new TopDetectiveItem { UserId = x.AccuserId, Count = x.Count })
-            .ToList();
-
         var bounty = _db.GetCollection<DashboardBountyState>(DashboardCollectionNames.BountyStates);
-        var legendary = await bounty
-            .Find(Builders<DashboardBountyState>.Filter.Eq(x => x.IsLegendaryPrey, true)).ToListAsync(ct);
-        p.LegendaryPrey = legendary
-            .Select(x => new LegendaryPreyItem
-            {
-                PersonaId = x.AgentUserId,
-                SurvivedWeeks = x.SurvivedWeeks,
-                CurrentBounty = x.CurrentBounty,
-            })
-            .ToList();
+        p.LegendaryPreyCount = (int)await bounty.CountDocumentsAsync(
+            Builders<DashboardBountyState>.Filter.Eq(x => x.IsLegendaryPrey, true), cancellationToken: ct);
 
         p.NextRevealAtUtc = ArenaDashboardSchedule
             .ComputeNextRunUtc(nowUtc, _revealOptions.RevealHourLocal, _revealOptions.TimeZoneId)

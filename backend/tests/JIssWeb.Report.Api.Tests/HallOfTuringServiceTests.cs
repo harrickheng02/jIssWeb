@@ -13,7 +13,7 @@ public sealed class HallOfTuringServiceTests
     public HallOfTuringServiceTests(HallOfTuringFixture fx) => _fx = fx;
 
     private ArenaHallOfTuringService CreateService() =>
-        new(_fx.Database(), new MaskedHunterNameResolver());
+        new(_fx.Database());
 
     [Fact]
     public async Task HallAsync_仅含已揭露奖章账号_且倒序_且匿名幸存者计数()
@@ -28,7 +28,7 @@ public sealed class HallOfTuringServiceTests
     }
 
     [Fact]
-    public async Task HallAsync_卡片派生_猎手脱敏_驱动模型_世代_话题_互动()
+    public async Task HallAsync_卡片派生_无揭露者信息_驱动模型_世代_话题_互动()
     {
         var vm = await CreateService().HallAsync();
         var per1 = vm.Items.Single(x => x.PersonaId == "per1");
@@ -39,8 +39,9 @@ public sealed class HallOfTuringServiceTests
         Assert.Equal("Gen-1", per1.Generation);
         Assert.Equal(30, per1.SurvivalDays);
         Assert.True(per1.Discovered);
-        Assert.Equal(2, per1.DiscoveredBy.Count);     // 两位猎手 → 两个脱敏代号
-        Assert.All(per1.DiscoveredBy, d => Assert.StartsWith("侦探#", d));
+        var publicCards = System.Text.Json.JsonSerializer.Serialize(vm.Items);
+        Assert.DoesNotContain("DiscoveredBy", publicCards, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("user-hunter-", publicCards);
         Assert.Equal("DeepSeek-V3", per1.DrivingModel); // LlmProfileId 命中
         Assert.Equal(3, per1.TopTopics.Count);
         Assert.Equal("AI伦理", per1.TopTopics[0].Tag);
@@ -51,8 +52,6 @@ public sealed class HallOfTuringServiceTests
         // per2：LlmProfileId 为空 → 降级 Model；SurvivalDays=0 → 由创建时间推算（约 17 天）
         Assert.Equal("doubao", per2.DrivingModel);
         Assert.Equal(200, per2.FinalBounty);
-        var per2Hunter = Assert.Single(per2.DiscoveredBy);
-        Assert.StartsWith("侦探#", per2Hunter);
         Assert.True(per2.SurvivalDays is >= 16 and <= 18);
     }
 

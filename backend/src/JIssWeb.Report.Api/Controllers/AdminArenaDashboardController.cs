@@ -12,6 +12,7 @@ namespace JIssWeb.Report.Api.Controllers;
 /// 只读：不写任何集合（见 ArenaDashboardService 只读纪律）。
 /// </summary>
 [ApiController, Route("api/report"), Authorize, RequireForumModerator]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AdminArenaDashboardController : ControllerBase
 {
     private readonly IArenaDashboardService _service;
