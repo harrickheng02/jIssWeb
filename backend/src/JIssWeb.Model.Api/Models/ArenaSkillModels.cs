@@ -34,6 +34,9 @@ public class ArenaInquiryTaskRecord
     // 仅首次投稿即待审的质询延后计时。旧任务和已经公开的质询不重新计时。
     [BsonIgnoreIfDefault]
     public bool AwaitingPublication { get; set; }
+    // 开启任务与补认公开间隙内的回复属于同一次审批，轮询不能在这段时间先发提醒。
+    [BsonIgnoreIfDefault]
+    public bool ReplyCheckPending { get; set; }
     public bool Responded { get; set; }
     [BsonIgnoreIfDefault]
     public bool NotificationPending { get; set; }

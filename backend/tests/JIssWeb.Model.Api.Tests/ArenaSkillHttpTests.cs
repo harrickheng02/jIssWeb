@@ -165,6 +165,46 @@ public sealed class ArenaSkillHttpTests(ForumAntiSpamIntegrationFixture fx)
         Assert.Equal(!replied, await Inbox.Find(n => n.PostId == id).AnyAsync());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Unread_poll_during_activation_does_not_prevent_credit_for_an_intervening_reply(bool pending)
+    {
+        var id = ObjectId.GenerateNewId().ToString();
+        const string receiver = "activation-reader", sender = "activation-author";
+        var start = DateTime.UtcNow.AddHours(-2);
+        await Db.GetCollection<ForumPostRecord>(ForumMongoSetup.PostsCollectionName).InsertOneAsync(new ForumPostRecord
+        {
+            Id = id, AuthorSubId = sender, IsInquiry = true, Title = "公开质询", Board = "general",
+            State = "published", InquiryPublishedAtUtc = start, CreatedAtUtc = start.AddDays(-3),
+        });
+        await Db.GetCollection<ForumReplyRecord>(ForumMongoSetup.RepliesCollectionName).InsertOneAsync(new ForumReplyRecord
+        {
+            Id = ObjectId.GenerateNewId().ToString(), PostId = id, AuthorSubId = receiver, State = "published",
+            CreatedAtUtc = start.AddMinutes(1), Body = "已回应",
+        });
+        // 模拟已解除待发布、尚未来得及补认回复。旧任务可能已经清除了待通知标记。
+        await Tasks.InsertOneAsync(new ArenaInquiryTaskRecord
+        {
+            InquiryPostId = id, TargetUserId = receiver, NotificationPending = pending,
+            CreatedAtUtc = start.AddDays(-3), RespondByUtc = start.AddDays(1),
+        });
+        if (pending)
+            await Db.GetCollection<BsonDocument>("arena_inquiry_tasks").UpdateOneAsync(
+                new BsonDocument("InquiryPostId", id), Builders<BsonDocument>.Update.Set("ReplyCheckPending", true));
+        using var poll = new HttpRequestMessage(HttpMethod.Get, "/api/forum/notifications/unread-count")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", JwtTestTokens.CreateAccessToken(receiver)) },
+        };
+        (await fx.Client.SendAsync(poll)).EnsureSuccessStatusCode();
+        Assert.False(await Inbox.Find(n => n.PostId == id).AnyAsync());
+        await ApproveAsync(id, sender, ForumModerationSources.Llm, resume: true);
+        var task = await Tasks.Find(t => t.InquiryPostId == id).SingleAsync();
+        Assert.True(task.Responded);
+        Assert.Equal(start.AddDays(1), task.RespondByUtc, TimeSpan.FromMilliseconds(1));
+        Assert.False(await Inbox.Find(n => n.PostId == id).AnyAsync());
+    }
+
     [Fact]
     public async Task Later_discussion_and_reapproval_of_an_expired_public_post_cannot_reopen_it()
     {

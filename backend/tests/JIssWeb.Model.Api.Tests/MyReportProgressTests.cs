@@ -415,6 +415,45 @@ public class MyReportProgressTests(ForumMeIntegrationFixture fx)
         Assert.Equal(1, Total(await Read()));
     }
 
+    [Theory]
+    [InlineData("post", "me-post-a")]
+    [InlineData("reply", "me-reply-b")]
+    public async Task Duplicate_receipt_resolves_a_legacy_ticket_without_a_parent(string type, string target)
+    {
+        using var created = await Submit(target, type: type);
+        var id = (await Data(created)).GetProperty("id").GetString()!;
+        await Reports.UpdateOneAsync(r => r.Id == id, Builders<ForumReportRecord>.Update.Unset(r => r.PostId));
+        using var duplicate = await Submit(target, "第二次说明", type);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        var error = await Json(duplicate);
+        Assert.Equal(id, error.GetProperty("data").GetProperty("id").GetString());
+        Assert.Equal(1, Total(await Read()));
+    }
+
+    [Theory]
+    [InlineData("ReportAcknowledged", "pending_review")]
+    [InlineData("ReportResolved", "deleted")]
+    [InlineData("ReportAcknowledged", "published")]
+    public async Task Legacy_report_title_is_never_trusted_even_after_a_different_title_is_public(string type, string state)
+    {
+        var post = await Post(state);
+        var report = Ticket(post: post.Id);
+        await Reports.InsertOneAsync(report);
+        var notice = new InAppNotificationRecord
+        {
+            Id = Id(), Type = type, RecipientSubId = _owner, ReportId = report.Id, PostId = post.Id,
+            PostTitle = "未公开的旧稿标题", CreatedAtUtc = _created, ReadAtUtc = _created,
+        };
+        await Notices.InsertOneAsync(notice);
+        using var page = await Send("/api/forum/notifications?category=system");
+        var row = Assert.Single(Rows(await Data(page)));
+        Assert.DoesNotContain(notice.PostTitle, row.GetRawText());
+        Assert.Equal(report.Id, row.GetProperty("reportId").GetString());
+        Assert.True(row.GetProperty("read").GetBoolean());
+        Assert.Equal(state == "published" ? post.Title : "", row.GetProperty("postTitle").GetString());
+        Assert.Equal(notice.PostTitle, (await Notices.Find(n => n.Id == notice.Id).SingleAsync()).PostTitle);
+    }
+
     [Fact]
     public async Task Repeated_acknowledgement_keeps_the_original_actor_and_time()
     {

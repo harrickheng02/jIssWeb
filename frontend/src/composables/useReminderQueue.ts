@@ -107,7 +107,7 @@ export function useReminderQueue() {
       if (!current()) return
       if (query !== view) {
         // If the operator returned to a list containing this row, discard a stale snapshot.
-        if (rows.value.some(item => item.id === id)) await load()
+        if (loading.value || rows.value.some(item => item.id === id)) await load()
         return
       }
       if (result.success && result.data?.id === id && result.data.status === (action === 'uphold' ? 'upheld' : 'withdrawn')) {

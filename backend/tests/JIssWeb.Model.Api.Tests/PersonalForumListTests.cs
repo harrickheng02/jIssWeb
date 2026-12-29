@@ -359,6 +359,35 @@ public sealed class PersonalForumListTests(ForumMeIntegrationFixture fx)
         Assert.Null(stored.PendingFavoriteCount);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Two_overlapping_changes_each_restore_their_own_relation_when_hidden(bool adding)
+    {
+        var post = Post();
+        post.FavoriteCount = adding ? 0 : 2;
+        await Posts.InsertOneAsync(post);
+        if (!adding) await Favorites.InsertManyAsync([Favorite(post.Id, 13), Favorite(post.Id, 7, "other")]);
+        var before = await Favorites.Find(f => f.PostId == post.Id).SortBy(f => f.Id).ToListAsync();
+        Task<PostEngagementSnapshot?> Change(ForumEngagementService service, string user) =>
+            adding ? service.FavoriteAsync(post.Id, user) : service.UnfavoriteAsync(post.Id, user);
+
+        var first = await Interleave(SavingFavoriteTotal, service => Change(service, _me), async () =>
+        {
+            var second = await Interleave(SavingFavoriteTotal, service => Change(service, "other"),
+                () => Posts.UpdateOneAsync(p => p.Id == post.Id,
+                    Builders<ForumPostRecord>.Update.Set(p => p.State, "pending_review")));
+            Assert.Null(second);
+        });
+        Assert.Null(first);
+        var after = await Favorites.Find(f => f.PostId == post.Id).SortBy(f => f.Id).ToListAsync();
+        Assert.Equal(before.Select(f => (f.Id, f.UserSubId, f.CreatedAtUtc)),
+            after.Select(f => (f.Id, f.UserSubId, f.CreatedAtUtc)));
+        var stored = await Posts.Find(p => p.Id == post.Id).SingleAsync();
+        Assert.Null(stored.PendingFavoriteCount);
+        Assert.Equal(before.Count, stored.FavoriteCount);
+    }
+
     [Fact]
     public async Task Visibility_is_rechecked_before_publishing_the_total()
     {

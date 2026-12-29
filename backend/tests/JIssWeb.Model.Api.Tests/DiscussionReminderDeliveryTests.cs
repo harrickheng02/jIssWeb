@@ -3,6 +3,7 @@ using JIssWeb.Model.Api.Mongo;
 using JIssWeb.Model.Api.Services;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
+using MongoDB.Driver.Core.Events;
 using MongoDB.Driver;
 using static JIssWeb.Model.Api.Tests.DiscussionReminderFixture;
 
@@ -79,6 +80,62 @@ public class DiscussionReminderDeliveryTests(DiscussionReminderFixture fx)
             Assert.False(ticket.Contains("CreatedAtUtc"));
             Assert.Equal(2, ticket.ElementCount);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Erasure_between_selection_and_insert_cannot_restore_a_private_source_link(bool reply)
+    {
+        var writer = NewId();
+        string post, ticket;
+        await fx.Validate(ForumMongoSetup.NotificationsCollectionName, new("Type", new BsonDocument("$ne", "DiscussionReminder")));
+        try
+        {
+            post = await fx.Post(writer, reply ? "普通正文" : "语气测试");
+            if (reply)
+            {
+                var response = await fx.Send(NewId(), "/api/forum/posts/" + post + "/replies", new { body = "语气测试" });
+                var id = response.GetProperty("id").GetString()!;
+                ticket = (await fx.Replies.Find(r => r.Id == id).SingleAsync()).Reminder!.Id;
+            }
+            else ticket = (await fx.Posts.Find(p => p.Id == post).SingleAsync()).Reminder!.Id;
+        }
+        finally { await fx.Validate(ForumMongoSetup.NotificationsCollectionName, new()); }
+
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        var settings = fx.Db.Client.Settings.Clone();
+        settings.ClusterConfigurator = cluster => cluster.Subscribe<CommandStartedEvent>(e =>
+        {
+            if (e.CommandName == "insert" && e.Command["insert"] == ForumMongoSetup.NotificationsCollectionName &&
+                e.Command["documents"][0]["_id"] == ticket && reached.TrySetResult())
+                resume.Wait(TimeSpan.FromSeconds(15));
+        });
+        using var client = new MongoClient(settings);
+        var worker = ActivatorUtilities.CreateInstance<DiscussionReminderDelivery>(fx.Factory.Services, client);
+        var retry = Task.Run(() => worker.RunOnceAsync());
+        try
+        {
+            await reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var url = "/api/forum/posts/" + post;
+            await fx.Send(writer, url, method: HttpMethod.Delete);
+            if (!reply) await fx.Send(writer, url + "/permanent", method: HttpMethod.Delete);
+            else
+            {
+                await fx.Posts.UpdateOneAsync(p => p.Id == post,
+                    Builders<ForumPostRecord>.Update.Set(p => p.DeletedAtUtc, DateTime.UtcNow.AddYears(-2)));
+                using var cleaner = ActivatorUtilities.CreateInstance<DraftCleanupBackgroundService>(fx.Factory.Services);
+                await cleaner.PurgePassAsync(CancellationToken.None);
+            }
+            Assert.False(await fx.Posts.Find(p => p.Id == post).AnyAsync());
+        }
+        finally
+        {
+            resume.Set();
+            await retry;
+        }
+        Assert.False(await fx.Notices.Find(n => n.PostId == post || n.Id == ticket).AnyAsync());
     }
 
     [Fact]

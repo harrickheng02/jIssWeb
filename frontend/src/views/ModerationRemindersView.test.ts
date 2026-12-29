@@ -170,6 +170,23 @@ describe('治理台交流提醒', () => {
     expect(root.textContent).not.toContain('维持提醒')
   })
 
+  it('撤销返回时新筛选仍在加载，旧快照不能恢复操作按钮', async () => {
+    const { root, button } = await mount()
+    const finish = delay(decide)
+    button('撤销提醒').click()
+    const stale = delay(list)
+    button('全部').click()
+    await flush()
+    list.mockResolvedValueOnce(result([row('初始', { status: 'withdrawn' })]))
+    finish(done('初始', 'withdrawn'))
+    await flush()
+    stale(result([row('初始')]))
+    await flush()
+    expect(root.textContent).toContain('讨论 初始')
+    expect(root.textContent).not.toMatch(/维持提醒|撤销提醒/)
+    expect(list.mock.calls.slice(1)).toEqual([['all', 1, 20], ['all', 1, 20]])
+  })
+
   it('切换筛选期间的处置回包不污染新列表，账号变更立即清除旧内容', async () => {
     const { root, button, auth } = await mount()
     const finish = delay(decide)

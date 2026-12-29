@@ -101,8 +101,10 @@ public sealed class ForumReportsController : ControllerBase
         {
             _logger.LogDebug(ex, "Duplicate pending forum report");
             var result = ApiResult<ForumReportCreatedDto>.Fail("待处理举报已存在", "DUPLICATE_PENDING_REPORT");
+            // 上面已通过目标类型和真实回复解析父帖，旧工单允许缺少父帖键，冲突的非空键仍拒绝。
             result.Data = await _reports.Find(r => r.ReporterSub == sub && r.TargetType == targetType
-                    && r.TargetId == targetId && r.PostId == postId && r.Status == ForumReportStatuses.Pending)
+                    && r.TargetId == targetId && r.Status == ForumReportStatuses.Pending
+                    && (r.PostId == postId || r.PostId == null || r.PostId == ""))
                 .Project(r => new ForumReportCreatedDto { Id = r.Id })
                 .FirstOrDefaultAsync(ct);
             return Conflict(result);

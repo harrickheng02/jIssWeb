@@ -175,15 +175,19 @@ public class ForumNotificationsController : ControllerBase
 
     private async Task CheckLinksAsync(List<NotificationDto> items, CancellationToken ct)
     {
-        // 通知保留发送时的快照。跳转只使用本页仍公开的原帖及其实际子回复，不返回审核原因。
+        // 历史举报快照可能写入过未公开的修改稿。只从当前公开帖子取举报标题，其余类型保留原快照。
         var linked = items.Where(n => n.Type != InAppNotificationTypes.ForumWarning && n.Reminder == null).ToList();
         if (linked.Count == 0) return;
         var postIds = linked.Select(n => n.PostId).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct().ToList();
         var posts = await _posts.Find(p => postIds.Contains(p.Id) && p.State == ForumContentStates.Published)
-            .Project(p => p.Id).ToListAsync(ct);
-        var visible = posts.ToHashSet(StringComparer.Ordinal);
+            .Project(p => new { p.Id, p.Title }).ToListAsync(ct);
+        var visible = posts.ToDictionary(p => p.Id, p => p.Title, StringComparer.Ordinal);
         foreach (var n in linked)
-            if (!visible.Contains(n.PostId)) n.LinkState = "unavailable";
+        {
+            if (!visible.TryGetValue(n.PostId, out var title)) n.LinkState = "unavailable";
+            if (n.Type is InAppNotificationTypes.ReportAcknowledged or InAppNotificationTypes.ReportResolved)
+                n.PostTitle = title ?? "";
+        }
 
         var replies = linked.Where(n => n.LinkState is null && !string.IsNullOrWhiteSpace(n.ReplyId)).ToList();
         if (replies.Count == 0) return;

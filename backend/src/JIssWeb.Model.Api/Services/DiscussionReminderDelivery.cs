@@ -61,23 +61,42 @@ public sealed class DiscussionReminderDelivery
                     ReplyId = replyId,
                 },
             };
-            await InsertOnceAsync(_notices, notice, n => n.Id == ticket.Id && n.Type == notice.Type
+            var inserted = await InsertOnceAsync(_notices, notice, n => n.Id == ticket.Id && n.Type == notice.Type
                 && n.RecipientSubId == author && n.PostId == postId && n.Reminder!.ReplyId == replyId
                 && n.Reminder.Kind == ticket.Kind, ct);
 
-            // Never acknowledge a new version written during delivery.
+            // 永久清理或编辑可能落在选中与插入之间。只确认同作者的同一公开版本。
+            UpdateResult? saved = null;
             if (replyId is null)
-                await _posts.UpdateOneAsync(p => p.Id == postId && p.Reminder!.Id == ticket.Id,
+                saved = await _posts.UpdateOneAsync(p => p.Id == postId && p.Reminder!.Id == ticket.Id &&
+                        p.AuthorSubId == author && p.Board == post.Board && p.State == ForumContentStates.Published,
                     Delivered<ForumPostRecord>(), cancellationToken: ct);
-            else
-                await _replies.UpdateOneAsync(r => r.Id == replyId && r.PostId == postId && r.Reminder!.Id == ticket.Id,
+            else if (await _posts.Find(p => p.Id == postId && p.Board == post.Board &&
+                         p.State == ForumContentStates.Published).AnyAsync(ct))
+                saved = await _replies.UpdateOneAsync(r => r.Id == replyId && r.PostId == postId &&
+                        r.Reminder!.Id == ticket.Id && r.AuthorSubId == author && r.State == ForumContentStates.Published,
                     Delivered<ForumReplyRecord>(), cancellationToken: ct);
+            if (inserted && saved?.MatchedCount != 1)
+                await UndoStaleDeliveryAsync(notice, ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             // Driver errors may contain private document values.
             _logger.LogWarning("Discussion reminder delivery deferred ({ErrorType})", ex.GetType().Name);
         }
+    }
+
+    private async Task UndoStaleDeliveryAsync(InAppNotificationRecord notice, CancellationToken ct)
+    {
+        var f = Builders<InAppNotificationRecord>.Filter;
+        var mine = f.Where(n => n.Id == notice.Id && n.Type == notice.Type && n.PostId == notice.PostId
+            && n.RecipientSubId == notice.RecipientSubId && n.Reminder!.ReplyId == notice.Reminder!.ReplyId);
+        var untouched = mine & f.Where(n => n.ReadAtUtc == null && n.Reminder!.Feedback == null
+            && n.Reminder.Status == DiscussionReminderStatuses.Active && n.Reminder.RequestedAtUtc == null)
+            & f.Size(n => n.Reminder!.Decisions, 0);
+        if ((await _notices.DeleteOneAsync(untouched, ct)).DeletedCount == 0)
+            // 若作者已读、反馈或申请复核，按永久清理的规则保留处理记录，移除失效关联。
+            await ForumNotificationWriter.DetachRemindersAsync(_notices, mine, ct);
     }
 
     // Once the private record is durable, content only needs the version ID and acknowledgement.
@@ -136,14 +155,19 @@ public sealed class DiscussionReminderDelivery
         }
     }
 
-    private static async Task InsertOnceAsync<T>(IMongoCollection<T> collection, T value,
+    private static async Task<bool> InsertOnceAsync<T>(IMongoCollection<T> collection, T value,
         System.Linq.Expressions.Expression<Func<T, bool>> sameRecord, CancellationToken ct)
     {
-        try { await collection.InsertOneAsync(value, cancellationToken: ct); }
+        try
+        {
+            await collection.InsertOneAsync(value, cancellationToken: ct);
+            return true;
+        }
         catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
         {
             // Only acknowledge a duplicate from the same decision. Never replace a read receipt.
             if (!await collection.Find(sameRecord).AnyAsync(ct)) throw;
+            return false;
         }
     }
 

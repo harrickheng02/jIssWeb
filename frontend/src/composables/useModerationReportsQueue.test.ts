@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, nextTick } from 'vue'
+import { createApp, nextTick, reactive } from 'vue'
 import type { ForumReportQueueItem } from '@/api/clients'
 import { useModerationReportsQueue } from './useModerationReportsQueue'
 
 const api = vi.hoisted(() => ({
+  downloadModReportEvidence: vi.fn(),
   listModerationForumReports: vi.fn(),
   getForumPost: vi.fn(),
   getModForumReply: vi.fn(),
@@ -13,10 +14,13 @@ const api = vi.hoisted(() => ({
 const error = vi.hoisted(() => vi.fn())
 vi.mock('@/api/clients', () => api)
 const session = vi.hoisted(() => ({ current: true }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({
-  canModerate: true, sessionVersion: 1, isCurrentSession: () => session.current,
-}) }))
-vi.mock('element-plus', () => ({ ElMessage: { error, success: vi.fn() } }))
+const success = vi.hoisted(() => vi.fn())
+const grant = reactive({
+  canModerate: true, sub: 'owner', forumRole: 'moderator', forumBoardIds: ['tech', 'b'],
+  sessionVersion: 1, isCurrentSession: (v: number) => session.current && v === grant.sessionVersion,
+})
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => grant }))
+vi.mock('element-plus', () => ({ ElMessage: { error, success } }))
 vi.mock('vue-router', () => ({ useRouter: () => ({}) }))
 
 const first: ForumReportQueueItem = {
@@ -43,6 +47,7 @@ let queue: ReturnType<typeof useModerationReportsQueue>
 let app: ReturnType<typeof createApp> | undefined
 beforeEach(async () => {
   session.current = true
+  Object.assign(grant, { forumRole: 'moderator', forumBoardIds: ['tech', 'b'], sessionVersion: 1 })
   api.listModerationForumReports.mockResolvedValue(page(first, second, other))
   api.getForumPost.mockImplementation(async (id: string) => post(id))
   app = createApp({ setup() {
@@ -54,6 +59,7 @@ beforeEach(async () => {
 })
 afterEach(() => {
   app?.unmount()
+  vi.restoreAllMocks()
   vi.resetAllMocks()
 })
 
@@ -62,6 +68,57 @@ async function filter(status: string) {
   queue.onFilterChange()
   await nextTick()
 }
+
+describe('举报治理权限', () => {
+  it.each(['switch', 'unmount', 'boards', 'role', 'same'])('%s 返回的证据包只在原授权仍有效时下载', async mode => {
+    const url = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:evidence')
+    const release = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    const pending = delayed()
+    api.downloadModReportEvidence.mockReturnValueOnce(pending.promise)
+    const action = queue.exportReportEvidence({ ...first, status: 'resolved' })
+    expect(api.downloadModReportEvidence).toHaveBeenCalledWith('r1')
+    if (mode === 'unmount') {
+      app?.unmount()
+      app = undefined
+    } else if (mode === 'switch') session.current = false
+    else if (mode === 'boards') grant.forumBoardIds = ['b']
+    else if (mode === 'role') grant.forumRole = 'admin'
+    else grant.forumBoardIds = ['b', 'tech']
+    pending.resolve({ success: true, data: new Blob(['evidence']) })
+    await action
+    const count = mode === 'same' ? 1 : 0
+    expect(url).toHaveBeenCalledTimes(count)
+    expect(click).toHaveBeenCalledTimes(count)
+    expect(release).toHaveBeenCalledTimes(count)
+    expect(success).toHaveBeenCalledTimes(count)
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  it('同账号缩权立即清除预览和处置弹窗，迟到决定不能影响新范围', async () => {
+    queue.toggleReportRow(first)
+    queue.openSanctionDialog(first, 'mute')
+    await flush()
+    expect(queue.governancePostSnapshotList(first)).toHaveLength(1)
+    const pending = delayed()
+    api.postModReportAcknowledge.mockReturnValueOnce(pending.promise)
+    const action = queue.acknowledgeReport(first)
+    const narrower = delayed()
+    api.listModerationForumReports.mockReturnValueOnce(narrower.promise)
+    grant.forumBoardIds = ['b']
+    await nextTick()
+    expect(queue.items.value).toEqual([])
+    expect(queue.sanctionDialogOpen.value).toBe(false)
+    expect(queue.governancePostSnapshotList(first)).toEqual([])
+    narrower.resolve(page({ ...other, boardId: 'b' }))
+    pending.resolve({ success: true })
+    await action
+    await flush()
+    expect(api.listModerationForumReports).toHaveBeenCalledTimes(2)
+    expect(queue.items.value.map(row => row.boardId)).toEqual(['b'])
+    expect(success).not.toHaveBeenCalled()
+  })
+})
 
 describe('举报队列切换', () => {
   it('默认待处理，从第二页切换全部状态只发一次第一页查询', async () => {

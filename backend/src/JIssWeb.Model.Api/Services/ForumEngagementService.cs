@@ -132,9 +132,9 @@ public sealed class ForumEngagementService
                 accepted = saved.MatchedCount > 0;
                 if (!accepted)
                 {
-                    // 仍持有标记说明帖子已不可见。若标记被替代，本次变更已交给更新的请求统计。
+                    // 同帖的另一请求可能也因下架而未提交。失去标记本身不能证明已成功。
                     var released = await _posts.UpdateOneAsync(mine, updates.Unset(field));
-                    accepted = released.MatchedCount == 0 && await _posts.Find(p => p.Id == postId).AnyAsync();
+                    accepted = released.MatchedCount == 0;
                 }
             }
         }
@@ -145,7 +145,8 @@ public sealed class ForumEngagementService
             try
             {
                 var owned = (await _posts.UpdateOneAsync(mine, updates.Unset(field))).MatchedCount > 0;
-                if ((!claimed || owned) && changed is not null) await UndoAsync(relations, changed, adding);
+                if (changed is not null && (!claimed || owned || !await _posts.Find(visible).AnyAsync()))
+                    await UndoAsync(relations, changed, adding);
             }
             catch (Exception undoError)
             {
@@ -155,7 +156,7 @@ public sealed class ForumEngagementService
             throw;
         }
 
-        if (accepted) return await GetSnapshotAsync(postId, userSubId);
+        if (accepted && await GetSnapshotAsync(postId, userSubId) is { } snapshot) return snapshot;
         if (changed is not null) await UndoAsync(relations, changed, adding);
         return null;
     }

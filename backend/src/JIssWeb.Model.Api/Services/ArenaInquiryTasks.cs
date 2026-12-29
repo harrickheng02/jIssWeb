@@ -29,11 +29,11 @@ internal sealed class ArenaInquiryTasks(IMongoDatabase db, ILogger? logger = nul
             // 只有新投稿的待审任务可以开启。复审或补发通知不能改变已生效的截止时间。
             await _tasks.UpdateOneAsync(t => t.InquiryPostId == postId && t.AwaitingPublication,
                 Builders<ArenaInquiryTaskRecord>.Update.Set(t => t.RespondByUtc, deadline)
-                    .Unset(t => t.AwaitingPublication), cancellationToken: ct);
+                    .Set(t => t.ReplyCheckPending, true).Unset(t => t.AwaitingPublication), cancellationToken: ct);
 
             // 公开原帖和开启任务之间可能发生中断。先让新回复可以直接写入，再补认间隙内的公开回复。
             var recipient = await _tasks.Find(t => t.InquiryPostId == postId && !t.Responded &&
-                    t.NotificationPending && t.RespondByUtc == deadline)
+                    !t.AwaitingPublication && t.RespondByUtc == deadline)
                 .Project(t => t.TargetUserId).FirstOrDefaultAsync(ct);
             if (recipient is not null)
             {
@@ -43,6 +43,9 @@ internal sealed class ArenaInquiryTasks(IMongoDatabase db, ILogger? logger = nul
                     .Project(r => (DateTime?)r.CreatedAtUtc).FirstOrDefaultAsync(ct);
                 if (submitted.HasValue) await MarkRespondedAsync(postId, recipient, submitted.Value, ct);
             }
+            // 旧任务的通知可能已经送达，仍按首发截止时间补认有效回复。
+            await _tasks.UpdateOneAsync(t => t.InquiryPostId == postId && t.RespondByUtc == deadline && t.ReplyCheckPending,
+                Builders<ArenaInquiryTaskRecord>.Update.Unset(t => t.ReplyCheckPending), cancellationToken: ct);
         }
         await NotifyAsync(postId, ct);
     }
@@ -62,7 +65,8 @@ internal sealed class ArenaInquiryTasks(IMongoDatabase db, ILogger? logger = nul
             var posts = db.GetCollection<ForumPostRecord>(ForumMongoSetup.PostsCollectionName);
             var pending = await (
                 from task in _tasks.AsQueryable().Where(scope)
-                where task.NotificationPending && !task.AwaitingPublication && !task.Responded && task.RespondByUtc > now
+                where task.NotificationPending && !task.AwaitingPublication && !task.ReplyCheckPending
+                    && !task.Responded && task.RespondByUtc > now
                 join post in posts.AsQueryable() on task.InquiryPostId equals post.Id
                 where post.State == ForumContentStates.Published && post.AuthorSubId != task.TargetUserId
                 select new { task.Id, task.TargetUserId, task.InquiryPostId, post.AuthorSubId }
@@ -97,6 +101,7 @@ internal sealed class ArenaInquiryTasks(IMongoDatabase db, ILogger? logger = nul
             Builders<ArenaInquiryTaskRecord>.Update.Set(t => t.Responded, true), cancellationToken: ct);
 
     public Task<List<string>> PendingAsync(string user, DateTime now, CancellationToken ct)
-        => _tasks.Find(t => t.TargetUserId == user && !t.AwaitingPublication && !t.Responded && t.RespondByUtc > now)
+        => _tasks.Find(t => t.TargetUserId == user && !t.AwaitingPublication && !t.ReplyCheckPending
+                && !t.Responded && t.RespondByUtc > now)
             .SortBy(t => t.RespondByUtc).ThenBy(t => t.Id).Project(t => t.InquiryPostId).ToListAsync(ct);
 }
