@@ -22,13 +22,15 @@
 
 - [x] 2.1 提交本地改动。
 - [x] 2.2 提交 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 及验证证据。
-- [ ] 2.3 核对 CI 和评审结果。
-- [ ] 2.4 合并至 master。
-- [ ] 2.5 合并后归档、同步现行规范与账本，核对 pm-plan 和 Issue。
+- [x] 2.3 核对 CI 和评审结果。
+- [x] 2.4 合并至 master。
+- [x] 2.5 合并后归档、同步现行规范与账本，核对 pm-plan 和 Issue。已同步 M3、V1.0 里程碑及[长期治理事项 #18](https://github.com/harrickheng02/jIssWeb/issues/18)，后者保持开放。
+
+[PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 已于 2026-12-29 合并至 `master`（`cf121b9`）。最终提交 `3fd43cb` 的[四项远端检查](https://github.com/harrickheng02/jIssWeb/actions/runs/52514242428)及独立代码复审均通过。本批验证明细见[交付清单](../../../../docs/development/V1-RELEASE.md)。以下记录保留各轮验证时的范围。
 
 ## 本地 change-review
 
-- 在核对 [forum-report-api](./specs/forum-report-api/spec.md) 与现行 [举报接口](../../specs/forum-report-api/spec.md) 时，确认个人入口只按会话中的举报人查询，治理角色不扩大个人范围。用同号帖子和回复复现两项公开记录被误排除的问题。按目标类型核对记录中的父帖和实际父帖后，个人列表、详情、通知与治理队列只排除未揭露的两条。普通内容隐藏时保留本人进度与说明。
+- 在核对 [forum-report-api](./specs/forum-report-api/spec.md) 与现行 [举报接口](../../../specs/forum-report-api/spec.md) 时，确认个人入口只按会话中的举报人查询，治理角色不扩大个人范围。用同号帖子和回复复现两项公开记录被误排除的问题。按目标类型核对记录中的父帖和实际父帖后，个人列表、详情、通知与治理队列只排除未揭露的两条。普通内容隐藏时保留本人进度与说明。
 - 用两条独立数据库连接模拟校验与写入之间的交错操作，验证受理、结案和重开。队列带回所见的更新时间，过期操作只触发重新查询。正常修改和主动重开仍可用。首次受理时间和操作人保持不变。重开遇到新的进行中举报时两条都保留。
 - 按 [提交与治理](./specs/forum-report-moderation-ui/spec.md) 和 [站内通知](./specs/in-app-notifications/spec.md) 核对个人信息的返回范围。重复举报只回传原编号，不覆盖输入或原说明。服务端已保存但回包丢失时，新标签可核对本人记录，原标签不重发。通知投递失败不影响已保存的状态。过期提醒不再带个人进度入口。
 - 依照 [个人中心增量](./specs/forum-personal-center/spec.md) 验证筛选和页码可恢复，记录状态变更后详情以当前结果为准。过期、越权与未揭露记录统一不可用。旧请求和切换账号均不会在当前页留下原说明。只有可公开且位置匹配的原帖、回复可以跳转。
@@ -38,14 +40,14 @@
 
 | 范围 | 命令或回归落点 | 结果 |
 | --- | --- | --- |
-| 举报接口、隐私与并发 | [MyReportProgressTests.cs](../../../backend/tests/JIssWeb.Model.Api.Tests/MyReportProgressTests.cs)，`dotnet test backend/tests/JIssWeb.Model.Api.Tests --filter FullyQualifiedName~MyReportProgressTests` | 原实现首批 32 项失败。补齐个人查询、通知关联和交错处理后，新增用例共 53 项通过，0 跳过。包括临时库写入拒绝、两个数据库连接、旧页面版本、同号目标和单次读取 |
+| 举报接口、隐私与并发 | [MyReportProgressTests.cs](../../../../backend/tests/JIssWeb.Model.Api.Tests/MyReportProgressTests.cs)，`dotnet test backend/tests/JIssWeb.Model.Api.Tests --filter FullyQualifiedName~MyReportProgressTests` | 原实现首批 32 项失败。补齐个人查询、通知关联和交错处理后，新增用例共 53 项通过，0 跳过。包括临时库写入拒绝、两个数据库连接、旧页面版本、同号目标和单次读取 |
 | 后端关联回归 | 同项目按 `FullyQualifiedName~` 分别匹配 `MyReportProgressTests`、`ForumReportTests`、`ForumReportNotificationTests`、`ForumReportEvidenceTests`、`ForumReportRetentionPurgerTests`、`ForumReportTargetVisibilityTests`、`SharedBoardReportTests`、`ArenaPrivateReportContextTests`、`NotificationCategoryTests`、`ArenaPrivateHistoryTests`、`ArenaPrivateForumAccessTests`、`ForumReportModerationAuditTests`，条件以逻辑或连接 | 198 项通过，0 跳过 |
 | 客户端与页面 | 在 frontend 运行 `npm test -- src/api/myReports.test.ts src/views/me/MeReportsView.test.ts src/views/postDetailNavigation.test.ts src/views/NotificationsView.test.ts src/composables/useModerationReportsQueue.test.ts` | 5 个文件共 173 项通过，覆盖回执、进度、筛选、楼层定位、单条已读、会话切换和旧治理操作 |
 | 构建与发布包 | `dotnet build backend/src/JIssWeb.sln -m:3 --nologo`，Model.Api 执行 `dotnet publish --no-restore -c Release` 到临时目录 | 构建和本地发布包成功，0 警告、0 错误 |
 | 前端全量 | 在 frontend 运行 `npm test -- --maxWorkers=4`、`npx vue-tsc --noEmit -p tsconfig.app.json` 和 `npx vue-tsc --noEmit -p tsconfig.json` | 50 个文件共 565 项通过，两次类型检查通过 |
 | 前端生产构建 | 在 frontend 运行 `npm run build -- --manifest` 和 `node ../scripts/workflow/measure-home.mjs dist` | 构建通过，首页 27 个 JS 和 5 个 CSS，gzip 共 302,901 字节 |
 | 后端全量 | Git Bash 执行 `JISS_TRENDING_BENCH=1 bash -o igncr scripts/workflow/test-backend.sh` | Model 939、User 92、Report 57、Accounting 62、BFF 34，共 1,184 项通过，0 失败，0 跳过 |
-| 双账号 Chromium | `npm test --prefix scripts/e2e`，见 [举报回归](../../../scripts/e2e/reports.mjs) | 45 个检查点通过。核对 320 像素下的回执、通知、500 字说明、楼层跳转、分页和历史状态，管理员个人范围、双标签过期操作与断线核对均通过 |
+| 双账号 Chromium | `npm test --prefix scripts/e2e`，见 [举报回归](../../../../scripts/e2e/reports.mjs) | 45 个检查点通过。核对 320 像素下的回执、通知、500 字说明、楼层跳转、分页和历史状态，管理员个人范围、双标签过期操作与断线核对均通过 |
 | 规格和项目门禁 | `openspec validate track-my-forum-reports --strict`、`openspec validate --all --strict`、`npm run workflow:check`、`npm run workflow:test` | 79 项规格和变更通过。7 个模块和 7 个进行中变更已登记，工作流测试 11 项通过 |
 | 其他校验 | `node --test scripts/workflow/test-backend.test.mjs scripts/workflow/pull-test-images.test.mjs scripts/e2e/stack.test.mjs scripts/github-sync/milestones.test.mjs`、`git diff --check`、`git diff --cached --check` 和新增文件空白检查 | 24 项脚本测试通过，无空白错误 |
 

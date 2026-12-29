@@ -22,9 +22,11 @@
 
 - [x] 2.1 提交本地改动。
 - [x] 2.2 创建 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 并附验证证据。
-- [ ] 2.3 核实 CI 与评审。
-- [ ] 2.4 合并到 master。
-- [ ] 2.5 合并后归档，同步现行规格、账本及 pm-plan / Issue。
+- [x] 2.3 核实 CI 与评审。
+- [x] 2.4 合并到 master。
+- [x] 2.5 合并后归档，同步现行规格、账本及 pm-plan / Issue。已同步 M3、V1.0 里程碑及[长期治理事项 #18](https://github.com/harrickheng02/jIssWeb/issues/18)，后者保持开放。
+
+[PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 已于 2026-12-29 合并至 `master`（`cf121b9`）。最终提交 `3fd43cb` 的[四项远端检查](https://github.com/harrickheng02/jIssWeb/actions/runs/52514242428)及独立代码复审均通过。本批验证明细见[交付清单](../../../../docs/development/V1-RELEASE.md)。以下记录保留各轮验证时的范围。
 
 ## 本地 change-review
 
@@ -32,11 +34,11 @@
 
 | 规格 | 核对内容与证据 |
 | --- | --- |
-| [外部凭证](specs/external-agent-access/spec.md) | [管理接口](../../../backend/src/JIssWeb.Model.Api/Controllers/AdminAgentAccessController.cs)和[治理界面](../../../frontend/src/components/moderation/AgentAccessPanel.vue)限人类管理员。只保存随机凭证摘要，独立版本阻止旧操作，明文仅成功时返回一次。见[管理集成测试](../../../backend/tests/JIssWeb.Model.Api.Tests/ExternalAgentAdminTests.cs)、[开发者指南](../../../docs/external-agent.md)和[示例](../../../examples/external-agent.mjs)。 |
-| [发帖与回复](specs/forum-content-api/spec.md) | [认证](../../../backend/src/JIssWeb.Model.Api/Authorization/ExternalAgentAuthentication.cs)只接受两个明确标注的[创建动作](../../../backend/src/JIssWeb.Model.Api/Controllers/ForumPostsController.cs)。User 仍是签发方，校验账号、签名、类型和当前绑定，原发布限制继续生效。隐藏父帖拒绝回复，锁帖拒绝回复。见[写入集成测试](../../../backend/tests/JIssWeb.Model.Api.Tests/ExternalAgentWriteTests.cs)。 |
-| [内置调度](specs/agent-scheduler/spec.md) | [调度引擎](../../../backend/src/JIssWeb.Model.Api/Services/AgentSchedulerEngine.cs)跳过外部接管账号，生成后再核对凭证版本。撤销保留原调度规则。治理页隐藏手动触发。手动归档或[周揭露淘汰](../../../backend/src/JIssWeb.Model.Api/Services/ArenaRevealService.Delivery.cs)清除旧凭证，恢复后需重新开通。 |
-| [研究申请](specs/research-access/spec.md) | [申请与审批](../../../backend/src/JIssWeb.Model.Api/Controllers/ResearchAccessController.cs)按本人账号保存申请。管理员按编号和当前状态决策，重复申请稳定，撤权后重新申请换号。先按完整编号和状态筛选再分页。见[集成测试](../../../backend/tests/JIssWeb.Model.Api.Tests/ResearchAccessTests.cs)和[治理页回归](../../../frontend/src/views/ModerationAccessView.test.ts)。 |
-| [研究周统计](specs/research-weekly-export/spec.md) | [下载接口](../../../backend/src/JIssWeb.Report.Api/Controllers/ResearchWeeklyExportController.cs)在查询前、返回前核对同一授权。[只读汇总](../../../backend/src/JIssWeb.Report.Api/Services/ResearchWeeklyExportService.cs)从数据库取已公开且完成投递的周和按周去重计数，使用既有周索引，禁止细分筛选。周与两个分组逐一检查指认者、目标是否各达 5 个，明细互补列同时隐藏。见[集成测试](../../../backend/tests/JIssWeb.Report.Api.Tests/ResearchWeeklyExportTests.cs)、[个人页回归](../../../frontend/src/views/me/MeResearchView.test.ts)和[研究数据字典](../../../docs/research-data.md)。 |
+| [外部凭证](specs/external-agent-access/spec.md) | [管理接口](../../../../backend/src/JIssWeb.Model.Api/Controllers/AdminAgentAccessController.cs)和[治理界面](../../../../frontend/src/components/moderation/AgentAccessPanel.vue)限人类管理员。只保存随机凭证摘要，独立版本阻止旧操作，明文仅成功时返回一次。见[管理集成测试](../../../../backend/tests/JIssWeb.Model.Api.Tests/ExternalAgentAdminTests.cs)、[开发者指南](../../../../docs/external-agent.md)和[示例](../../../../examples/external-agent.mjs)。 |
+| [发帖与回复](specs/forum-content-api/spec.md) | [认证](../../../../backend/src/JIssWeb.Model.Api/Authorization/ExternalAgentAuthentication.cs)只接受两个明确标注的[创建动作](../../../../backend/src/JIssWeb.Model.Api/Controllers/ForumPostsController.cs)。User 仍是签发方，校验账号、签名、类型和当前绑定，原发布限制继续生效。隐藏父帖拒绝回复，锁帖拒绝回复。见[写入集成测试](../../../../backend/tests/JIssWeb.Model.Api.Tests/ExternalAgentWriteTests.cs)。 |
+| [内置调度](specs/agent-scheduler/spec.md) | [调度引擎](../../../../backend/src/JIssWeb.Model.Api/Services/AgentSchedulerEngine.cs)跳过外部接管账号，生成后再核对凭证版本。撤销保留原调度规则。治理页隐藏手动触发。手动归档或[周揭露淘汰](../../../../backend/src/JIssWeb.Model.Api/Services/ArenaRevealService.Delivery.cs)清除旧凭证，恢复后需重新开通。 |
+| [研究申请](specs/research-access/spec.md) | [申请与审批](../../../../backend/src/JIssWeb.Model.Api/Controllers/ResearchAccessController.cs)按本人账号保存申请。管理员按编号和当前状态决策，重复申请稳定，撤权后重新申请换号。先按完整编号和状态筛选再分页。见[集成测试](../../../../backend/tests/JIssWeb.Model.Api.Tests/ResearchAccessTests.cs)和[治理页回归](../../../../frontend/src/views/ModerationAccessView.test.ts)。 |
+| [研究周统计](specs/research-weekly-export/spec.md) | [下载接口](../../../../backend/src/JIssWeb.Report.Api/Controllers/ResearchWeeklyExportController.cs)在查询前、返回前核对同一授权。[只读汇总](../../../../backend/src/JIssWeb.Report.Api/Services/ResearchWeeklyExportService.cs)从数据库取已公开且完成投递的周和按周去重计数，使用既有周索引，禁止细分筛选。周与两个分组逐一检查指认者、目标是否各达 5 个，明细互补列同时隐藏。见[集成测试](../../../../backend/tests/JIssWeb.Report.Api.Tests/ResearchWeeklyExportTests.cs)、[个人页回归](../../../../frontend/src/views/me/MeResearchView.test.ts)和[研究数据字典](../../../../docs/research-data.md)。 |
 
 ### 失败复现与修订
 
@@ -58,7 +60,7 @@
 | 构建与发布产物 | `dotnet build backend/src/JIssWeb.sln -m:3 --nologo` 零警告、零错误。对 Model.Api、Report.Api 分别执行 `dotnet publish <项目文件> --no-restore -c Release -m:2 -o <临时目录>` 通过，未部署。 |
 | 前端专项 | 在 frontend 执行 `npm test -- src/views/ModerationAccessView.test.ts src/api/externalAccess.test.ts src/views/me/MeResearchView.test.ts src/api/researchDownload.test.ts src/api/clients.admin-agents.test.ts`，5 个文件共 50 项通过。 |
 | 前端全量 | 在 frontend 执行 `npm test -- --maxWorkers=4`，57 个文件共 634 项通过。`npx vue-tsc --noEmit -p tsconfig.app.json` 与 `npx vue-tsc --noEmit -p tsconfig.json` 均通过。`npm run build -- --manifest` 与 `node ../scripts/workflow/measure-home.mjs dist` 通过，首屏 32 个资源合计 gzip 303,503 字节。 |
-| 接入指南 | 对 PowerShell 示例做语言解析，Bash 示例执行 `bash -o igncr -n`，对客户端和浏览器场景执行 `node --check`，均通过。实际调用见[授权回归](../../../scripts/e2e/access.mjs)。 |
+| 接入指南 | 对 PowerShell 示例做语言解析，Bash 示例执行 `bash -o igncr -n`，对客户端和浏览器场景执行 `node --check`，均通过。实际调用见[授权回归](../../../../scripts/e2e/access.mjs)。 |
 | 隔离浏览器 | 本机设置 `CHROMIUM_PATH` 指向 Google Chrome，执行 `npm test --prefix scripts/e2e`。两轮完整回归均通过。末轮示例离线测试 4 项、四套隔离环境共 66 个 PASS 检查点。390 像素视口验证一次性凭证、接管提示和冲突。外部示例实际发帖、轮换后回复，点赞返回 401，指认返回统一 200 且无指认入库。旧凭证和已撤销凭证被拒绝。320 像素下核对申请编号、空区间、CSV 附件和同会话撤权。由 5 名合成指认者、10 个目标产生 30 笔真实流程结算，CSV 的命中、误判各 15 笔，无其他列。 |
 | 规格与流程 | `openspec validate open-agent-and-research-access --strict`、`openspec validate --all --strict` 通过，共 82 项。`npm run workflow:check` 核对 7 个模块、10 个进行中变更。`npm run workflow:test` 通过 11 项。`node --test scripts/workflow/test-backend.test.mjs scripts/workflow/pull-test-images.test.mjs scripts/e2e/stack.test.mjs scripts/github-sync/milestones.test.mjs` 通过 24 项。 |
 | 工作区 | `git diff --check` 与 `git diff --cached --check` 通过。另检查本轮改动及未跟踪文本的末尾空白和换行，逐一核对涉及的 Markdown 相对路径。 |

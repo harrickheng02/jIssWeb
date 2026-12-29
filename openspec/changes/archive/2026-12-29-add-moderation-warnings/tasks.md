@@ -21,9 +21,11 @@
 
 - [x] 2.1 提交本地改动。
 - [x] 2.2 提交 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 和验证证据。
-- [ ] 2.3 核对 CI 与评审结果。
-- [ ] 2.4 合并至 master。
-- [ ] 2.5 合并后归档、同步现行规范与模块账本，核对 pm-plan 和 Issue。
+- [x] 2.3 核对 CI 与评审结果。
+- [x] 2.4 合并至 master。
+- [x] 2.5 合并后归档、同步现行规范与模块账本，核对 pm-plan 和 Issue。已同步 M3、V1.0 里程碑及[长期治理事项 #18](https://github.com/harrickheng02/jIssWeb/issues/18)，后者保持开放。
+
+[PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 已于 2026-12-29 合并至 `master`（`cf121b9`）。最终提交 `3fd43cb` 的[四项远端检查](https://github.com/harrickheng02/jIssWeb/actions/runs/52514242428)及独立代码复审均通过。本批验证明细见[交付清单](../../../../docs/development/V1-RELEASE.md)。以下记录保留各轮验证时的范围。
 
 ## 本地 change-review
 
@@ -31,11 +33,11 @@
 
 | 核对项 | 结果与回归入口 |
 | --- | --- |
-| [分类与严重违规隔离](./specs/forum-ai-moderator/spec.md) | 沿用一次调用及每日额度。两项开关同时开启才判定轻微类别，默认阈值 0.90。无效结果、超时和私有预览不发提醒。同作者查重单独生效，只向原复审队列发送重复命中。[分类测试](../../../backend/tests/JIssWeb.Model.Api.Tests/DiscussionReminderGateTests.cs) |
-| [公开版本和私下投递](./specs/forum-discussion-reminders/spec.md) | 帖子、回复、公开编辑、草稿发布和公开质询按成功落库版本投递。更改标签或提交相同文字不发新提醒，未发布内容和失败的旧版本不误发。确认投递后正文所在集合仅保留关联编号和投递状态。[写入测试](../../../backend/tests/JIssWeb.Model.Api.Tests/DiscussionReminderWriteTests.cs)及[补发测试](../../../backend/tests/JIssWeb.Model.Api.Tests/DiscussionReminderDeliveryTests.cs) |
-| [作者通知与反应](./specs/in-app-notifications/spec.md) | 按收件人读取，已读不算反馈。相同选择重试不改动首次时间，已有反馈可以再申请复核。原文变更后停止跳转。结果通知保留历史动作，同时核对当前状态。无模型原文、置信度及处置人身份。[作者测试](../../../backend/tests/JIssWeb.Model.Api.Tests/DiscussionReminderAuthorTests.cs)及[通知界面](../../../frontend/src/views/NotificationsView.test.ts) |
-| [运营者处置与审计](./specs/forum-moderation-audit-feed/spec.md) | 授权范围先于计数和分页，避免同名板块扩大授权。处置核对当前状态，维持还需原文版本匹配。人工操作记录操作者、时间和单独的投递编号，失败重试不会重复写入或阻止撤销。关闭新提醒后保留既有操作。[运营端测试](../../../backend/tests/JIssWeb.Model.Api.Tests/DiscussionReminderModerationTests.cs)及[工作台测试](../../../frontend/src/views/ModerationRemindersView.test.ts) |
-| [永久删除和到期清理](./specs/forum-soft-delete/spec.md) | 普通通知随原文清除，独立的私下复核记录移除帖子及回复编号，结果只引用原始提醒。保留不含正文的处理记录，原文不可见时仍可撤销。已写入审计的原有保留规则不变。[清理测试](../../../backend/tests/JIssWeb.Model.Api.Tests/DiscussionReminderRetentionTests.cs) |
+| [分类与严重违规隔离](./specs/forum-ai-moderator/spec.md) | 沿用一次调用及每日额度。两项开关同时开启才判定轻微类别，默认阈值 0.90。无效结果、超时和私有预览不发提醒。同作者查重单独生效，只向原复审队列发送重复命中。[分类测试](../../../../backend/tests/JIssWeb.Model.Api.Tests/DiscussionReminderGateTests.cs) |
+| [公开版本和私下投递](./specs/forum-discussion-reminders/spec.md) | 帖子、回复、公开编辑、草稿发布和公开质询按成功落库版本投递。更改标签或提交相同文字不发新提醒，未发布内容和失败的旧版本不误发。确认投递后正文所在集合仅保留关联编号和投递状态。[写入测试](../../../../backend/tests/JIssWeb.Model.Api.Tests/DiscussionReminderWriteTests.cs)及[补发测试](../../../../backend/tests/JIssWeb.Model.Api.Tests/DiscussionReminderDeliveryTests.cs) |
+| [作者通知与反应](./specs/in-app-notifications/spec.md) | 按收件人读取，已读不算反馈。相同选择重试不改动首次时间，已有反馈可以再申请复核。原文变更后停止跳转。结果通知保留历史动作，同时核对当前状态。无模型原文、置信度及处置人身份。[作者测试](../../../../backend/tests/JIssWeb.Model.Api.Tests/DiscussionReminderAuthorTests.cs)及[通知界面](../../../../frontend/src/views/NotificationsView.test.ts) |
+| [运营者处置与审计](./specs/forum-moderation-audit-feed/spec.md) | 授权范围先于计数和分页，避免同名板块扩大授权。处置核对当前状态，维持还需原文版本匹配。人工操作记录操作者、时间和单独的投递编号，失败重试不会重复写入或阻止撤销。关闭新提醒后保留既有操作。[运营端测试](../../../../backend/tests/JIssWeb.Model.Api.Tests/DiscussionReminderModerationTests.cs)及[工作台测试](../../../../frontend/src/views/ModerationRemindersView.test.ts) |
+| [永久删除和到期清理](./specs/forum-soft-delete/spec.md) | 普通通知随原文清除，独立的私下复核记录移除帖子及回复编号，结果只引用原始提醒。保留不含正文的处理记录，原文不可见时仍可撤销。已写入审计的原有保留规则不变。[清理测试](../../../../backend/tests/JIssWeb.Model.Api.Tests/DiscussionReminderRetentionTests.cs) |
 
 ### 失败复现和修正
 
@@ -55,7 +57,7 @@
 | 服务构建 | `dotnet build backend/src/JIssWeb.sln -m:3 --nologo` 成功，0 警告、0 错误。`dotnet publish backend/src/JIssWeb.Model.Api/JIssWeb.Model.Api.csproj --no-restore -c Release -m:2 -o <临时目录>` 成功。源码配置、示例和发布产物的总开关及提醒开关均关闭，阈值为 0.90。 |
 | 规范与工作流 | `openspec validate add-moderation-warnings --strict` 和 `openspec validate --all --strict` 通过，全部 81 项成功。`npm run workflow:check` 通过，7 个模块、9 个进行中变更。`npm run workflow:test` 通过 11 项。用 `node --test` 执行后端入口、测试镜像、本地隔离栈和里程碑同步的 4 组测试，24 项通过，均未跳过。 |
 | 后端五个项目 | Git Bash 执行 `JISS_TRENDING_BENCH=1 bash -o igncr scripts/workflow/test-backend.sh`，使用本地 Docker Redis，含十万帖基准。Model 1,025、User 92、Report 57、Accounting 72、Frontend.Bff 34，合计 1,280 项通过，0 失败、0 跳过。 |
-| 浏览器 | `npm test --prefix scripts/e2e` 在三套隔离环境通过 58 个检查点。[交流提醒流程](../../../scripts/e2e/reminders.mjs)核对两类判定、320 像素触屏反馈与键盘申请、390 像素维持与撤销、旧标签页冲突、回复定位及原文变更后的拒绝维持。首轮两条提醒对应三条结果通知和三条人工审计，账号处罚、积分流水与隐藏队列均为零。 |
+| 浏览器 | `npm test --prefix scripts/e2e` 在三套隔离环境通过 58 个检查点。[交流提醒流程](../../../../scripts/e2e/reminders.mjs)核对两类判定、320 像素触屏反馈与键盘申请、390 像素维持与撤销、旧标签页冲突、回复定位及原文变更后的拒绝维持。首轮两条提醒对应三条结果通知和三条人工审计，账号处罚、积分流水与隐藏队列均为零。 |
 | 文件 | `git diff --check` 与 `git diff --cached --check` 通过。另核对本轮文件和未跟踪文本，未发现多余行尾空白、末行缺少换行或编码替代字符。 |
 
 本地验证使用合成账号、临时 MongoDB 和 Redis、真实服务与 Chromium。分类由本机回环地址返回受控响应，未评估线上模型准确度、外部服务可用性或生产负载。两项开关均默认关闭。未提交、创建 PR、触发远端 CI 或部署，交付和归档项待办理。

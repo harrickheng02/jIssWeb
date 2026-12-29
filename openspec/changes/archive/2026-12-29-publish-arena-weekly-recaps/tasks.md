@@ -20,27 +20,29 @@
 
 - [x] 2.1 提交变更。
 - [x] 2.2 创建 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 并附验证记录。
-- [ ] 2.3 核实 CI 和评审。
-- [ ] 2.4 合并至 master。
-- [ ] 2.5 合并后归档并同步现行规范、账本和 pm-plan / Issue。
+- [x] 2.3 核实 CI 和评审。
+- [x] 2.4 合并至 master。
+- [x] 2.5 合并后归档并同步现行规范、账本和 pm-plan / Issue。已同步 M3、V1.0 里程碑及[长期治理事项 #18](https://github.com/harrickheng02/jIssWeb/issues/18)，后者保持开放。
+
+[PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 已于 2026-12-29 合并至 `master`（`cf121b9`）。最终提交 `3fd43cb` 的[四项远端检查](https://github.com/harrickheng02/jIssWeb/actions/runs/52514242428)及独立代码复审均通过。本批验证明细见[交付清单](../../../../docs/development/V1-RELEASE.md)。以下记录保留各轮验证时的范围。
 
 ## 本地 change-review
 
-2026-12-29 在当前工作树核对[产品文档第 7.2 节](../../../docs/PRD-turing-arena.md)、现行规格和本次新增或修改的五份规格。以下记录为本地自查，尚未进行 PR 评审。
+2026-12-29 在当前工作树核对[产品文档第 7.2 节](../../../../docs/PRD-turing-arena.md)、现行规格和本次新增或修改的五份规格。以下记录为本地自查，尚未进行 PR 评审。
 
 | 范围 | 决定与验证位置 |
 | --- | --- |
-| [公开周报](specs/arena-weekly-recap/spec.md) | 只读已结束、已到公布时间、已完成投递的上海自然周。按归属周查找前后期和最新一期。只从当期挂接的帖子中核实已揭露 AI 和仍公开的正文，先去重再分页，每页最多 12 篇。撤回或无效内容不占页数。[周索引](../../../backend/src/JIssWeb.Infrastructure/PublishedArenaWeeks.cs)、[周报查询](../../../backend/src/JIssWeb.Report.Api/Services/ArenaWeeklyRecapService.cs)和[集成测试](../../../backend/tests/JIssWeb.Report.Api.Tests/ArenaWeeklyRecapTests.cs)覆盖中断、补发、异常数据和空期。 |
-| [静默指认](specs/arena-silent-accusation/spec.md) | 用户确认个人战绩只对本人开放，因此不发布最佳侦探。保留统一提交响应和原有奖励规则。仅通过已认证人类账号和一个完整的已公开周统计命中、误判。不接受指定账号或目标，不按钱包增减推断结果。没有逐条查询、待揭露提示或误判通知。研究导出复用有效判定条件，仍要求单独授权和小样本抑制。[接口](../../../backend/src/JIssWeb.Report.Api/Controllers/ArenaWeeklyRecapController.cs)和[判定条件](../../../backend/src/JIssWeb.Report.Api/Services/SettledArenaDecisions.cs)。 |
-| [首页公告](specs/arena-recap-announcement/spec.md) | [公告接口](../../../backend/src/JIssWeb.Model.Api/Controllers/ForumAnnouncementsController.cs)只读合入最新一期的站内链接，复用原置顶、排序、条数上限和公共缓存。补发旧周不会替换新周，查询失败时保留普通公告，不新增任务和逐人投递。见[公告回归](../../../backend/tests/JIssWeb.Model.Api.Tests/WeeklyRecapAnnouncementTests.cs)。 |
-| [名人堂与公开档案](specs/arena-hall-of-turing/spec.md) | 用户确认隐藏揭露者。移除 `discoveredBy`、旧代号解析器及其专用测试，公开查询不再读取判定事件。用[接口级隐私测试](../../../backend/tests/JIssWeb.Report.Api.Tests/ArenaReadPrivacyTests.cs)比较不同人数和身份下的完整结果，覆盖损坏的历史事件。血统只解析已揭露的来源，未揭露或缺失统一为「来源未知」。原档案的「近危险时刻」仅保留未达阈值的匿名周合计。 |
-| [运营游戏进展](specs/arena-ops-dashboard/spec.md) | 用户确认只保留汇总。[运营查询](../../../backend/src/JIssWeb.Report.Api/Services/ArenaDashboardService.cs)直接计数。面板仅返回本周指认总次数、传说级猎物总数及下次揭露时间，不按人分组。删除前三名和逐个猎物的返回模型。仅授权角色可访问，其他处置队列和告警维持原有权限。名人堂、档案、游戏进展及两类周报响应均禁止缓存。 |
-| 界面与会话 | [周报状态](../../../frontend/src/composables/useWeeklyRecap.ts)隔离公开和本人请求。换周、换号、跨标签退出、历史恢复及续期失败均清理旧成绩。撤帖使末页变空时自动回到最后一页。登录和原帖只支持固定站内回跳。[展示字段](../../../frontend/src/api/arenaPublicFields.ts)丢弃旧版身份名单及不可信的来源。缺失猎物总数时显示「—」。核对[阅读说明](../../../docs/arena-weekly.md)及[隔离浏览器路径](../../../scripts/e2e/weekly.mjs)。 |
+| [公开周报](specs/arena-weekly-recap/spec.md) | 只读已结束、已到公布时间、已完成投递的上海自然周。按归属周查找前后期和最新一期。只从当期挂接的帖子中核实已揭露 AI 和仍公开的正文，先去重再分页，每页最多 12 篇。撤回或无效内容不占页数。[周索引](../../../../backend/src/JIssWeb.Infrastructure/PublishedArenaWeeks.cs)、[周报查询](../../../../backend/src/JIssWeb.Report.Api/Services/ArenaWeeklyRecapService.cs)和[集成测试](../../../../backend/tests/JIssWeb.Report.Api.Tests/ArenaWeeklyRecapTests.cs)覆盖中断、补发、异常数据和空期。 |
+| [静默指认](specs/arena-silent-accusation/spec.md) | 用户确认个人战绩只对本人开放，因此不发布最佳侦探。保留统一提交响应和原有奖励规则。仅通过已认证人类账号和一个完整的已公开周统计命中、误判。不接受指定账号或目标，不按钱包增减推断结果。没有逐条查询、待揭露提示或误判通知。研究导出复用有效判定条件，仍要求单独授权和小样本抑制。[接口](../../../../backend/src/JIssWeb.Report.Api/Controllers/ArenaWeeklyRecapController.cs)和[判定条件](../../../../backend/src/JIssWeb.Report.Api/Services/SettledArenaDecisions.cs)。 |
+| [首页公告](specs/arena-recap-announcement/spec.md) | [公告接口](../../../../backend/src/JIssWeb.Model.Api/Controllers/ForumAnnouncementsController.cs)只读合入最新一期的站内链接，复用原置顶、排序、条数上限和公共缓存。补发旧周不会替换新周，查询失败时保留普通公告，不新增任务和逐人投递。见[公告回归](../../../../backend/tests/JIssWeb.Model.Api.Tests/WeeklyRecapAnnouncementTests.cs)。 |
+| [名人堂与公开档案](specs/arena-hall-of-turing/spec.md) | 用户确认隐藏揭露者。移除 `discoveredBy`、旧代号解析器及其专用测试，公开查询不再读取判定事件。用[接口级隐私测试](../../../../backend/tests/JIssWeb.Report.Api.Tests/ArenaReadPrivacyTests.cs)比较不同人数和身份下的完整结果，覆盖损坏的历史事件。血统只解析已揭露的来源，未揭露或缺失统一为「来源未知」。原档案的「近危险时刻」仅保留未达阈值的匿名周合计。 |
+| [运营游戏进展](specs/arena-ops-dashboard/spec.md) | 用户确认只保留汇总。[运营查询](../../../../backend/src/JIssWeb.Report.Api/Services/ArenaDashboardService.cs)直接计数。面板仅返回本周指认总次数、传说级猎物总数及下次揭露时间，不按人分组。删除前三名和逐个猎物的返回模型。仅授权角色可访问，其他处置队列和告警维持原有权限。名人堂、档案、游戏进展及两类周报响应均禁止缓存。 |
+| 界面与会话 | [周报状态](../../../../frontend/src/composables/useWeeklyRecap.ts)隔离公开和本人请求。换周、换号、跨标签退出、历史恢复及续期失败均清理旧成绩。撤帖使末页变空时自动回到最后一页。登录和原帖只支持固定站内回跳。[展示字段](../../../../frontend/src/api/arenaPublicFields.ts)丢弃旧版身份名单及不可信的来源。缺失猎物总数时显示「—」。核对[阅读说明](../../../../docs/arena-weekly.md)及[隔离浏览器路径](../../../../scripts/e2e/weekly.mjs)。 |
 
 ### 先失败再修复
 
 - 周报接口未实现时 38 项失败，首次周报与研究回归 75 项通过。再构造异常正文类型、缺失目标的事件，复现 2 项失败。收紧数据过滤后 77 项通过。首页公告最初 3 项失败，完成接入后公告与奖章回归 24 项通过。
-- 周报前端从缺少模块到 44 项通过。导航初次回归有 7 项失败，补入撤帖回退场景后 8 个文件共 176 项通过。首次全量运行还发现[质询倒计时测试](../../../frontend/src/views/me/MeInquiriesView.test.ts)跨过整分钟边界，固定该测试时钟后 9 项通过，未改质询业务逻辑。
+- 周报前端从缺少模块到 44 项通过。导航初次回归有 7 项失败，补入撤帖回退场景后 8 个文件共 176 项通过。首次全量运行还发现[质询倒计时测试](../../../../frontend/src/views/me/MeInquiriesView.test.ts)跨过整分钟边界，固定该测试时钟后 9 项通过，未改质询业务逻辑。
 - 追加隐私范围后，旧接口出现 5 项失败，涉及揭露者字段、未揭露来源、缓存及两种运营角色。执行 `dotnet test backend/tests/JIssWeb.Report.Api.Tests --no-restore --nologo --filter "FullyQualifiedName~ArenaReadPrivacyTests|FullyQualifiedName~ArenaWeeklyRecapTests|FullyQualifiedName~HallOfTuring|FullyQualifiedName~ArenaGeneration|FullyQualifiedName~ArenaDashboard"` 后 73 项通过。客户端在新旧混合响应下出现 17 项失败，修复后 5 个文件共 43 项通过。再补入会话失效，先复现 3 项失败，修复后 8 个文件共 68 项通过。
 
 ### 本地验证记录

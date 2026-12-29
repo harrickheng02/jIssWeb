@@ -12,7 +12,7 @@
 
 ## 模块边界与公共接口
 
-[接入授权](../../../openspec/changes/open-agent-and-research-access/design.md)为 Model 和 Report 复用只允许人类账号的策略。无 accountType 的旧登录仍按 human 处理。外部 Agent 凭证仅由 Model 的两个写动作识别。
+[接入授权](../../../openspec/changes/archive/2026-12-29-open-agent-and-research-access/design.md)为 Model 和 Report 复用只允许人类账号的策略。无 accountType 的旧登录仍按 human 处理。外部 Agent 凭证仅由 Model 的两个写动作识别。
 
 - **共享层**：`backend/src/JIssWeb.Common`（托管、统一 `ApiResult` 信封、异常处理、JWT 校验/中间件、端口配置）、`JIssWeb.Domain` / `Application` / `Infrastructure`（DDD 与 Mongo/Redis/外部客户端），以及各 `*.Api/Program.cs` 的统一启动模式。规则总览见 [CLAUDE.md](../../../CLAUDE.md) 的配置模型、BFF 约定与 Backend architecture。
 - **Gateway / BFF**：`JIssWeb.Gateway.Api` 仅 YARP 路由；`JIssWeb.Frontend.Bff` 只做前端专属 HTTP 编排、并发聚合、response shaping、Cookie 生命周期。[BffAuthController.cs](../../../backend/src/JIssWeb.Frontend.Bff/Controllers/BffAuthController.cs)、[BffForumInitController.cs](../../../backend/src/JIssWeb.Frontend.Bff/Controllers/BffForumInitController.cs)、[BffMeController.cs](../../../backend/src/JIssWeb.Frontend.Bff/Controllers/BffMeController.cs) 是入口。BFF 下游请求并发、单路失败以 `warnings` 降级；不写库、不重签/读 Cookie 转发 Bearer；写操作永远直调域 API。
@@ -22,7 +22,7 @@
 
 ## 数据与一致性
 
-[图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/design.md)Model 和 Report 共用判断已投递周的只读查询，BFF 沿用公告字段，浏览器回归核对匿名与个人数据隔离、名人堂与运营游戏进展的响应范围。
+[图灵场周报](../../../openspec/changes/archive/2026-12-29-publish-arena-weekly-recaps/design.md)Model 和 Report 共用判断已投递周的只读查询，BFF 沿用公告字段，浏览器回归核对匿名与个人数据隔离、名人堂与运营游戏进展的响应范围。
 
 - [规划同步工具](../../../scripts/github-sync/index.mjs) 通过 `PM_SYNC_PROVIDER=github|gitee` 或 Git 来源选择后端，无法识别时使用 GitHub。推送预览只展示本地计划，拉取预览仍需远端读取权限。
 - GitHub 按标题匹配全部状态的里程碑。已有条目只写变化的 `description`，省略或 YAML 空值保留原文，`description: ""` 表示主动清空。含 ` #` 的描述宜用 `>-` 或引号，避免 YAML 将后文解析为注释。Gitee 保留已有条目。仅推送 GitHub 里程碑时可用只含 `milestones` 的计划，避免触发完整 Issue 字段同步。

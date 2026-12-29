@@ -8,7 +8,8 @@
 
 - **阶段**：论坛主链路、治理与反垃圾基线已在主线；AI 版主阶段一（V0.3）与 #24 的全部 change-A/B/C/D/E（含 #28 行为信号降速、#29 屏蔽词运营化）均已合并归档。
 - **已交付基线**：内容/互动、举报与治理、标签、CAPTCHA 接入、分布式限流与 AI 版主阶段一在现行规范中。
-- **进行中**：公开质询发帖限制、首次公开计时、待审回应、通知分类、审核后提醒、个人内容筛选与公开互动、本人举报进度、交流提醒和运营者复核。
+- **V1.0** 质询计时、个人内容与通知中心、举报进度、私下提醒及复核已归档。治理事项 #18 继续开放。
+- **进行中** 无。
 - **主要缺口**：CI 自 PR #67 起跑五个后端测试项目，十万帖基准需显式启用。#18 继续按子变更推进。
 
 ## 已交付
@@ -32,19 +33,26 @@
 | 按版本编辑、复审入队与公开回复计数 | [forum-ai-moderator](../../../openspec/specs/forum-ai-moderator/spec.md)、[forum-soft-delete](../../../openspec/specs/forum-soft-delete/spec.md) | `ContentModerationGate`、`ForumModerationDeleteService` | [PR #78](https://github.com/harrickheng02/jIssWeb/pull/78) 合并 `e42decd`，CI 4/4，[归档与验证](../../../openspec/changes/archive/2026-12-29-guard-edits-and-reply-counts/tasks.md) |
 | 私有内容隔离、举报范围与证据 | [forum-report-api](../../../openspec/specs/forum-report-api/spec.md)、[forum-ai-moderator](../../../openspec/specs/forum-ai-moderator/spec.md) | `ForumReportsController`、`ModReportsController` | [PR #79](https://github.com/harrickheng02/jIssWeb/pull/79) 合并 `a5fffab`，CI 4/4，[归档与验证](../../../openspec/changes/archive/2026-12-29-keep-unreleased-content-private/tasks.md) |
 
+### V1.0 冻结范围
+
+[PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 已于 2026-12-29 合并至 `master`（`cf121b9`）。最终提交 `3fd43cb` 的[四项远端检查](https://github.com/harrickheng02/jIssWeb/actions/runs/52514242428)及独立代码复审均通过。本模块入口包括 `ForumEngagementService`、`ForumNotificationWriter`、`ForumReportsController` 和 `DiscussionReminderDelivery`。Model 共 1,121 项通过。个人列表、提醒、通知等关联套件 104 项通过。完整命令和升级验证见[交付清单](../../development/V1-RELEASE.md)。以下各条保留阶段性测试记录。
+
+- [publish-arena-weekly-recaps](../../../openspec/changes/archive/2026-12-29-publish-arena-weekly-recaps/tasks.md) · [规范](../../../openspec/specs/arena-recap-announcement/spec.md) 首页公告按现有排序合入最新已公布周，补发与重复读取不产生额外公告。WeeklyRecapAnnouncementTests 及奖章回归共 24 项通过，浏览器实测自白下架和返回周报。
+- [open-agent-and-research-access](../../../openspec/changes/archive/2026-12-29-open-agent-and-research-access/tasks.md) · [规范](../../../openspec/specs/external-agent-access/spec.md) 只在两个创建动作接受外部 Agent 凭证，复用既有发布限制。未发布父帖拒绝新回复。Model 全量通过，隔离栈核对发帖、回复、点赞拒绝及指认零写入。
+- [add-moderation-warnings](../../../openspec/changes/archive/2026-12-29-add-moderation-warnings/tasks.md) · [规范](../../../openspec/specs/forum-discussion-reminders/spec.md) AI 版主阶段二的分类、私下提醒、反馈、分板块复核和撤销已完成本地验证。专项 56 项、后端 1,280 项及三套隔离浏览器流程通过。开关默认关闭。
+- [track-my-forum-reports](../../../openspec/changes/archive/2026-12-29-track-my-forum-reports/tasks.md) · [规范](../../../openspec/specs/forum-report-api/spec.md) 本人查询、重复回执、通知关联和治理操作过期保护已在本地验收。后端聚焦回归 198 项通过。
+- [improve-personal-forum-lists](../../../openspec/changes/archive/2026-12-29-improve-personal-forum-lists/tasks.md) · [规范](../../../openspec/specs/forum-personal-center/spec.md) 本人状态筛选、楼层定位、收藏可见性与互动计数已在本地验收，113 项定向测试和五项目 1,131 项全量测试通过。
+- [organize-notification-center](../../../openspec/changes/archive/2026-12-29-organize-notification-center/tasks.md) · [规范](../../../openspec/specs/in-app-notifications/spec.md) 已实现分类未读统计、按类已读、审批后投递及失效链接处理。237 项关联测试和五项目 1,093 项全量回归通过，双账号本地验收通过。
+- [add-inquiry-inbox](../../../openspec/changes/archive/2026-12-29-add-inquiry-inbox/tasks.md) · [规范](../../../openspec/specs/arena-skill-shop/spec.md) 已验证首次公开后计时、审核中断恢复及按时回复认定。收件人专属提示和通知已读状态经双账号验证。
+- [complete-detective-skills](../../../openspec/changes/archive/2026-12-29-complete-detective-skills/tasks.md) · [规范](../../../openspec/specs/arena-skill-shop/spec.md) 质询复用发帖治理。仅收件人可见期限及回应状态，审核重复放行只提醒一次，旧版质询也可回应。通过 HTTP 和双账号浏览器验收。
+
 ## 进行中
 
-- [publish-arena-weekly-recaps](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已提交并通过本地验证，待评审。首页公告按现有排序合入最新已公布周，补发与重复读取不产生额外公告。WeeklyRecapAnnouncementTests 及奖章回归共 24 项通过，浏览器实测自白下架和返回周报。
-- [open-agent-and-research-access](../../../openspec/changes/open-agent-and-research-access/tasks.md) 只在两个创建动作接受外部 Agent 凭证，复用既有发布限制。未发布父帖拒绝新回复。Model 全量通过，隔离栈核对发帖、回复、点赞拒绝及指认零写入，待交付。
-- [add-moderation-warnings](../../../openspec/changes/add-moderation-warnings/tasks.md) AI 版主阶段二的分类、私下提醒、反馈、分板块复核和撤销已完成本地验证。专项 56 项、后端 1,280 项及三套隔离浏览器流程通过。开关默认关闭，尚未合并。
-- [track-my-forum-reports](../../../openspec/changes/track-my-forum-reports/tasks.md) 本人查询、重复回执、通知关联和治理操作过期保护已在本地验收。后端聚焦回归 198 项通过，待交付。
-- [improve-personal-forum-lists](../../../openspec/changes/improve-personal-forum-lists/tasks.md) 本人状态筛选、楼层定位、收藏可见性与互动计数已在本地验收，113 项定向测试和五项目 1,131 项全量测试通过，待交付。
-- [organize-notification-center](../../../openspec/changes/organize-notification-center/tasks.md) 已实现分类未读统计、按类已读、审批后投递及失效链接处理。237 项关联测试和五项目 1,093 项全量回归通过，双账号本地验收通过，待交付。
-- [add-inquiry-inbox](../../../openspec/changes/add-inquiry-inbox/tasks.md) 已验证首次公开后计时、审核中断恢复及按时回复认定。收件人专属提示和通知已读状态经双账号验证，待交付。
-- [complete-detective-skills](../../../openspec/changes/complete-detective-skills/tasks.md) 质询复用发帖治理。仅收件人可见期限及回应状态，审核重复放行只提醒一次，旧版质询也可回应。通过 HTTP 和双账号浏览器验收。待交付。
+无。
 
 ## 缺口与风险
 
+- 永久删除和补投并发时，若清理先移除来源，未读提醒可能保留为无链接的处理记录。已受理的复核仍须保留。
 - 交流提醒默认关闭。分类联测使用回环地址的受控模型响应，未测线上误判率。配置回退及历史记录的兼容读取见[设计](./design.md)。
 - 时效热榜已完成本地 1 万及 10 万帖串行基准和数据库超时注入。全站仍需对公开候选集计算排名，未覆盖生产并发、冷缓存或线上数据分布。
 
@@ -73,13 +81,14 @@
 - 2026-12-27（未揭露内容隔离，本地验证）按状态隔离私有目标及关联治理记录，举报回执只返回编号并保留待审举报。五项目全量含十万帖基准 991/991，Model 780 项。原待审举报用例曾提示兼容性回归，修正后连同新增用例复测通过。
 - 2026-12-29：补录 #64、#65 的回归与索引，归档 #77–#79。#76 的版主授权范围见[身份账本](../identity/ledger.md)。单节点 MongoDB 跨集合写入中断仍可能需要对账，未做私有批次的生产并发压测。
 - 2026-12-29 [接口回归](../../../backend/tests/JIssWeb.Model.Api.Tests/ArenaSkillHttpTests.cs)覆盖待审、通知失败补送、第三人和管理员的可见范围、到期前回应及旧版任务。未放行的奖励不可提前标为已读。
-- 2026-12-29 [审核和回应回归](../../../backend/tests/JIssWeb.Model.Api.Tests/ArenaSkillHttpTests.cs)覆盖审核前后中断、重审、普通讨论和截止前后 1 毫秒的回复。历史任务沿用原期限。完整命令与结果见[本地验收](../../../openspec/changes/add-inquiry-inbox/tasks.md)。
-- 2026-12-29 [通知分类与范围](../../../backend/tests/JIssWeb.Model.Api.Tests/NotificationCategoryTests.cs)和[回复审批](../../../backend/tests/JIssWeb.Model.Api.Tests/ReviewedReplyNotificationTests.cs)新增 27 项测试。按收件人和放行状态核对未读总数、无效分类、分类操作、原帖及回复可见性。模拟通知写入失败后继续原审批，计数、提醒和首读时间均未重复变更。完整结果见[验收记录](../../../openspec/changes/organize-notification-center/tasks.md)。
-- 2026-12-29 [个人中心与互动](../../../backend/tests/JIssWeb.Model.Api.Tests/PersonalForumListTests.cs)新增 38 项测试，关联回归 113 项通过。核对作者和原帖可见性、收藏排序索引、服务端分页、隐藏后恢复、跨连接交错写入与计数写入失败后的重试。完整命令和覆盖边界见[本地验收](../../../openspec/changes/improve-personal-forum-lists/tasks.md)。
-- 2026-12-29 [举报进度与处理](../../../backend/tests/JIssWeb.Model.Api.Tests/MyReportProgressTests.cs)新增 53 项测试，覆盖本人隔离、同号内容、未揭露数据、重复回执、通知失败、跨连接交错操作及旧标签冲突。后端全量 1,184 项通过，0 跳过。详见[本地验收](../../../openspec/changes/track-my-forum-reports/tasks.md)。
-- 2026-12-29 [交流提醒验收](../../../openspec/changes/add-moderation-warnings/tasks.md)专项 56 项通过。五个后端项目 1,280 项通过，无跳过。隔离浏览器验证本人反馈、申请复核、并发撤销、失效原文、正常回复通知与账号处罚隔离。尚未合并。
-- 2026-12-29 [外部 Agent 与研究授权](../../../openspec/changes/open-agent-and-research-access/tasks.md) 在隔离浏览器栈用 Node 示例真实发帖、轮换后回复。点赞返回 401，指认统一 200 且零指认入库。写入范围、身份绑定、禁言、限流、锁帖和待审路径有回归覆盖。
-- 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 登记提案，尚未实现。公告列表按现有排序合入最新已公开周链接，不改奖章公告或按人投递的通知。
-- 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。首页公告按现有排序合入最新已公布周，补发与重复读取不产生额外公告。WeeklyRecapAnnouncementTests 及奖章回归共 24 项通过，浏览器实测自白下架和返回周报。
+- 2026-12-29 [审核和回应回归](../../../backend/tests/JIssWeb.Model.Api.Tests/ArenaSkillHttpTests.cs)覆盖审核前后中断、重审、普通讨论和截止前后 1 毫秒的回复。历史任务沿用原期限。完整命令与结果见[本地验收](../../../openspec/changes/archive/2026-12-29-add-inquiry-inbox/tasks.md)。
+- 2026-12-29 [通知分类与范围](../../../backend/tests/JIssWeb.Model.Api.Tests/NotificationCategoryTests.cs)和[回复审批](../../../backend/tests/JIssWeb.Model.Api.Tests/ReviewedReplyNotificationTests.cs)新增 27 项测试。按收件人和放行状态核对未读总数、无效分类、分类操作、原帖及回复可见性。模拟通知写入失败后继续原审批，计数、提醒和首读时间均未重复变更。完整结果见[验收记录](../../../openspec/changes/archive/2026-12-29-organize-notification-center/tasks.md)。
+- 2026-12-29 [个人中心与互动](../../../backend/tests/JIssWeb.Model.Api.Tests/PersonalForumListTests.cs)新增 38 项测试，关联回归 113 项通过。核对作者和原帖可见性、收藏排序索引、服务端分页、隐藏后恢复、跨连接交错写入与计数写入失败后的重试。完整命令和覆盖边界见[本地验收](../../../openspec/changes/archive/2026-12-29-improve-personal-forum-lists/tasks.md)。
+- 2026-12-29 [举报进度与处理](../../../backend/tests/JIssWeb.Model.Api.Tests/MyReportProgressTests.cs)新增 53 项测试，覆盖本人隔离、同号内容、未揭露数据、重复回执、通知失败、跨连接交错操作及旧标签冲突。后端全量 1,184 项通过，0 跳过。详见[本地验收](../../../openspec/changes/archive/2026-12-29-track-my-forum-reports/tasks.md)。
+- 2026-12-29 [交流提醒验收](../../../openspec/changes/archive/2026-12-29-add-moderation-warnings/tasks.md)专项 56 项通过。五个后端项目 1,280 项通过，无跳过。隔离浏览器验证本人反馈、申请复核、并发撤销、失效原文、正常回复通知与账号处罚隔离。尚未合并。
+- 2026-12-29 [外部 Agent 与研究授权](../../../openspec/changes/archive/2026-12-29-open-agent-and-research-access/tasks.md) 在隔离浏览器栈用 Node 示例真实发帖、轮换后回复。点赞返回 401，指认统一 200 且零指认入库。写入范围、身份绑定、禁言、限流、锁帖和待审路径有回归覆盖。
+- 2026-12-29 [图灵场周报](../../../openspec/changes/archive/2026-12-29-publish-arena-weekly-recaps/tasks.md) 登记提案，尚未实现。公告列表按现有排序合入最新已公开周链接，不改奖章公告或按人投递的通知。
+- 2026-12-29 [图灵场周报](../../../openspec/changes/archive/2026-12-29-publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。首页公告按现有排序合入最新已公布周，补发与重复读取不产生额外公告。WeeklyRecapAnnouncementTests 及奖章回归共 24 项通过，浏览器实测自白下架和返回周报。
 - 2026-12-29 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 交付评审修正。交错互动、永久删除和提醒补发、历史通知、举报回执相关定向回归 148 项通过。
 - 2026-12-29 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 复审回归。下架回滚时按真实关系重算，清理普通通知时保护已受理的私下复核。个人列表、通知、互动及提醒等相关测试 104 项通过。
+- 2026-12-29 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80)（`cf121b9`）所涉变更已归档，[四项远端检查](https://github.com/harrickheng02/jIssWeb/actions/runs/52514242428)均通过。Model 共 1,121 项通过。个人列表、提醒、通知等关联套件 104 项通过。

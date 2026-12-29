@@ -21,13 +21,15 @@
 
 - [x] 2.1 提交本地改动。
 - [x] 2.2 提交 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 及验证证据。
-- [ ] 2.3 核对 CI 和评审结果。
-- [ ] 2.4 合并至 master。
-- [ ] 2.5 合并后归档、同步现行规范与账本，核对 pm-plan 和 Issue。
+- [x] 2.3 核对 CI 和评审结果。
+- [x] 2.4 合并至 master。
+- [x] 2.5 合并后归档、同步现行规范与账本，核对 pm-plan 和 Issue。已同步 M3、V1.0 里程碑及[长期治理事项 #18](https://github.com/harrickheng02/jIssWeb/issues/18)，后者保持开放。
+
+[PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 已于 2026-12-29 合并至 `master`（`cf121b9`）。最终提交 `3fd43cb` 的[四项远端检查](https://github.com/harrickheng02/jIssWeb/actions/runs/52514242428)及独立代码复审均通过。本批验证明细见[交付清单](../../../../docs/development/V1-RELEASE.md)。以下记录保留各轮验证时的范围。
 
 ## 本地 change-review
 
-2026-12-29（Asia/Shanghai）按当前工作区检查。对照[赛季](./specs/arena-seasons/spec.md)、[周揭露增量](./specs/arena-weekly-reveal/spec.md)、[个人中心](./specs/forum-personal-center/spec.md)和[现行周揭露约定](../../specs/arena-weekly-reveal/spec.md)，结论如下。
+2026-12-29（Asia/Shanghai）按当前工作区检查。对照[赛季](./specs/arena-seasons/spec.md)、[周揭露增量](./specs/arena-weekly-reveal/spec.md)、[个人中心](./specs/forum-personal-center/spec.md)和[现行周揭露约定](../../../specs/arena-weekly-reveal/spec.md)，结论如下。
 
 - 用户确认季度归档、次季从零计分、可消费余额保留。采用账务原有的 UTC 自然月和季度。仅按非零命中、误判流水记分。保留月度衰减、余额下限、护盾、技能订单及库存原有规则。未参赛的本季显示 0 分且无名次，有真实收支的净零分照常排名。
 - 原先假定积分事件已经公开。测试发现未完成周的事件会让应为 50 的余额提前变成 200，还可能核销护盾。改为核对批次状态与发布时间，遇到首个未公开事件暂停，保留后续顺序。旧任务无从核对时不能擅自补发。
@@ -44,7 +46,7 @@
 
 - 在 `backend/tests/JIssWeb.Accounting.Api.Tests` 使用 `dotnet test --filter` 运行 `ArenaPointsConsumerTests`、`ArenaSeasonApiTests`、`ArenaSeasonArchiveTests`。先复现 4 个提前消费失败和 4 个赛季接口未实现的 404。归档测试初次编译缺少服务，随后真实 MongoDB 暴露合并表达式错误，修复后查询和归档 6 项通过。测试覆盖季末前后 1 毫秒、跨年、部分写入、重跑、迟到和账本库存不变。
 - 在 `frontend` 运行 `npx vitest run src/views/me/MeSeasonsView.test.ts`。最初缺少页面，选月和跨年显示 0 分分别新增失败用例。覆盖固定季度链接、动态跨期、无名次、净零、负分、错误重试、切换账号和过期请求。
-- 在 `backend/tests/JIssWeb.Model.Api.Tests` 验证 [中断续跑](../../../backend/tests/JIssWeb.Model.Api.Tests/ArenaRevealRecoveryTests.cs)、[发布与投递一致性](../../../backend/tests/JIssWeb.Model.Api.Tests/ArenaRevealIntegrityTests.cs)、[日志隐私](../../../backend/tests/JIssWeb.Model.Api.Tests/ArenaConfessionPrivacyTests.cs)。先复现重复领取、提前公开、投递中断、旧记录错误关联、拦截后漏记及更换悬赏等失败。最终定向筛选 `ArenaReveal|ArenaConfessionPrivacyTests|ArenaContentModerationTests|ArenaBounty|ArenaAccusation|ArenaVisibility|ArenaInquiry`，各项加 `FullyQualifiedName~`。
+- 在 `backend/tests/JIssWeb.Model.Api.Tests` 验证 [中断续跑](../../../../backend/tests/JIssWeb.Model.Api.Tests/ArenaRevealRecoveryTests.cs)、[发布与投递一致性](../../../../backend/tests/JIssWeb.Model.Api.Tests/ArenaRevealIntegrityTests.cs)、[日志隐私](../../../../backend/tests/JIssWeb.Model.Api.Tests/ArenaConfessionPrivacyTests.cs)。先复现重复领取、提前公开、投递中断、旧记录错误关联、拦截后漏记及更换悬赏等失败。最终定向筛选 `ArenaReveal|ArenaConfessionPrivacyTests|ArenaContentModerationTests|ArenaBounty|ArenaAccusation|ArenaVisibility|ArenaInquiry`，各项加 `FullyQualifiedName~`。
 - 定向回归曾在 Mongo2Go 清理集合时出现连接强制断开，随后 21 项失败。相同代码连续 4 次复跑均通过。将使用 `collMod` 注入故障的集合与其他临时库的生命周期隔离，保留用例内部多实例并发。隔离后连续 3 次各 89 项通过，无跳过。未确认首次连接中断的外部原因。
 - 首两次浏览器联跑分别发现反复整页导航触发令牌接口 429，及读者在举报操作完成后进入赛季页超时。改用站内导航、月份选择和前进后退，在读者回复后验证赛季。保留服务端限流和对异常响应的断言。
 
@@ -56,7 +58,7 @@
 | 后端五项目 | Git Bash 执行 `JISS_TRENDING_BENCH=1 bash -o igncr scripts/workflow/test-backend.sh`，使用 Docker Redis，含十万帖基准。Model 968、User 92、Report 57、Accounting 72、Frontend.Bff 34，合计 1,223 项通过，0 失败、0 跳过。 |
 | Vue | 在 `frontend` 执行 `npx vitest run src/views/me/MeSeasonsView.test.ts src/views/skillShop.test.ts` 通过 42 项。`npm test -- --maxWorkers=4` 通过 51 个文件的 575 项。分别对 `tsconfig.app.json` 和 `tsconfig.json` 执行 `npx vue-tsc --noEmit -p <配置文件>`，均成功。 |
 | 前端生产构建 | 使用本地测试端口，执行 `npm run build -- --manifest` 和 `node ../scripts/workflow/measure-home.mjs dist`。首页 JS、CSS 共 32 个资源，合计 gzip 303,198 字节。 |
-| 浏览器 | `npm test --prefix scripts/e2e`，两个隔离栈共 51 个检查点。首个栈验证[实际收支、匿名并列、320 像素回看和跨季补发](../../../scripts/e2e/seasons.mjs)。第二个栈[从过期周任务恢复](../../../scripts/e2e/settlement.mjs)，生产服务代码生成 1 篇自白、3 条通知、3 笔各 50 分的原期流水。390 像素页面中旧季 3 人并列第一，新季 0 分、无名次。 |
+| 浏览器 | `npm test --prefix scripts/e2e`，两个隔离栈共 51 个检查点。首个栈验证[实际收支、匿名并列、320 像素回看和跨季补发](../../../../scripts/e2e/seasons.mjs)。第二个栈[从过期周任务恢复](../../../../scripts/e2e/settlement.mjs)，生产服务代码生成 1 篇自白、3 条通知、3 笔各 50 分的原期流水。390 像素页面中旧季 3 人并列第一，新季 0 分、无名次。 |
 | 规格与工作流 | `openspec validate add-arena-seasons --strict` 和 `openspec validate --all --strict` 通过，全部 80 项成功。`npm run workflow:check` 通过 7 个模块、8 个进行中变更。`npm run workflow:test` 通过 11 项。`node --test scripts/workflow/test-backend.test.mjs scripts/workflow/pull-test-images.test.mjs scripts/e2e/stack.test.mjs scripts/github-sync/milestones.test.mjs` 通过 24 项。 |
 | 文件检查 | `git diff --check`、`git diff --cached --check` 和本轮文件及未跟踪文本的行尾、末行换行与编码检查通过。 |
 

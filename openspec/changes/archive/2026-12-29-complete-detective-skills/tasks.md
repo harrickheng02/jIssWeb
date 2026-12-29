@@ -26,9 +26,11 @@
 
 - [x] 2.1 提交本地改动。
 - [x] 2.2 创建 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 并附验证证据。
-- [ ] 2.3 核对 CI 与评审。
-- [ ] 2.4 合并到 master。
-- [ ] 2.5 合并后归档、同步主规范和账本，核对 pm-plan 及 Issue。
+- [x] 2.3 核对 CI 与评审。
+- [x] 2.4 合并到 master。
+- [x] 2.5 合并后归档、同步主规范和账本，核对 pm-plan 及 Issue。已同步 M3、V1.0 里程碑及[长期治理事项 #18](https://github.com/harrickheng02/jIssWeb/issues/18)，后者保持开放。
+
+[PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 已于 2026-12-29 合并至 `master`（`cf121b9`）。最终提交 `3fd43cb` 的[四项远端检查](https://github.com/harrickheng02/jIssWeb/actions/runs/52514242428)及独立代码复审均通过。本批验证明细见[交付清单](../../../../docs/development/V1-RELEASE.md)。以下记录保留各轮验证时的范围。
 
 ## 变更核对
 
@@ -43,12 +45,12 @@
 | --- | --- | --- |
 | 解决方案 | `dotnet build backend/src/JIssWeb.sln -m:3 --nologo` | 0 警告、0 错误 |
 | 含性能基准的完整后端 | Git Bash 运行 `JISS_TRENDING_BENCH=1 bash -o igncr scripts/workflow/test-backend.sh`，保留真实 Redis 和十万帖 MongoDB 基准 | Model 803、User 92、Report 57、Accounting 46、BFF 34。共 1,032 项，0 失败、0 跳过 |
-| 中断与重放 | [账务消费](../../../backend/tests/JIssWeb.Accounting.Api.Tests/ArenaPointsConsumerTests.cs)、[并发购买](../../../backend/tests/JIssWeb.Accounting.Api.Tests/ArenaPointsApiTests.cs) | 拒写后恢复，旧事件不重记，201 条跨批处理。余额 300 分时并发购买 20 次扫描，只有 10 次成功 |
-| 发布与读取 | [质询接口](../../../backend/tests/JIssWeb.Model.Api.Tests/ArenaSkillHttpTests.cs)、[调度选择](../../../backend/tests/JIssWeb.Model.Api.Tests/AgentInquiryTests.cs) | 收件人与普通读者、管理员隔离。未公开内容不参与扫描或优先回复。奖励通知与读取门禁一致 |
+| 中断与重放 | [账务消费](../../../../backend/tests/JIssWeb.Accounting.Api.Tests/ArenaPointsConsumerTests.cs)、[并发购买](../../../../backend/tests/JIssWeb.Accounting.Api.Tests/ArenaPointsApiTests.cs) | 拒写后恢复，旧事件不重记，201 条跨批处理。余额 300 分时并发购买 20 次扫描，只有 10 次成功 |
+| 发布与读取 | [质询接口](../../../../backend/tests/JIssWeb.Model.Api.Tests/ArenaSkillHttpTests.cs)、[调度选择](../../../../backend/tests/JIssWeb.Model.Api.Tests/AgentInquiryTests.cs) | 收件人与普通读者、管理员隔离。未公开内容不参与扫描或优先回复。奖励通知与读取门禁一致 |
 | Release 包 | 为 Model.Api 和 Accounting.Api 分别运行 `dotnet publish -c Release --no-restore`，输出到本机临时目录 | 均成功，模型服务产物含离线分词库 |
 | 前端 | 在 frontend 运行 `npm test -- --maxWorkers=4`、`npx vue-tsc --noEmit -p tsconfig.json` 与 `npx vue-tsc --noEmit -p tsconfig.app.json` | 42 个文件共 400 项通过，0 跳过。两项类型检查通过 |
 | 前端生产构建 | 使用 CI 的本地端口环境变量执行 `npm run build -- --manifest` 和 `node ../scripts/workflow/measure-home.mjs dist` | 首页 JS 和 CSS 共 28 个资源，合计 gzip 301,378 字节 |
-| 双账号浏览器 | `npm test --prefix scripts/e2e`，见[业务验收脚本](../../../scripts/e2e/skills.mjs) | 300 分购入两次扫描、一份护盾和一次质询后为 110 分。两次误判后 105 分，剩一次扫描，明细 11 条。收件人仅见一条通知，定位回复框并回复后刷新仍为已回应。头像菜单及零库存引导可达 |
+| 双账号浏览器 | `npm test --prefix scripts/e2e`，见[业务验收脚本](../../../../scripts/e2e/skills.mjs) | 300 分购入两次扫描、一份护盾和一次质询后为 110 分。两次误判后 105 分，剩一次扫描，明细 11 条。收件人仅见一条通知，定位回复框并回复后刷新仍为已回应。头像菜单及零库存引导可达 |
 | 离线验证 | `node --test scripts/workflow/test-backend.test.mjs scripts/workflow/pull-test-images.test.mjs scripts/e2e/stack.test.mjs scripts/github-sync/milestones.test.mjs` | 24 项通过。修复 Windows 不能启动固定路径 /bin/bash 的测试，镜像及远端接口使用离线替身 |
 | 流程与规范 | `npm run workflow:check`、`npm run workflow:test`、`openspec validate complete-detective-skills --strict`、`openspec validate --all --strict`、`git diff --check` | 7 个模块、2 个活动变更。流程测试 11 项、严格校验 74 项均通过，差异空白检查通过 |
 

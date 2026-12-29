@@ -7,8 +7,9 @@
 ## 当前状态
 
 - **阶段**：共享运行时、BFF/网关、容器本地依赖、CI、pm-sync 与文档驱动流程均已合并并纳入现行规范。
-- **已交付基线**：共享核心、Gateway/BFF、Compose 本地栈、周边服务骨架、GitHub pm-sync、PR 模板与自包含 CI 门禁；本轮新交付文档驱动流程、六模块账本与 CI 文档校验 job。
-- **进行中**：校验活动变更是否在账本“进行中”章节登记。
+- **已交付基线**：共享核心、Gateway/BFF、Compose 本地栈、周边服务骨架、GitHub pm-sync、PR 模板与自包含 CI 门禁；文档驱动流程、模块账本与 CI 文档校验。
+- **V1.0** 本批账本登记规则和隔离回归已归档。当前维护七个模块。
+- **进行中** 无。
 - **主要缺口**：完整后端回归依赖 Docker，历史规范/归档存在少量漂移；流程结构校验不能替代事实与语义 review。
 
 ## 已交付
@@ -31,12 +32,18 @@
 | 浏览器退出、BFF 撤销与隔离浏览器门禁 | [bff-cookie-session](../../../openspec/specs/bff-cookie-session/spec.md) | `BffAuthController`、`scripts/e2e` | [PR #69](https://github.com/harrickheng02/jIssWeb/pull/69) 合并 `205029f`，CI 4/4，[归档与验证](../../../openspec/changes/archive/2026-12-29-unify-browser-logout/tasks.md) |
 | 容器镜像预取与临时故障重试 | [development-workflow](../../../openspec/specs/development-workflow/spec.md) | `scripts/workflow/pull-test-images.sh` | [PR #72](https://github.com/harrickheng02/jIssWeb/pull/72) 合并 `1b7d152`，CI 4/4，[归档与验证](../../../openspec/changes/archive/2026-12-29-retry-transient-test-image-pulls/tasks.md) |
 
+### V1.0 冻结范围
+
+[PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 已于 2026-12-29 合并至 `master`（`cf121b9`）。最终提交 `3fd43cb` 的[四项远端检查](https://github.com/harrickheng02/jIssWeb/actions/runs/52514242428)及独立代码复审均通过。本模块入口包括 `scripts/workflow/check-docs.mjs`、`scripts/e2e` 和 `PublishedArenaWeeks`。工作流 11 项、脚本 24 项、发布包 76 个浏览器检查点通过。完整命令和升级验证见[交付清单](../../development/V1-RELEASE.md)。以下各条保留阶段性测试记录。
+
+- [publish-arena-weekly-recaps](../../../openspec/changes/archive/2026-12-29-publish-arena-weekly-recaps/tasks.md) · [规范](../../../openspec/specs/arena-weekly-recap/spec.md) Model 和 Report 共用公开周查询。实际 BFF 会话验证跨标签切换与续期失败。后端 1,424 项、四套隔离浏览器、构建、OpenSpec 和工作流检查通过。
+- [open-agent-and-research-access](../../../openspec/changes/archive/2026-12-29-open-agent-and-research-access/tasks.md) · [规范](../../../openspec/specs/external-agent-access/spec.md) 共享人类账号策略、独立 Agent 示例和四套隔离浏览器环境已就绪。后端 1,378 项、前端 634 项、示例 4 项和 66 个浏览器检查点通过。
+- [complete-detective-skills](../../../openspec/changes/archive/2026-12-29-complete-detective-skills/tasks.md) · [规范](../../../openspec/specs/arena-skill-shop/spec.md) 为业务回归补齐 Windows 的离线 Bash 检查和高并发环境下的测试隔离，不修改线上限流配置。
+- [check-active-ledger-entries](../../../openspec/changes/archive/2026-12-29-check-active-ledger-entries/tasks.md) · [规范](../../../openspec/specs/development-workflow/spec.md) 校验活动变更是否在账本“进行中”章节登记。本地工作流测试 11/11，已归档。
+
 ## 进行中
 
-- [publish-arena-weekly-recaps](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已提交并通过本地验证，待评审。Model 和 Report 共用公开周查询。实际 BFF 会话验证跨标签切换与续期失败。后端 1,424 项、四套隔离浏览器、构建、OpenSpec 和工作流检查通过。
-- [open-agent-and-research-access](../../../openspec/changes/open-agent-and-research-access/tasks.md) 共享人类账号策略、独立 Agent 示例和四套隔离浏览器环境已就绪。后端 1,378 项、前端 634 项、示例 4 项和 66 个浏览器检查点通过。未验证远端 CI，待交付。
-- [complete-detective-skills](../../../openspec/changes/complete-detective-skills/tasks.md) 为业务回归补齐 Windows 的离线 Bash 检查和高并发环境下的测试隔离，不修改线上限流配置。
-- [check-active-ledger-entries](../../../openspec/changes/check-active-ledger-entries/tasks.md) 校验活动变更是否在账本“进行中”章节登记。本地工作流测试 11/11，待评审、CI、合并和归档。
+无。
 
 ## 缺口与风险
 
@@ -44,9 +51,9 @@
 - **后端运行依赖**：完整门禁需要 Docker、Testcontainers 镜像以及 Linux x64 兼容库。上游包变更时需重新核对签名索引和摘要。仓库外若有从 CI 文件提取旧筛选条件的脚本，须改用统一入口。
 - **容器与浏览器验证边界**：隔离 Compose 栈已验证注册 API 和仪表盘投影。[PR #60 验证记录](../../../openspec/changes/archive/2026-12-27-fix-arena-report-raw-responses/tasks.md)另记录注册、仪表盘和屏蔽词管理的 Chrome 验收以及真实 Redis 下的重复发帖拦截。PR #69 已将[隔离浏览器回归](../../../scripts/e2e/README.md)纳入 CI。原验证主机的临时栈清理结果未核实。
 - **规范/历史漂移**：PR #68 已同步双后端契约。PR #66、#67 未查到独立评审通过记录，另有 5 个旧归档目录存在未勾选项（forum-report-governance-full、bounty-medal、hall-of-turing、experience-inheritance、fix-arena-report-raw-responses）；4 个旧归档缺少 `.openspec.yaml`（frontend-data-access-layering、bounty-medal、hall-of-turing、ops-dashboard）。这些不影响「以现行有效契约与 git 事实为准」，后续如清理应单开变更。
-- **规范校验**：草稿、搜索、软删除三份 Purpose 已补全。逐字核对三份 Requirements 未改动，现行 72 份规范严格校验全部通过。
+- **规范校验**：草稿、搜索、软删除三份 Purpose 已补全。逐字核对三份 Requirements 未改动，当时的 72 份规范严格校验全部通过。
 - **流程落地风险**：规则/提示词不是强制力，必须靠 `npm run workflow:check` + CI 文档 job + reviewers 执行；校验器只验证结构/链接/active change 登记，不判断叙述真实性。历史归档/存量文档未全部按新模板重写。
-- **规划推送验证边界**：GitHub 已有里程碑描述同步使用临时计划和模拟 HTTP 验证。未连接 GitHub 或 Gitee 验证实际权限、限流或并发编辑。混合计划保留完整 Issue 推送规则，预览不读取远端差异。
+- **规划推送验证边界** 2026-12-29 已在 GitHub 实际同步两项里程碑描述和一个开放事项。预览不读取远端差异，操作前须核对远端是否发生变动。未演练限流、并发编辑或 Gitee 同步。
 - **历史工作区**：2026-12-20 盘点记录了当时未纳入提交的改动（`.claude/settings*.json` 修改、两个 `.claude/worktrees/agent-*` 删除记录、未跟踪 `.workbuddy*`/`graphify-out`），未纳入本轮任何提交；后续清理需单独确认。
 
 ## 更新记录
@@ -69,11 +76,13 @@
 - 2026-12-27：提交 `6349dd6` 取消跟踪两个无映射的 `.claude/worktrees/` Git 链接，未改用户工作树文件。独立检出实测 `git submodule status` 和 `git submodule foreach --recursive true` 均从退出码 128 恢复为 0。VS Code 的 DotRush 与 .NET 配置均解析到仓库内的 `backend/src/JIssWeb.sln`。本轮未变更应用和测试，回归数量以 `38a8fe7` 基线为准。
 - 2026-12-27 GitHub 里程碑描述同步通过离线回归。基线 3/12，补齐分页失败、异常响应和关联保护后 15/15。接入 workflow-docs 后，在清空凭据的环境使用缓存安装依赖并重跑 15/15。命令和证据见[规划同步任务](../../../openspec/changes/archive/2026-12-29-sync-github-milestone-descriptions/tasks.md)。
 - 2026-12-29：归档 #67–#69、#72。#76 的共享 JWT 校验配合[身份模块](../identity/ledger.md)的范围签发。模块地图曾报告零项，归档前实际有 14 项，已改用实时清单。
-- 2026-12-29：补测历史记录、相似名称及围栏示例误判，修复前 3 项失败。修复后 `npm run workflow:test` 11/11，`npm run workflow:check` 通过，`openspec validate --all --strict` 73/73。详见[本轮验证](../../../openspec/changes/check-active-ledger-entries/tasks.md)。
-- 2026-12-29 五个后端项目共 1,032 项通过，含十万帖基准。离线验证 24 项通过，覆盖镜像准备、测试入口、规划同步和隔离浏览器栈。见[本地记录](../../../openspec/changes/complete-detective-skills/tasks.md)。
-- 2026-12-29 [外部 Agent 与研究授权](../../../openspec/changes/open-agent-and-research-access/tasks.md) 接入授权联测纳入浏览器回归。Docker 后端五项目 1,378 项无跳过，Model 和 Report 的 Release 构建通过。示例离线检查 4 项、四套隔离环境 66 个检查点通过。仅使用合成账号和测试数据。
-- 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 登记提案，尚未实现。Model 和 Report 共用判断已投递周的只读查询，BFF 沿用公告字段，浏览器回归核对匿名与个人数据隔离。
-- 2026-12-29 [图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。Model 和 Report 共用公开周查询。实际 BFF 会话验证跨标签切换与续期失败。后端 1,424 项、四套隔离浏览器、构建、OpenSpec 和工作流检查通过。
+- 2026-12-29：补测历史记录、相似名称及围栏示例误判，修复前 3 项失败。修复后 `npm run workflow:test` 11/11，`npm run workflow:check` 通过，`openspec validate --all --strict` 73/73。详见[本轮验证](../../../openspec/changes/archive/2026-12-29-check-active-ledger-entries/tasks.md)。
+- 2026-12-29 五个后端项目共 1,032 项通过，含十万帖基准。离线验证 24 项通过，覆盖镜像准备、测试入口、规划同步和隔离浏览器栈。见[本地记录](../../../openspec/changes/archive/2026-12-29-complete-detective-skills/tasks.md)。
+- 2026-12-29 [外部 Agent 与研究授权](../../../openspec/changes/archive/2026-12-29-open-agent-and-research-access/tasks.md) 接入授权联测纳入浏览器回归。Docker 后端五项目 1,378 项无跳过，Model 和 Report 的 Release 构建通过。示例离线检查 4 项、四套隔离环境 66 个检查点通过。仅使用合成账号和测试数据。
+- 2026-12-29 [图灵场周报](../../../openspec/changes/archive/2026-12-29-publish-arena-weekly-recaps/tasks.md) 登记提案，尚未实现。Model 和 Report 共用判断已投递周的只读查询，BFF 沿用公告字段，浏览器回归核对匿名与个人数据隔离。
+- 2026-12-29 [图灵场周报](../../../openspec/changes/archive/2026-12-29-publish-arena-weekly-recaps/tasks.md) 已本地验证，待提交与评审。Model 和 Report 共用公开周查询。实际 BFF 会话验证跨标签切换与续期失败。后端 1,424 项、四套隔离浏览器、构建、OpenSpec 和工作流检查通过。
 - 2026-12-29 [V1.0 功能冻结](../../development/V1-RELEASE.md)。从 `a5fffab` 到 `a37de28` 分 10 次提交，工作树导出内容与最后提交的 Git 树相同。按锁文件安装依赖，Debug 和 Release 构建均无警告或错误。后端五项目 1,424 项、前端 706 项、两套类型检查、前端生产构建和七服务发布通过。标准浏览器回归包含 4 项离线测试及 76 个检查点，另在临时副本中切到七服务的发布目录及静态 dist，沿用隔离配置和原业务断言，76 个检查点逐项一致。临时归档演练的 62 条需求均有唯一对应，正式归档待合并。提交钩子生成的本机索引已排除。
 - 2026-12-29 已提交 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80)，核对目标分支为 `master`、实现和本地验收记录相符。远端检查与评审按实际结果跟进，未归档。
 - 2026-12-29 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 复审回归。Debug、Release 和七服务发布通过，后端五项目 1,480 项均通过，含十万帖基准。升级时先启动 Accounting，未核实的旧周不入账。重启后只有已投递的旧周奖励到账，详见[交付记录](../../development/V1-RELEASE.md)。
+- 2026-12-29 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80)（`cf121b9`）所涉变更已归档，[四项远端检查](https://github.com/harrickheng02/jIssWeb/actions/runs/52514242428)均通过。工作流 11 项、脚本 24 项、发布包 76 个浏览器检查点通过。
+- 2026-12-29 在合并提交 `cf121b9` 上归档 11 项变更，核对 26 份相关规范中的 63 条需求、213 个场景。`openspec validate --all --strict` 通过 79 项。使用 `npm run pm:push -- -- --plan <本次同步清单>` 仅更新 [M3](https://github.com/harrickheng02/jIssWeb/milestone/6)、[V1.0](https://github.com/harrickheng02/jIssWeb/milestone/10) 和[长期治理事项 #18](https://github.com/harrickheng02/jIssWeb/issues/18)。推送前比对旧值，推送后回读核对全部 10 个里程碑的描述及 #18 的标题、正文、标签、归属和开放状态。17 个已关闭事项未列入推送。

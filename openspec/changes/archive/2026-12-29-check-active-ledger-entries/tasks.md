@@ -6,8 +6,10 @@
 
 ## 2. 交付
 
-- [ ] 2.1 提交并创建 PR，核对评审及 CI。已提交于 `b9bbf4a` 并创建 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80)，待核对评审和 CI。
-- [ ] 2.2 合并后归档、同步规范和账本，核对规划影响。
+- [x] 2.1 提交 `b9bbf4a`，创建 [PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 并核对评审和 CI。
+- [x] 2.2 合并后归档、同步规范和账本，核对规划影响。已同步 M3、V1.0 里程碑及[长期治理事项 #18](https://github.com/harrickheng02/jIssWeb/issues/18)，后者保持开放。
+
+[PR #80](https://github.com/harrickheng02/jIssWeb/pull/80) 已于 2026-12-29 合并至 `master`（`cf121b9`）。最终提交 `3fd43cb` 的[四项远端检查](https://github.com/harrickheng02/jIssWeb/actions/runs/52514242428)及独立代码复审均通过。本批验证明细见[交付清单](../../../../docs/development/V1-RELEASE.md)。以下记录保留各轮验证时的范围。
 
 ## 2026-12-29 本地验证
 

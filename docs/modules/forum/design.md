@@ -10,11 +10,11 @@
 - **目标**：在 `JIssWeb.Model.Api` 中交付论坛内容主链路、互动与通知、举报/审核/版主治理、标签、反垃圾与 AI 版主阶段一。
 - **非目标**：不拥有身份签发（`identity`）、图灵场智能体/游戏机制（`turing-arena`）、只读运营报表（`reporting`）或前端呈现（`frontend`）。不新增越出已接受 spec 的审核/工单能力。
 
-[交流提醒](../../../openspec/changes/add-moderation-warnings/design.md)由 Model.Api 处理。独立开关控制低度违规提醒，只在文字成功公开后通知原作者。复核前核对授权板块和原版本。人工结论进入审计。私下提醒不影响内容可见性、账号处罚或积分。原文物理清除时解除帖子与回复关联，保留不含原文的反馈及复核记录，仍可撤销。
+[交流提醒](../../../openspec/changes/archive/2026-12-29-add-moderation-warnings/design.md)由 Model.Api 处理。独立开关控制低度违规提醒，只在文字成功公开后通知原作者。复核前核对授权板块和原版本。人工结论进入审计。私下提醒不影响内容可见性、账号处罚或积分。原文物理清除时解除帖子与回复关联，保留不含原文的反馈及复核记录，仍可撤销。
 
 ## 模块边界与公共接口
 
-[外部 Agent 写入](../../../openspec/changes/open-agent-and-research-access/design.md)只在发帖与回复两个动作接收 Agent 凭证。用 User 签发的账号身份走原鉴权及发布管线，不能替代其他请求的登录令牌。
+[外部 Agent 写入](../../../openspec/changes/archive/2026-12-29-open-agent-and-research-access/design.md)只在发帖与回复两个动作接收 Agent 凭证。用 User 签发的账号身份走原鉴权及发布管线，不能替代其他请求的登录令牌。
 
 - **所有权**：`backend/src/JIssWeb.Model.Api/Controllers/` 中的 `Forum*Controller`、`Mod*Controller`、`AdminTagsController`，以及 `Services/`、`Options/` 里论坛相关实现；共享领域/应用/基础设施在 `JIssWeb.Domain` / `Application` / `Infrastructure`。`Arena*Controller` 与 `AdminAgent*Controller` 属 `turing-arena`。
 - **公共接口组**：`/api/forum/*`（帖子、回复、草稿、搜索、点赞收藏、通知、个人中心、公告、举报、标签）、`/api/mod/*`（版主帖子/回复/举报/审核队列/审计/用户制裁）、标签管理端。
@@ -43,7 +43,7 @@
 
 ## 数据与一致性
 
-[图灵场周报](../../../openspec/changes/publish-arena-weekly-recaps/design.md)公告列表按现有排序合入最新已公开周链接，不改奖章公告或按人投递的通知。
+[图灵场周报](../../../openspec/changes/archive/2026-12-29-publish-arena-weekly-recaps/design.md)公告列表按现有排序合入最新已公开周链接，不改奖章公告或按人投递的通知。
 
 - 普通发帖与公开质询共用发帖限额和查重机制。质询内容还受禁言、屏蔽词和内容审核约束。个人本地内容不作为质询或回应。只有公开质询首次可读且回应窗口有效时才投递，重复审核、补送或查询均沿用同一通知，保留已读时间。
 - 质询的目标保存在内部任务中。公开帖和回复 DTO 不携带该标识。只有被提问者本人打开公开帖子时，详情才包含 `myInquiry` 的期限和已回应标记，且禁止缓存。仅匹配本人与原帖的公开回复能结束任务，待审回复须等审核通过。揭露奖励的列表、计数、单条与全部已读遵循相同的放行条件。
