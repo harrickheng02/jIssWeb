@@ -56,6 +56,7 @@ public sealed class ResearchWeeklyExportTests : IClassFixture<ResearchExportClie
     private readonly IMongoDatabase _db;
     private Action? _beforeAggregate;
     private int _aggregations;
+    private IMongoCollection<BsonDocument> Accounts => _db.GetCollection<BsonDocument>("users");
     private IMongoCollection<BsonDocument> Grants => _db.GetCollection<BsonDocument>("research_access");
     private IMongoCollection<BsonDocument> Jobs => _db.GetCollection<BsonDocument>("arena_reveal_jobs");
     private IMongoCollection<BsonDocument> Events => _db.GetCollection<BsonDocument>("arena_points_events");
@@ -75,6 +76,7 @@ public sealed class ResearchWeeklyExportTests : IClassFixture<ResearchExportClie
             b.ConfigureTestServices(s =>
             {
                 s.AddSingleton<TimeProvider>(new FrozenTime());
+                s.AddKeyedSingleton("arena-dashboard-user", clients.Reader.GetDatabase(databaseName));
                 s.AddKeyedSingleton("arena-dashboard-model", clients.Reader.GetDatabase(databaseName));
             });
         });
@@ -88,7 +90,9 @@ public sealed class ResearchWeeklyExportTests : IClassFixture<ResearchExportClie
         Interlocked.Exchange(ref _beforeAggregate, null)?.Invoke();
     }
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public Task InitializeAsync() => Accounts.InsertManyAsync(
+        new[] { "private-agent-", "private-user-", "private-human-" }
+            .SelectMany(prefix => Enumerable.Range(0, 100).Select(i => new BsonDocument("_id", prefix + i))));
     public async Task DisposeAsync()
     {
         _clients.Aggregating -= BeforeAggregate;
@@ -219,6 +223,53 @@ public sealed class ResearchWeeklyExportTests : IClassFixture<ResearchExportClie
         Assert.Equal(25, await Events.CountDocumentsAsync(new BsonDocument()));
         Assert.Equal(2, await Jobs.CountDocumentsAsync(new BsonDocument()));
         Assert.Equal(1, await Grants.CountDocumentsAsync(new BsonDocument()));
+    }
+
+    [Theory]
+    [InlineData("private-human-4", false)]
+    [InlineData("private-human-4", true)]
+    [InlineData("private-user-4", true)]
+    public async Task A_nonexistent_account_cannot_raise_a_week_or_an_outcome_to_five(string missing, bool alsoHits)
+    {
+        await Grant();
+        await Job(Week);
+        await Group(Week, false, 5, 5);
+        if (alsoHits) await Group(Week, true, 5, 5);
+        await Accounts.DeleteOneAsync(new BsonDocument("_id", missing));
+        using var response = await Get();
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var expected = missing == "private-human-4" && alsoHits ? $"{Week},5,9,9,,\r\n" : "";
+        Assert.Equal(Header + expected, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Accounts_spanning_multiple_batches_count_once_and_never_cross_weeks()
+    {
+        await Grant();
+        await Job(Week);
+        await Job("2026-04-13");
+        for (var i = 0; i < 3; i++)
+        {
+            await Group(Week, true, 100, 100);
+            await Group(Week, false, 100, 100);
+        }
+        await Group("2026-04-13", true);
+        using var response = await Get();
+        Assert.Equal(Header + $"{Week},100,200,600,300,300\r\n2026-04-13,5,5,5,,\r\n",
+            await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_legacy_private_confession_blocks_export_before_accessing_decisions()
+    {
+        await Grant();
+        await Job(Week);
+        await Group(Week, true);
+        await _db.GetCollection<BsonDocument>("forum_posts").InsertOneAsync(
+            new BsonDocument { { "_id", "private-post" }, { "State", "arena_pending" } });
+        using var response = await Get();
+        Assert.Equal(Header, await response.Content.ReadAsStringAsync());
+        Assert.Equal(0, _aggregations);
     }
 
     [Fact]

@@ -141,6 +141,7 @@ public sealed class AgentSchedulerEngine
             if (outcome.Code == "AGENT_CONTROL_CHANGED") return new(false, outcome.Code);
             if (!outcome.Ok)
             {
+                if (!await RetainsControlAsync(persona, ct)) return new(false, "AGENT_CONTROL_CHANGED");
                 _logger.LogWarning(
                     "Agent scheduler publish skipped for {PersonaId}: {Code}",
                     persona.PersonaId, outcome.Code ?? "UNKNOWN");
@@ -161,6 +162,7 @@ public sealed class AgentSchedulerEngine
         }
         catch (Exception ex)
         {
+            if (!await RetainsControlAsync(persona, ct)) return new(false, "AGENT_CONTROL_CHANGED");
             _logger.LogWarning(ex, "Agent scheduler failed for {PersonaId}", persona.PersonaId);
             await ScheduleNextAsync(state, now, ex.GetType().Name, ct);
             return new(false, "SCHEDULER_FAILED");
@@ -272,10 +274,18 @@ public sealed class AgentSchedulerEngine
 
     private async Task ScheduleNextAsync(AgentSchedulerStateRecord state, DateTime now, string? error, CancellationToken ct)
     {
-        state.NextDueAtUtc = error is null ? AgentSchedulerQuota.NextDue(state, _options, now) : now.AddMinutes(Math.Min(60, 5 * Math.Max(1, state.ConsecutiveFailures + 1)));
-        state.ConsecutiveFailures = error is null ? 0 : state.ConsecutiveFailures + 1;
-        state.LastError = error; state.LastErrorAtUtc = error is null ? null : now; state.UpdatedAtUtc = now;
-        await _states.ReplaceOneAsync(x => x.Id == state.Id, state, cancellationToken: ct);
+        var failures = error is null ? 0 : state.ConsecutiveFailures + 1;
+        var next = error is null ? AgentSchedulerQuota.NextDue(state, _options, now)
+            : now.AddMinutes(Math.Min(60, 5 * Math.Max(1, failures)));
+        // 只回写领取时版本的运行字段。空生成、异常或接管期间的旧任务都没有权限覆写运营规则。
+        var update = Builders<AgentSchedulerStateRecord>.Update
+            .Set(x => x.NextDueAtUtc, next).Set(x => x.ConsecutiveFailures, failures)
+            .Set(x => x.LastError, error).Set(x => x.LastErrorAtUtc, error is null ? (DateTime?)null : now)
+            .Set(x => x.QuotaDateUtc, state.QuotaDateUtc)
+            .Set(x => x.PostsUsed, state.PostsUsed).Set(x => x.RepliesUsed, state.RepliesUsed)
+            .CurrentDate(x => x.UpdatedAtUtc);
+        await _states.UpdateOneAsync(x => x.Id == state.Id && x.UpdatedAtUtc == state.UpdatedAtUtc &&
+            x.NextDueAtUtc == state.NextDueAtUtc, update, cancellationToken: ct);
     }
 
     private static (string Title, string Body) SplitPost(string generated)

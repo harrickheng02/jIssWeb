@@ -217,6 +217,19 @@ describe('研究数据', () => {
     expect(URL.createObjectURL).not.toHaveBeenCalled()
   })
 
+  it('同一账号续期改变角色，重新核对授权并丢弃旧下载', async () => {
+    const done = deferred(api.downloadWeekly)
+    const { auth, click } = await mount()
+    const version = auth.sessionVersion
+    await click('下载 CSV')
+    auth.applyAuthSession('h.' + btoa(JSON.stringify({ sub: 'one', forumRole: 'moderator' })) + '.s', true)
+    done(ready)
+    await flush()
+    expect(auth.sessionVersion).toBe(version)
+    expect(save).not.toHaveBeenCalled()
+    expect(api.getResearchStatus).toHaveBeenCalledTimes(2)
+  })
+
   it('离开页面后丢弃待完成的下载', async () => {
     const done = deferred(api.downloadWeekly)
     const { click } = await mount()

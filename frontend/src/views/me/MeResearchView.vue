@@ -140,7 +140,7 @@ async function download() {
   error.value = '下载失败，请稍后重试。'
 }
 
-watch([() => auth.sessionVersion, () => auth.sub], () => { void refresh() }, { immediate: true })
+watch([() => auth.sessionVersion, () => auth.sub, () => auth.forumRole], () => { void refresh() }, { immediate: true })
 onScopeDispose(() => { epoch++ })
 </script>
 

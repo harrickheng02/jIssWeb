@@ -225,9 +225,13 @@ public sealed class ExternalAgentWriteTests(ExternalAccessFixture fx)
     }
 
     [Theory]
-    [InlineData(AgentScheduledAction.Post)]
-    [InlineData(AgentScheduledAction.Reply)]
-    public async Task GrantDuringGenerationPreventsAnInternalPublish(AgentScheduledAction action)
+    [InlineData(AgentScheduledAction.Post, "ok")]
+    [InlineData(AgentScheduledAction.Reply, "ok")]
+    [InlineData(AgentScheduledAction.Post, "empty")]
+    [InlineData(AgentScheduledAction.Reply, "empty")]
+    [InlineData(AgentScheduledAction.Post, "throw")]
+    [InlineData(AgentScheduledAction.Reply, "throw")]
+    public async Task GrantDuringGenerationPreventsAnInternalPublish(AgentScheduledAction action, string outcome)
     {
         var id = await fx.Persona();
         var states = fx.Db.GetCollection<AgentSchedulerStateRecord>(AgentMongoSetup.SchedulerStateCollectionName);
@@ -243,15 +247,25 @@ public sealed class ExternalAgentWriteTests(ExternalAccessFixture fx)
         var llm = new Mock<ILlmChatClient>();
         llm.Setup(m => m.CompleteAsync(It.IsAny<LlmChatRequest>(), It.IsAny<CancellationToken>())).Returns(async () =>
         {
-            await fx.Change(id);
+            var issued = await fx.Change(id);
+            await states.UpdateOneAsync(s => s.Id == id, Builders<AgentSchedulerStateRecord>.Update
+                .Set(s => s.AllowAutoPost, false).Set(s => s.MaxRepliesPerDay, 9)
+                .Set(s => s.Paused, true).Set(s => s.UpdatedAtUtc, DateTime.UtcNow));
+            if (outcome != "ok")
+                await fx.Change(id, "revoke", issued.GetProperty("version").GetString()!);
+            if (outcome == "empty") return "";
+            if (outcome == "throw") throw new InvalidOperationException("generation aborted");
             return "新的讨论\n这是交接前已开始生成的正文。";
         });
         var forum = new Mock<IAgentForumHttpClient>();
         var engine = ActivatorUtilities.CreateInstance<AgentSchedulerEngine>(fx.Services, config.Object, llm.Object, forum.Object);
         var result = await engine.TriggerAsync(persona, action);
         Assert.Empty(forum.Invocations);
-        Assert.Equal("AGENT_CONTROL_CHANGED", result.Code);
         var state = await states.Find(s => s.Id == id).SingleAsync();
+        Assert.True(state.Paused);
+        Assert.False(state.AllowAutoPost);
+        Assert.Equal(9, state.MaxRepliesPerDay);
+        Assert.Equal("AGENT_CONTROL_CHANGED", result.Code);
         Assert.Equal(0, state.PostsUsed + state.RepliesUsed + state.ConsecutiveFailures);
     }
 

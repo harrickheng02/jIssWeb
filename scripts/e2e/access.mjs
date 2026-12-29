@@ -17,8 +17,13 @@ function seedResearch(query) {
     const id = () => ObjectId().toHexString()
     const time = new Date('2024-12-27T14:00:00Z')
     const key = '${week}'
+    const account = (_id, IsAgentAccount) => db.users.insertOne({
+      _id, IsAgentAccount, Email:_id+'@example.test', CreatedAtUtc:time, EmailVerifiedAtUtc:time,
+    })
+    for (let i = 0; i < 5; i++) account('synthetic-participant-' + i, false)
     for (let i = 0; i < 10; i++) {
       const target = 'synthetic-target-' + i
+      account(target, i < 5)
       if (i < 5) model.agent_personas.insertOne({_id:target, AgentUserId:target, PersonaId:'test-' + i,
         Nickname:'已结算样本' + i, State:'active', CreatedAtUtc:time})
       model.arena_target_tallies.insertOne({_id:id(), WeekKey:key, TargetUserId:target, Count:3,
