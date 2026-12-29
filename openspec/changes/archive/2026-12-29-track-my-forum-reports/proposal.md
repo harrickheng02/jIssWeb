@@ -8,6 +8,8 @@
 - 提交成功或已有进行中的举报时，提供对应记录的链接。通知在原帖入口之外提供本人举报进度，记录清理后提供可返回列表的说明。
 - 核对受理、结案、重开与写入失败期间的时间记录。交错操作与旧标签页不能覆盖较新的处理结果。同一举报人重开旧记录时不得覆盖新的进行中举报。
 
+- 归档复核确认受理、结案通知只返回父帖当前公开的标题。原有快照仅保留在存储中，不可用作读取时的备选。
+
 ## Non-goals
 
 不提供撤回、追加证据、申诉、处罚查询或他人举报记录。不改变治理权限、证据保留期、公开排序与积分。不把本机内容或举报说明写入地址或浏览器持久存储。
@@ -19,6 +21,8 @@
 - forum-report-api
 - forum-personal-center
 - in-app-notifications
+- report-acknowledged-notification
+- report-resolved-notification
 - forum-report-moderation-ui
 
 ## Impact

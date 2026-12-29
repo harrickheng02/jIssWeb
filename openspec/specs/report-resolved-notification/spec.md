@@ -10,8 +10,8 @@ When a moderator or administrator transitions a forum report's status to a termi
 The notification SHALL:
 - Use `Type = "ReportResolved"`.
 - Set `RecipientSubId` to `ForumReportRecord.ReporterSub`.
-- Set `PostId` to `ForumReportRecord.PostId` for deep-linking to the related post.
-- Set `PostTitle` to the current post title fetched at write time; if the post is not found or has been deleted, `PostTitle` SHALL be set to an empty string.
+- Set `PostId` to the verified public parent ID when available, otherwise retain the recorded post ID. An identifier alone MUST NOT authorize a link to nonpublic content.
+- For a report still available to its reporter, the notification SHALL store the current public parent title in `PostTitle` only when the reporter’s target is publicly available and matches its parent. It SHALL store `""` when there is no such public target. A notification read SHALL independently check the current parent post.
 - Set `ActorSubId` to an empty string (system-generated; moderator identity is not disclosed to the reporter).
 - Set `ReportId` to the `ForumReportRecord.Id` (used as idempotency key).
 - Set `CreatedAtUtc` to the UTC timestamp of the write operation.
@@ -63,16 +63,15 @@ The system SHALL enforce this by maintaining a sparse unique index on `ReportId`
 
 ### Requirement: Post title is stored as a snapshot at notification write time
 
-The system SHALL capture the post title at the moment the notification is written and persist it in `PostTitle`. If the post has already been deleted or is otherwise not found, `PostTitle` SHALL be stored as an empty string. The system SHALL NOT query the post title again at read time from the notification endpoint.
+The system SHALL persist a snapshot in `PostTitle` only for a verified public target. Missing, nonpublic or mismatched targets SHALL leave the stored title empty. At read time the notification list SHALL look up the currently published parent for the page and project its current title or an empty string. It MUST NOT write that result back to the snapshot.
 
-#### Scenario: Post exists at notification write time
+#### Scenario: The target is public at notification write time
 
-- **WHEN** a notification is written for a report whose `PostId` refers to an existing non-deleted post
+- **WHEN** a notification is written for a report whose target and matching parent post are public
 - **THEN** the stored `PostTitle` SHALL equal the post's `Title` at write time
 
-#### Scenario: Post does not exist at notification write time
+#### Scenario: A reporter can see the report but the target is unavailable
 
-- **WHEN** a notification is written for a report whose `PostId` does not match any existing post
+- **WHEN** a notification is written for a visible report whose post is missing, pending review or deleted
 - **THEN** the stored `PostTitle` SHALL equal an empty string
 - **AND** the notification SHALL still be written successfully
-
