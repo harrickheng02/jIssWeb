@@ -38,25 +38,55 @@ public sealed class PublishedArenaWeeks(IMongoDatabase database, DateTime utcNow
             .Sort(ascending ? order.Ascending("WeekKey") : order.Descending("WeekKey"))
             .Project(Header).ToCursorAsync(ct);
         while (await cursor.MoveNextAsync(ct))
-            foreach (var row in cursor.Current)
-                if (Decode(row) is { } issue) return issue;
+            if ((await DeliveredAsync(cursor.Current, ct)).FirstOrDefault() is { } issue) return issue;
         return null;
     }
 
     private static readonly ProjectionDefinition<BsonDocument> Header = Builders<BsonDocument>.Projection
-        .Include("WeekKey").Include("State").Include("PublishedAtUtc").Exclude("_id");
+        .Include("WeekKey").Include("State").Include("PublishedAtUtc").Include("DeliveredAtUtc").Include("ConfessionPostIds");
 
-    private static Issue? Decode(BsonDocument row)
+    private Issue? Decode(BsonDocument row)
     {
         if (row["State"] != "completed" || !row["PublishedAtUtc"].IsBsonDateTime || !row["WeekKey"].IsString
             || !IsMonday(row["WeekKey"].AsString)) return null;
+        if (row.TryGetValue("DeliveredAtUtc", out var delivered)
+            && (!delivered.IsBsonDateTime || delivered.ToUniversalTime() > utcNow)) return null;
         return new Issue(row["WeekKey"].AsString, row["PublishedAtUtc"].ToUniversalTime());
     }
+
+    // 旧服务先写 completed 后释放帖子和通知，且没有 Deliveries。只按批次和帖子键
+    // 批量核验未放行的痕迹，不取通知正文、收件人、作者或事件。已删除的帖子仍可留空。
+    private async Task<List<Issue>> DeliveredAsync(IEnumerable<BsonDocument> candidates, CancellationToken ct)
+    {
+        var rows = candidates.Where(r => Decode(r) is not null).ToList();
+        var legacy = rows.Where(r => !r.Contains("DeliveredAtUtc")).ToList();
+        if (legacy.Count == 0) return rows.Select(Decode).OfType<Issue>().ToList();
+
+        var batchIds = legacy.Select(r => r["_id"].ToString()!).ToArray();
+        var notices = database.GetCollection<BsonDocument>("forum_in_app_notifications");
+        using var pending = await notices.DistinctAsync<string>("BatchId",
+            Filter.In("BatchId", batchIds) & Filter.Eq("ReleasedAtUtc", BsonNull.Value), cancellationToken: ct);
+        var blocked = (await pending.ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        var posts = legacy.SelectMany(r => PostIds(r).Select(id => (Id: id, Batch: r["_id"].ToString()!)))
+            .ToLookup(x => x.Id, x => x.Batch, StringComparer.Ordinal);
+        if (posts.Count > 0)
+        {
+            var privatePosts = await database.GetCollection<BsonDocument>("forum_posts")
+                .Find(Filter.In("_id", posts.Select(g => g.Key)) & Filter.Eq("State", "arena_pending"))
+                .Project(Builders<BsonDocument>.Projection.Include("_id")).ToListAsync(ct);
+            foreach (var post in privatePosts) blocked.UnionWith(posts[post["_id"].AsString]);
+        }
+        return rows.Where(r => !blocked.Contains(r["_id"].ToString()!)).Select(Decode).OfType<Issue>().ToList();
+    }
+
+    private static IEnumerable<string> PostIds(BsonDocument row) =>
+        row.TryGetValue("ConfessionPostIds", out var ids) && ids.IsBsonArray
+            ? ids.AsBsonArray.Where(id => id.IsString).Select(id => id.AsString) : [];
 
     public async Task<string[]> AvailableAsync(string[] weeks, CancellationToken ct)
     {
         var rows = await _jobs.Find(_published & Filter.In("WeekKey", weeks)).Project(Header).ToListAsync(ct);
-        var available = rows.Select(Decode).OfType<Issue>().Select(x => x.Week).ToHashSet(StringComparer.Ordinal);
+        var available = (await DeliveredAsync(rows, ct)).Select(x => x.Week).ToHashSet(StringComparer.Ordinal);
         return weeks.Where(available.Contains).ToArray();
     }
 
@@ -65,8 +95,8 @@ public sealed class PublishedArenaWeeks(IMongoDatabase database, DateTime utcNow
         var row = await _jobs.Find(_published & Filter.Eq("WeekKey", issue.Week))
             .Project(Builders<BsonDocument>.Projection.Include("ConfessionPostIds").Exclude("_id"))
             .FirstOrDefaultAsync(ct);
-        if (row is null || !row.TryGetValue("ConfessionPostIds", out var ids) || !ids.IsBsonArray) return [];
-        return ids.AsBsonArray.Where(id => id.IsString).Select(id => id.AsString)
+        if (row is null) return [];
+        return PostIds(row)
             .Where(id => id.Length > 0 && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
             .Distinct(StringComparer.Ordinal).ToArray();
     }

@@ -30,7 +30,9 @@ public sealed partial class ArenaRevealService
             var delivery = new ArenaRevealDelivery { TargetUserId = target, Recipients = recipients, Delta = -5 };
             if (verdict.IsAgent)
             {
-                delivery.Delta = await _bounty.GetBountyAsync(target, job.WeekKey, ct);
+                var reward = await _bounty.GetBountyAsync(target, job.WeekKey, ct);
+                delivery.Delta = reward.Points;
+                delivery.AwardHunterBadge = reward.AwardHunterBadge;
                 if (job.State == ArenaRevealJobState.Revealing)
                     await RecoverLegacyPostAsync(job, delivery, ct);
                 delivery.PostId ??= ObjectId.GenerateNewId().ToString();
@@ -159,6 +161,23 @@ public sealed partial class ArenaRevealService
             _logger.LogWarning("Arena bounty exceeds cap for {WeekKey}; amounts are not reduced.", job.WeekKey);
     }
 
+    private async Task ConfirmEliminationAsync(ArenaRevealJobRecord job, ArenaRevealDelivery target, CancellationToken ct)
+    {
+        // 旧版补投只能确认已经淘汰的同一目标，不替旧批次改动身份。
+        if (target.Recipients.Count > 0)
+        {
+            var result = await _personas.UpdateOneAsync(p => p.AgentUserId == target.TargetUserId &&
+                    p.State == AgentPersonaState.Active,
+                Builders<AgentPersonaRecord>.Update.Set(p => p.State, AgentPersonaState.Eliminated)
+                    .Set(p => p.ExternalAccess, new ExternalAgentAccess { ChangedBy = "arena-reveal" })
+                    .Set(p => p.UpdatedAtUtc, job.PublishedAtUtc!.Value), cancellationToken: ct);
+            if (result.MatchedCount == 1) return;
+        }
+        if (!await _personas.Find(p => p.AgentUserId == target.TargetUserId &&
+                p.State == AgentPersonaState.Eliminated).AnyAsync(ct))
+            throw new InvalidOperationException("Cannot confirm elimination for this confession.");
+    }
+
     private async Task ReleaseWeekAsync(ArenaRevealJobRecord job, CancellationToken ct)
     {
         var accepted = job.ConfessionPostIds.ToHashSet(StringComparer.Ordinal);
@@ -168,6 +187,7 @@ public sealed partial class ArenaRevealService
             if (target.PostId is not null)
             {
                 if (!accepted.Contains(target.PostId)) continue;
+                await ConfirmEliminationAsync(job, target, ct);
                 var published = await _posts.UpdateOneAsync(p => p.Id == target.PostId && p.AuthorSubId == target.TargetUserId &&
                         p.State == ForumContentStates.ArenaPending,
                     Builders<ForumPostRecord>.Update.Set(p => p.State, ForumContentStates.Published)
@@ -175,15 +195,13 @@ public sealed partial class ArenaRevealService
                 if (published.MatchedCount == 0 && !await _posts.Find(p => p.Id == target.PostId &&
                         p.AuthorSubId == target.TargetUserId && p.State == ForumContentStates.Published).AnyAsync(ct))
                     throw new InvalidOperationException("Cannot release a notice for an unavailable confession.");
-                if (target.Recipients.Count > 0)
-                    await _personas.UpdateOneAsync(p => p.AgentUserId == target.TargetUserId && p.State == AgentPersonaState.Active,
-                        Builders<AgentPersonaRecord>.Update.Set(p => p.State, AgentPersonaState.Eliminated)
-                            .Set(p => p.ExternalAccess, new ExternalAgentAccess { ChangedBy = "arena-reveal" })
-                            .Set(p => p.UpdatedAtUtc, job.PublishedAtUtc!.Value), cancellationToken: ct);
-                foreach (var recipient in target.Recipients)
+                if (target.AwardHunterBadge)
                 {
-                    await RenewAsync(job, ct);
-                    await _bounty.RecordHunterBadgeAsync(recipient.AccuserId, target.TargetUserId, job.WeekKey, target.Delta, ct);
+                    foreach (var recipient in target.Recipients)
+                    {
+                        await RenewAsync(job, ct);
+                        await _bounty.RecordHunterBadgeAsync(recipient.AccuserId, job.WeekKey, target.Delta, ct);
+                    }
                 }
             }
 

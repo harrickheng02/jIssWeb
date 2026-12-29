@@ -47,7 +47,7 @@ public sealed class ArenaWeeklyRecapService([FromKeyedServices("arena-dashboard-
             {
                 { "_id", new BsonDocument("$in", new BsonArray(ids)) },
                 { "State", "published" },
-                { "AuthorSubId", new BsonRegularExpression(@"\S") },
+                { "AuthorSubId", new BsonRegularExpression(@"(*UCP)\S") },
             }),
             BsonDocument.Parse("""
                 { $match: { $expr: { $and: [
@@ -60,10 +60,15 @@ public sealed class ArenaWeeklyRecapService([FromKeyedServices("arena-dashboard-
             BsonDocument.Parse("""
                 { $project: {
                     AuthorSubId: 1,
-                    title: { $substrCP: [ "$Title", 0, 160 ] },
-                    excerpt: { $substrCP: [ "$Body", 0, 120 ] }
+                    title: { $substrCP: [ { $trim: { input: "$Title" } }, 0, 160 ] },
+                    excerpt: { $substrCP: [ { $trim: { input: "$Body" } }, 0, 120 ] }
                 } }
                 """),
+            new("$match", new BsonDocument
+            {
+                { "title", new BsonRegularExpression(@"(*UCP)\S") },
+                { "excerpt", new BsonRegularExpression(@"(*UCP)\S") },
+            }),
             new("$sort", new BsonDocument("_id", 1)),
             BsonDocument.Parse("""
                 { $group: {

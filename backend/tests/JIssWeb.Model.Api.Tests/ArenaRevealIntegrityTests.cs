@@ -87,7 +87,7 @@ public partial class ArenaRevealPipelineTests
         await SetUpRecoveryAsync();
         var bounty = new Mock<IArenaBountyService>();
         bounty.SetupSequence(b => b.GetBountyAsync(RecoveryTarget, RecoveryWeek, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(95).ReturnsAsync(50);
+            .ReturnsAsync(new ArenaBountyReward(95, false)).ReturnsAsync(new ArenaBountyReward(50, false));
         var service = CreateService(testBounty: bounty.Object);
         await InterruptAsync(ArenaMongoSetup.RevealJobsCollectionName, new BsonDocument("State", new BsonDocument("$ne", "revealing")), service);
         var settled = await Jobs.Find(j => j.WeekKey == RecoveryWeek).SingleAsync();

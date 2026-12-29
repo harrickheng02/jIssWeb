@@ -156,36 +156,24 @@ public sealed class ArenaBountyService : IArenaBountyService
         return processed;
     }
 
-    public async Task<int> GetBountyAsync(string targetUserId, string weekKey, CancellationToken cancellationToken = default)
+    public async Task<ArenaBountyReward> GetBountyAsync(string targetUserId, string weekKey, CancellationToken cancellationToken = default)
     {
-        if (!_options.Enabled)
-            return 50;
+        if (!_options.Enabled) return new(50, false);
 
         var state = await _states
-            .Find(Builders<ArenaBountyStateRecord>.Filter.Eq(s => s.AgentUserId, targetUserId))
+            .Find(s => s.AgentUserId == targetUserId && s.LastComputedWeekKey == weekKey)
             .FirstOrDefaultAsync(cancellationToken);
-        if (state is null || state.CurrentBounty <= 0 || state.LastComputedWeekKey != weekKey)
-            return 50;
-
-        return state.CurrentBounty;
+        return state is { CurrentBounty: > 0 }
+            ? new(state.CurrentBounty, state.IsLegendaryPrey) : new(50, false);
     }
 
     public async Task RecordHunterBadgeAsync(
         string userId,
-        string targetUserId,
         string weekKey,
         int bountyPoints,
         CancellationToken cancellationToken = default)
     {
-        if (!_options.Enabled)
-            return;
-
-        var state = await _states
-            .Find(Builders<ArenaBountyStateRecord>.Filter.Eq(s => s.AgentUserId, targetUserId))
-            .FirstOrDefaultAsync(cancellationToken);
-        if (state is null || !state.IsLegendaryPrey)
-            return; // 普通目标不授予徽章。
-
+        // 只由已冻结资格的投递调用，不能读取补投当周的猎物状态。
         var badge = new ArenaHunterBadgeRecord
         {
             Id = userId, // UserId 唯一：终身恰好一条永久成就。

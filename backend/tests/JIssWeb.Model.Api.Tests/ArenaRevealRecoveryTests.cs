@@ -1,3 +1,4 @@
+using JIssWeb.Infrastructure;
 using JIssWeb.Model.Api.Models;
 using JIssWeb.Model.Api.Mongo;
 using JIssWeb.Model.Api.Services;
@@ -76,6 +77,27 @@ public partial class ArenaRevealPipelineTests
         Assert.Equal(3, await Events.CountDocumentsAsync(e => e.WeekId == RecoveryWeek));
         Assert.Equal(AgentPersonaState.Eliminated, (await Personas.Find(a => a.AgentUserId == RecoveryTarget).SingleAsync()).State);
         Assert.Equal("completed", (await Jobs.Find(j => j.Id == job.Id).SingleAsync()).State);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Archived_or_missing_target_keeps_the_reserved_confession_and_rewards_private(bool delete)
+    {
+        await SetUpRecoveryAsync();
+        await InterruptAsync(ArenaMongoSetup.RevealJobsCollectionName, new BsonDocument("State", new BsonDocument("$ne", "completed")));
+        var original = await Personas.Find(p => p.AgentUserId == RecoveryTarget).SingleAsync();
+        if (delete) await Personas.DeleteOneAsync(p => p.Id == original.Id);
+        else await Personas.UpdateOneAsync(p => p.Id == original.Id,
+            Builders<AgentPersonaRecord>.Update.Set(p => p.State, AgentPersonaState.Archived));
+        Assert.Equal(RevealOutcome.Skipped, await CreateService().RevealWeekAsync(RecoveryWeek));
+        Assert.Equal("arena_pending", (await Posts.Find(p => p.AuthorSubId == RecoveryTarget).SingleAsync()).State);
+        Assert.NotNull((await Jobs.Find(j => j.WeekKey == RecoveryWeek).SingleAsync()).Deliveries);
+        Assert.False(await Notices.Find(n => n.ReleasedAtUtc != null).AnyAsync());
+        await Personas.ReplaceOneAsync(p => p.Id == original.Id, original, new ReplaceOptions { IsUpsert = true });
+        Assert.Equal(RevealOutcome.Processed, await CreateService().RevealWeekAsync(RecoveryWeek));
+        Assert.Equal(3, await Notices.CountDocumentsAsync(n => n.ReleasedAtUtc != null));
+        Assert.Equal(3, await Events.CountDocumentsAsync(e => e.WeekId == RecoveryWeek));
     }
 
     [Fact]
@@ -160,15 +182,15 @@ public partial class ArenaRevealPipelineTests
         await SetUpRecoveryAsync();
         var bounty = new Mock<IArenaBountyService>();
         bounty.SetupSequence(b => b.GetBountyAsync(RecoveryTarget, RecoveryWeek, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(120).ReturnsAsync(55);
+            .ReturnsAsync(new ArenaBountyReward(120, true)).ReturnsAsync(new ArenaBountyReward(55, false));
         var service = CreateService(testBounty: bounty.Object);
         await InterruptAsync(ForumMongoSetup.NotificationsCollectionName,
             new BsonDocument("RecipientSubId", new BsonDocument("$ne", "two")), service);
-        bounty.Verify(b => b.RecordHunterBadgeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+        bounty.Verify(b => b.RecordHunterBadgeAsync(It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         Assert.Equal(RevealOutcome.Processed, await service.RevealWeekAsync(RecoveryWeek));
         bounty.Verify(b => b.GetBountyAsync(RecoveryTarget, RecoveryWeek, It.IsAny<CancellationToken>()), Times.Once);
-        bounty.Verify(b => b.RecordHunterBadgeAsync(It.IsAny<string>(), RecoveryTarget, RecoveryWeek, 120,
+        bounty.Verify(b => b.RecordHunterBadgeAsync(It.IsAny<string>(), RecoveryWeek, 120,
             It.IsAny<CancellationToken>()), Times.Exactly(3));
         Assert.Equal(3, await Events.CountDocumentsAsync(e => e.Delta == 120));
         var batch = await Jobs.Find(j => j.WeekKey == RecoveryWeek).SingleAsync();
@@ -269,8 +291,13 @@ public partial class ArenaRevealPipelineTests
         await Posts.UpdateOneAsync(p => p.AuthorSubId == RecoveryTarget, Builders<ForumPostRecord>.Update.Set(p => p.State, "arena_pending"));
         if (wrongRecipient)
             await Notices.UpdateOneAsync(n => n.RecipientSubId == "two", Builders<InAppNotificationRecord>.Update.Set(n => n.RecipientSubId, "stranger"));
+        var index = new PublishedArenaWeeks(Db(), DateTime.UtcNow, "2025-01-06");
+        Assert.Null(await index.FindAsync(RecoveryWeek, default));
+        Assert.Empty(await index.AvailableAsync([RecoveryWeek], default));
         var result = await CreateService().RevealWeekAsync(RecoveryWeek);
         Assert.Equal(wrongRecipient ? RevealOutcome.Skipped : RevealOutcome.Processed, result);
+        var after = new PublishedArenaWeeks(Db(), DateTime.UtcNow, "2025-01-06");
+        Assert.Equal(!wrongRecipient, await after.FindAsync(RecoveryWeek, default) is not null);
         Assert.Equal(wrongRecipient ? 0 : 3, await Notices.CountDocumentsAsync(n => n.ReleasedAtUtc != null));
         Assert.Equal(wrongRecipient ? "arena_pending" : "published", (await Posts.Find(p => p.AuthorSubId == RecoveryTarget).SingleAsync()).State);
         Assert.Equal(before.PublishedAtUtc, (await Jobs.Find(j => j.Id == before.Id).SingleAsync()).PublishedAtUtc);

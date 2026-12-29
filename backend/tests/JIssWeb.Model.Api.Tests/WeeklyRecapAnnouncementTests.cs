@@ -77,6 +77,22 @@ public sealed class WeeklyRecapAnnouncementTests(ForumAnnouncementsEmptyIntegrat
     }
 
     [Fact]
+    public async Task A_legacy_batch_with_unreleased_notices_cannot_replace_an_earlier_announcement()
+    {
+        await Seed();
+        await Seed("2024-12-23");
+        var newest = await Jobs.Find(new BsonDocument("WeekKey", "2024-12-23")).SingleAsync();
+        var notices = Db.GetCollection<BsonDocument>(ForumMongoSetup.NotificationsCollectionName);
+        var pending = new BsonDocument("BatchId", newest["_id"]);
+        await notices.InsertOneAsync(pending);
+        try
+        {
+            Assert.Equal("/arena/weekly?week=" + Week, Assert.Single(await List()).GetProperty("linkUrl").GetString());
+        }
+        finally { await notices.DeleteOneAsync(new BsonDocument("_id", pending["_id"])); }
+    }
+
+    [Fact]
     public async Task OptionalRecapFailureDoesNotReplaceForumNotices()
     {
         await Announcements.InsertOneAsync(new ForumAnnouncementRecord { Id = "kept", PublishedAtUtc = Published });

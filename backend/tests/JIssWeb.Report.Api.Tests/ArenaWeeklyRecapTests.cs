@@ -157,10 +157,51 @@ public sealed class ArenaWeeklyRecapTests(ReportDashboardFixture fixture) : Aren
         Assert.Equal(guest.GetRawText(), personal.GetRawText());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LegacyUnfinishedWorkBlocksBothReadsAndNavigationUntilRelease(bool pendingPost)
+    {
+        await Release("2026-03-30");
+        await Release(Week, ["post"]);
+        await Decision(Player);
+        await Post("post", "agent", pendingPost ? "arena_pending" : "published");
+        var job = await Jobs.Find(new BsonDocument("WeekKey", Week)).SingleAsync();
+        var notices = Db.GetCollection<BsonDocument>("forum_in_app_notifications");
+        if (!pendingPost) await notices.InsertOneAsync(new BsonDocument("BatchId", job["_id"].ToString()));
+        await Get("?week=" + Week, HttpStatusCode.NotFound);
+        await Get("/me?week=" + Week, HttpStatusCode.NotFound, Player);
+        var prior = await Get();
+        Assert.Equal("2026-03-30", prior.GetProperty("week").GetString());
+        Assert.Null(prior.GetProperty("nextWeek").GetString());
+        await Posts.UpdateOneAsync(new BsonDocument("_id", "post"), Builders<BsonDocument>.Update.Set("State", "deleted"));
+        await notices.UpdateManyAsync(new BsonDocument(), Builders<BsonDocument>.Update.Set("ReleasedAtUtc", Now.UtcDateTime));
+        Assert.Equal(Week, (await Get()).GetProperty("week").GetString());
+        await Get("/me?week=" + Week, sub: Player);
+    }
+
+    [Fact]
+    public async Task WhitespaceCannotHideTheNextValidConfessionOrUseAPageSlot()
+    {
+        await Release(Week, ["a", "b", "c"]);
+        await Author("agent");
+        await Author("other");
+        await Post("a", "agent", body: " \t\n");
+        await Post("b", "agent");
+        await Post("c", "other");
+        await Posts.UpdateOneAsync(new BsonDocument("_id", "c"), Builders<BsonDocument>.Update.Set("Title", "　 "));
+        var result = await Get();
+        Assert.Equal(1, result.GetProperty("total").GetInt32());
+        Assert.Equal("b", Assert.Single(result.GetProperty("items").EnumerateArray()).GetProperty("postId").GetString());
+    }
+
     [Fact]
     public async Task PublicCardsOnlyContainDisclosedAuthorsAndTheirCurrentVisibleConfessions()
     {
         await Release(Week, ["p1", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "missing"]);
+        // 已经完整投递的周，仍需逐条核对当前帖子状态。旧批次中断由上面的两条场景单独验证。
+        await Jobs.UpdateOneAsync(new BsonDocument("WeekKey", Week),
+            Builders<BsonDocument>.Update.Set("DeliveredAtUtc", Now.UtcDateTime));
         await Author("private-agent");
         await Author("private-active", "active", "潜伏中");
         await Author("private-archived", "archived");

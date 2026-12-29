@@ -1,5 +1,7 @@
 namespace JIssWeb.Model.Api.Services;
 
+public readonly record struct ArenaBountyReward(int Points, bool AwardHunterBadge);
+
 /// <summary>
 /// 悬赏能力（#34）对结算管线的三个挂接点。所有方法在 Enabled=false 时 SHALL 零写入并回落到 #33 基线。
 /// 依赖方向保持单向：本服务只落在 Model.Api，SHALL NOT 调用 Accounting.Api、SHALL NOT 写 user_points_ledger。
@@ -16,14 +18,13 @@ public interface IArenaBountyService
     Task<int> ComputeWeekAsync(string weekKey, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// commit 阶段读取某目标在当前 weekKey 的悬赏值。灰度关闭 / 状态缺失 / 计算失败时 SHALL 恰好返回 50。
+    /// 按同一份周状态冻结金额与徽章资格。关闭或缺失时回落 50 分且不授予徽章。
     /// </summary>
-    Task<int> GetBountyAsync(string targetUserId, string weekKey, CancellationToken cancellationToken = default);
+    Task<ArenaBountyReward> GetBountyAsync(string targetUserId, string weekKey, CancellationToken cancellationToken = default);
 
     /// <summary>成功指认传说级猎物时授予图灵猎手徽章（11000 幂等）。非传说级目标 SHALL NOT 授予。</summary>
     Task RecordHunterBadgeAsync(
         string userId,
-        string targetUserId,
         string weekKey,
         int bountyPoints,
         CancellationToken cancellationToken = default);

@@ -75,7 +75,7 @@ public sealed partial class ArenaRevealService : IArenaRevealService
             await ReleaseWeekAsync(job, cancellationToken);
             // 已完成且无临时投递记录是终态。之后同一周不再重新结算或重置通知时间。
             await SaveAsync(job, Builders<ArenaRevealJobRecord>.Update.Unset(j => j.Deliveries)
-                .Unset(j => j.RunId).Unset(j => j.LeaseUntilUtc), cancellationToken, finish: true);
+                .Set(j => j.DeliveredAtUtc, DateTime.UtcNow).Unset(j => j.RunId).Unset(j => j.LeaseUntilUtc), cancellationToken, finish: true);
             _logger.LogInformation("Arena reveal week {WeekKey} released.", weekKey);
             return RevealOutcome.Processed;
         }
